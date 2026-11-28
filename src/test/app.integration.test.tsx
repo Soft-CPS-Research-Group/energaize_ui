@@ -770,7 +770,7 @@ describe("App integration", () => {
     expect(screen.queryByRole('link',{name:'MATISSE'})).not.toBeInTheDocument();
     await user.click(screen.getByRole('button',{name:'Show partners and funding'}));
     expect(await view.findByRole('img',{name:'REC Manager'})).toHaveAttribute('src','data:image/jpeg;base64,community-photo');
-    await user.click(view.getByRole('button',{name:'View'}));
+    await user.click(view.getByRole('button',{name:'Open Connected community'}));
     expect(await view.findByRole('heading',{name:'Connected community'})).toBeInTheDocument();
     expect(document.querySelector('iframe')).toBeNull();
     expect(sessionStorage.getItem('console-session-email')).toBeNull();
