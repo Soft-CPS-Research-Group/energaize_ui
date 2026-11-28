@@ -14,6 +14,7 @@ import { Button } from "../components/ui/Button";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Modal } from "../components/ui/Modal";
 import { communityWorkspaceHomePath, isCommunityUserRole, roleHomePath } from "../utils/roles";
+import { communityDisplayName } from "../utils/communityDisplayName";
 
 type SortMode = "name" | "status" | "activity";
 type FilterMode = "all" | "normal" | "alerts" | "offline";
@@ -53,7 +54,7 @@ export function CommunitiesPage(): JSX.Element {
 
   const filtered = useMemo(() => {
     const byQuery = communities.filter((community) => {
-      const target = `${community.name} ${community.location} ${community.description || ""}`.toLowerCase();
+      const target = [community.name, communityDisplayName(community.name), community.location, community.description].join(" ").toLowerCase();
       return target.includes(search.toLowerCase());
     });
 
@@ -69,6 +70,7 @@ export function CommunitiesPage(): JSX.Element {
       return target.includes(query);
     });
   }, [prosumerBuildings, search]);
+  const activeCommunityLabel = communityDisplayName(activeCommunity.name);
 
   useEffect(() => {
     if (!isProsumer) return;
@@ -205,11 +207,11 @@ export function CommunitiesPage(): JSX.Element {
                       </div>
                       <div className="community-select-main">
                         <h2>{building.label}</h2>
-                        <span>{building.location || activeCommunity.name}</span>
-                        <p>{building.description || `Personal energy workspace in ${activeCommunity.name}.`}</p>
+                        <span>{building.location || activeCommunityLabel}</span>
+                        <p>{building.description || `Personal energy workspace in ${activeCommunityLabel}.`}</p>
                         <div className="community-select-meta">
                           <small><Boxes size={13} /> Personal assets</small>
-                          <small>{activeCommunity.name}</small>
+                          <small>{activeCommunityLabel}</small>
                         </div>
                       </div>
                       <div className="community-select-side">
@@ -328,7 +330,7 @@ export function CommunitiesPage(): JSX.Element {
                       <Sun size={28} />
                     </div>
                     <div className="community-select-main">
-                      <h2>{community.name}</h2>
+                      <h2>{communityDisplayName(community.name)}</h2>
                       <span>{community.location}</span>
                       <p>{community.description}</p>
                       <div className="community-select-meta">
@@ -409,7 +411,7 @@ export function CommunitiesPage(): JSX.Element {
 }
 
 function sortCommunity(a: CommunityContext, b: CommunityContext, sortBy: SortMode): number {
-  if (sortBy === "name") return a.name.localeCompare(b.name);
+  if (sortBy === "name") return communityDisplayName(a.name).localeCompare(communityDisplayName(b.name));
   if (sortBy === "status") return a.status.localeCompare(b.status);
   const scoreA = (a.assets ?? 0) + a.buildings * 2;
   const scoreB = (b.assets ?? 0) + b.buildings * 2;

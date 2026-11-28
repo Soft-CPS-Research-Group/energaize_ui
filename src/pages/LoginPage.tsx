@@ -14,6 +14,7 @@ import { useUI } from "../contexts/UIContext";
 import { TestAccountPicker } from "../components/ui/TestAccountPicker";
 import type { TestAccountChoice } from "../api/testAccounts";
 import { roleHomePath } from "../utils/roles";
+import { communityDisplayName } from "../utils/communityDisplayName";
 
 import "./MediterraneanLogin.css";
 
@@ -214,7 +215,7 @@ export function LoginPage(): JSX.Element {
             <p>Sign in to your workspace.</p>
           </header>
 
-          {choice&&<p className="login-test-context">{[choice.context.community_name,choice.context.site_name||choice.account.name].filter(Boolean).join(' · ')}</p>}
+          {choice&&<p className="login-test-context">{[communityDisplayName(choice.context.community_name || ""), choice.context.site_name || choice.account.name].filter(Boolean).join(" · ")}</p>}
           <label>
             <span>Email</span>
             <div className="input-wrap">

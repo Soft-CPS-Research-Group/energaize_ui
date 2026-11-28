@@ -781,6 +781,23 @@ describe("App integration", () => {
     expect(localStorage.getItem('energaize_session')).toBeNull();
   });
 
+  it("shows short community labels and keeps the registered name in settings", async () => {
+    const { recs } = useCommunityBackendFixture();
+    recs[0].name = "DEMFLEX Operacional";
+    recs.push({ ...recs[0], id: "rec-integral", name: "DEMFLEX Integral V1" });
+    seedCommunitySession("rec_manager");
+    const user = userEvent.setup();
+    renderApp("/communities");
+    const view = await communityScreen();
+    expect(await view.findByText("Integral V1", { exact: true })).toBeInTheDocument();
+    expect(view.queryByText("DEMFLEX Integral V1", { exact: true })).toBeNull();
+    await user.click(view.getByRole("button", { name: /\bDEMFLEX\b/ }));
+    expect(await view.findByRole("heading", { name: /^DEMFLEX$/ })).toBeInTheDocument();
+    await user.click(view.getByRole("button", { name: /^Settings$/ }));
+    await user.click(await view.findByRole("button", { name: "Edit community" }));
+    expect(view.getByLabelText("Community name", { exact: true })).toHaveValue("DEMFLEX Operacional");
+  });
+
   it("creates a community using the new backend form", async () => {
     const fixture=useCommunityBackendFixture();seedCommunitySession('rec_manager');
     const user=userEvent.setup();renderApp('/communities');const view=await communityScreen();

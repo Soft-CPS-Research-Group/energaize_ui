@@ -65,7 +65,7 @@ refreshHistory=async function(){};
 const tOldEquipment=equipmentContent;
 equipmentContent=function(){let html=tOldEquipment().replace(/<label class="metric-select">Measurement<select id="channel-series">[\s\S]*?<\/select><\/label>/,'');const a=currentAssets().find(a=>a.id===state.equipment);if(a&&state.deviceTab!=='sensors'){html=html.replace(/<div class="device-readout">[\s\S]*?<\/div><\/div>/,'');html=html.replace(/<section class="measurement-empty">[\s\S]*?<\/section>/,tPanel(a.channels.filter(c=>c.capability_type==='sensor'),'asset:'+a.id));}return html;};
 const tOldSite=siteDetailOriginal;
-siteDetailOriginal=function(){let html=tOldSite();if(state.tab==='summary'){html=html.replace(/<section class="measurement-empty">[\s\S]*?<\/section>/,siteGraph(chosen())).replace('No observations connected',chosen().assets.flatMap(a=>a.channels).filter(c=>c.mongo_binding||c.simulation_binding).length+' measurement sources linked').replace('DEMFLEX / Site',esc(comm().name)+' / Site');}return html;};
+siteDetailOriginal=function(){let html=tOldSite();if(state.tab==='summary'){html=html.replace(/<section class="measurement-empty">[\s\S]*?<\/section>/,siteGraph(chosen())).replace('No observations connected',chosen().assets.flatMap(a=>a.channels).filter(c=>c.mongo_binding||c.simulation_binding).length+' measurement sources linked').replace('DEMFLEX / Site',esc(communityLabel())+' / Site');}return html;};
 const tOldAdmin=admin;
 admin=function(){return tOldAdmin()+`<section class="surface"><h2>Measurement sources</h2><p>Explore stored readings through the Telemetry API.</p><button class="btn" data-t-explore>Open measurement explorer</button></section>`;};
 const tOldRender=render;

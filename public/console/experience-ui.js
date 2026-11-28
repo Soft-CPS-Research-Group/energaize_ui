@@ -147,10 +147,10 @@ function configurationNotice(review, label, actionHtml = '', issuesHtml = '') {
 function communityNotice() {
   const reviews = scoped().map(s=>({s,r:siteConfiguration(s)}));
   const missing = reviews.filter(({r})=>r.missing.length);
-  return configurationNotice({tone:!reviews.length?'empty':missing.length?'partial':'complete',missing:!reviews.length?['No sites registered']:missing.map(({s,r})=>`${s.name} · ${r.missing.length} configuration items to review`)}, comm().name, `<button class="btn text" data-page="sites">Review inventory ${icon('arrow')}</button>`, missing.map(({s})=>`<section class="notice-site"><button data-review-site="${esc(s.id)}"><strong>${esc(s.name)}</strong>${icon('right')}</button>${s.assets.filter(a=>equipmentConfiguration(a).missing.length).map(a=>`<button data-review-site="${esc(s.id)}" data-review-equipment="${esc(a.id)}"><span>${esc(a.name)}<small>${equipmentConfiguration(a).missing.length} details to review</small></span>${icon('right')}</button>`).join('')}</section>`).join(''));
+  return configurationNotice({tone:!reviews.length?'empty':missing.length?'partial':'complete',missing:!reviews.length?['No sites registered']:missing.map(({s,r})=>`${s.name} · ${r.missing.length} configuration items to review`)}, communityLabel(), `<button class="btn text" data-page="sites">Review inventory ${icon('arrow')}</button>`, missing.map(({s})=>`<section class="notice-site"><button data-review-site="${esc(s.id)}"><strong>${esc(s.name)}</strong>${icon('right')}</button>${s.assets.filter(a=>equipmentConfiguration(a).missing.length).map(a=>`<button data-review-site="${esc(s.id)}" data-review-equipment="${esc(a.id)}"><span>${esc(a.name)}<small>${equipmentConfiguration(a).missing.length} details to review</small></span>${icon('right')}</button>`).join('')}</section>`).join(''));
 }
 overview = function () {
-  return `<header class="community-identity"><div class="community-emblem">${productArt("community")}</div><div><h1>${esc(comm().name)}</h1><p>${esc(comm().place || "")}</p></div><div class="identity-actions">${communityNotice()}${identityIcon('Edit community','edit-community-details')}</div></header><div class="energy-overview">${communityMeasurementViews()}${energyIndicators()}</div>`;
+  return `<header class="community-identity"><div class="community-emblem">${productArt("community")}</div><div><h1>${esc(communityLabel())}</h1><p>${esc(comm().place || "")}</p></div><div class="identity-actions">${communityNotice()}${identityIcon('Edit community','edit-community-details')}</div></header><div class="energy-overview">${communityMeasurementViews()}${energyIndicators()}</div>`;
 };
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-kpi-days]");
@@ -212,7 +212,7 @@ tree = function () {
   const visibleSites=person().role==='manager'?scoped():availableSites().filter(s=>s.rec_id===comm().recId);
   const allowed=person().role==='manager'?null:new Set(availableAssets().map(a=>a.id));
   const showInventoryStatus = !isDeploymentView();
-  return `<aside class="tree" aria-label="Sites in ${esc(comm().name)}"><button class="tree-community" data-action="all-sites"><span><small>COMMUNITY</small><strong>${esc(comm().name)}</strong></span>${icon("grid")}</button>${visibleSites.length>6?'<input class="tree-search" type="search" aria-label="Find a house" placeholder="Find a house">':''}<div class="tree-sites">${visibleSites
+  return `<aside class="tree" aria-label="Sites in ${esc(communityLabel())}"><button class="tree-community" data-action="all-sites"><span><small>COMMUNITY</small><strong>${esc(communityLabel())}</strong></span>${icon("grid")}</button>${visibleSites.length>6?'<input class="tree-search" type="search" aria-label="Find a house" placeholder="Find a house">':''}<div class="tree-sites">${visibleSites
     .map(
       (s) => {
         const tone = showInventoryStatus ? siteConfiguration(s).tone : null;

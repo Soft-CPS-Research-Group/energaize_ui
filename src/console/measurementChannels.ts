@@ -6,6 +6,7 @@ export interface MeasurementChannel {
   assetId?: string; assetName?: string; tag?: string | null; source?: string | null;
   valueSemantics?: string; enabled?: boolean;
   sourceKind?: string; externalDeviceId?: string | null; sourceField?: string | null; simulated?: boolean;
+  contractSchedule?: boolean;
 }
 export const SERIES_COLORS = ['#12845a', '#377bb5', '#b57b23', '#9367bb', '#d16472', '#397f82'];
 export function initialChannels(channels: MeasurementChannel[]) {
@@ -21,7 +22,9 @@ export function channelRequest(channels: MeasurementChannel[], request: Measurem
   return async (path, signal) => {
     if (!channels.length) return { points: [] };
     if (path.endsWith('/latest')) {
-      const results = await Promise.allSettled(channels.map(c => c.latestEndpoint ? request(c.latestEndpoint, signal) : Promise.resolve(null)));
+      const sourceChannels = channels.filter(c => !c.contractSchedule && c.latestEndpoint);
+      if (!sourceChannels.length) return { points: [] };
+      const results = await Promise.allSettled(sourceChannels.map(c => request(c.latestEndpoint!, signal)));
       signal.throwIfAborted();
       const points = results.flatMap(r => r.status === 'fulfilled' && r.value?.point ? [r.value.point] : []).sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
       if (!points.length && results.every(r => r.status === 'rejected')) throw Error('Selected measurement sources are unavailable.');

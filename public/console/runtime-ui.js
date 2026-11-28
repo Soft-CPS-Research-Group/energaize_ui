@@ -8,7 +8,7 @@ siteDetailOriginal=function(){
  if(state.tab==='deployment'&&person().role==='manager'){
   const chargers=(connection.raw?.assets || []).filter(a=>a.asset_type==="ev_charger" && (a.data.site_id || a.data.site_Id)===chosen().id && (a.data.lifecycle_status || "installed")==="installed").map(a=>({id:a.id,name:a.data.name || "EV charger"}));
   const end=html.indexOf('</nav>')+6;
-  html=html.slice(0,end)+`<div data-deployment-site="${esc(chosen().id)}" data-deployment-name="${esc(chosen().name)}" data-deployment-community="${esc(comm().name)}" data-deployment-chargers="${esc(JSON.stringify(chargers))}"></div></div></div>`;
+  html=html.slice(0,end)+`<div data-deployment-site="${esc(chosen().id)}" data-deployment-name="${esc(chosen().name)}" data-deployment-community="${esc(communityLabel())}" data-deployment-chargers="${esc(JSON.stringify(chargers))}"></div></div></div>`;
  }
  return html;
 };

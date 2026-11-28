@@ -38,3 +38,55 @@
 .charger-timeline-axis{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin:6px 0 16px}.charger-observations table{font-size:12px}.charger-observations th{white-space:normal}
 .charger-live-reading{display:flex;align-items:center;gap:22px;padding:18px 0;border-bottom:1px solid var(--line);margin-bottom:20px}.charger-live-reading>strong{font-size:32px;font-weight:500;font-variant-numeric:tabular-nums}.charger-live-reading strong small{font-size:16px;color:var(--muted)}.charger-live-reading>span{font-size:14px}.charger-live-reading>span small{display:block;font-size:11px;color:var(--muted);margin-top:6px}
 .price-horizon-key{display:flex;justify-content:flex-end;gap:20px;color:var(--muted);font-size:11px;padding:0 20px 8px}.price-horizon-key span{display:flex;align-items:center;gap:8px}.price-horizon-key span:before{content:'';width:24px;border-top:2px solid var(--brand)}.price-horizon-key span+span:before{border-top-style:dashed;opacity:.65}
+
+.telemetry-source-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: -6px 0 14px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.telemetry-source-status strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-weight: 600;
+}
+.telemetry-source-status strong::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.telemetry-horizon-status { margin-inline-start: auto; }
+.telemetry-horizon-status[data-present="true"] { color: var(--brand-strong); }
+
+.workspace-skeleton {
+  display: block;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--surface) 82%, var(--brand));
+  animation: workspace-skeleton-pulse 1.5s ease-in-out infinite alternate;
+}
+
+.telemetry-loading { padding: 18px 24px 6px 34px; }
+.telemetry-loading p { color: var(--muted); margin: 14px 0 0; font-size: 12px; }
+.telemetry-loading-grid {
+  height: clamp(195px, 29vw, 300px);
+  border-left: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: repeating-linear-gradient(to bottom, var(--line) 0 1px, transparent 1px 25%);
+  animation: workspace-skeleton-pulse 1.5s ease-in-out infinite alternate;
+}
+.telemetry-loading-ticks { display: flex; justify-content: space-between; gap: 9px; padding-top: 12px; }
+.telemetry-loading-ticks .workspace-skeleton { width: min(12%, 54px); height: 8px; }
+
+@keyframes workspace-skeleton-pulse { from { opacity: .48; } to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .telemetry-loading .workspace-skeleton, .telemetry-loading-grid { animation: none; }
+}

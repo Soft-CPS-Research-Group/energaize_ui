@@ -16,6 +16,7 @@ export function MeasurementWorkspace(props: MeasurementWorkspaceProps) {
   const [window, setWindow] = useState<TimeWindow | null>(null);
   const linked = props.channels.filter(c => c.endpoint);
   const active = props.channels.filter(c => c.endpoint && selected.includes(c.id));
+  const contractSchedule = active.length > 0 && active.every(c => c.contractSchedule);
   const key = active.map(c => c.id).sort().join(',');
   const request = useMemo(() => channelRequest(active, props.request), [key, props.request, props.channels]);
   const groups = new Map<string, MeasurementChannel[]>();
@@ -29,7 +30,7 @@ export function MeasurementWorkspace(props: MeasurementWorkspaceProps) {
       </button>)}
       {props.showChannelConfiguration !== false && props.channels.some(c => c.sourceKind !== 'derived') && <button className="telemetry-configure" onClick={() => setConfiguring(v => !v)} aria-expanded={configuring}>Measurement channels</button>}
     </div>
-    <MeasurementChart {...props} forecastEndpoint={active.find(c=>c.forecastEndpoint)?.forecastEndpoint} forecastRequest={props.request} onWindowChange={props.activityEndpoint ? setWindow : props.onWindowChange} incremental={!active.some(c => c.incremental === false)} endpoint={linked.length ? '/selected/series' : undefined} latestEndpoint={linked.length ? '/selected/latest' : undefined}
+    <MeasurementChart {...props} contractSchedule={contractSchedule} forecastEndpoint={active.find(c=>c.forecastEndpoint)?.forecastEndpoint} forecastRequest={props.request} onWindowChange={props.activityEndpoint ? setWindow : props.onWindowChange} incremental={!active.some(c => c.incremental === false)} endpoint={linked.length ? '/selected/series' : undefined} latestEndpoint={linked.some(c => !c.contractSchedule) ? '/selected/latest' : undefined}
       queryKey={key} series={series} request={request} title={active.length === 1 ? label(active[0]) : 'Selected measurements'}
       unit={active.length === 1 ? active[0].unit : undefined} note={active.map(c => c.note).filter(Boolean).join(' · ')}
       expectedSeconds={active.length ? Math.max(...active.map(c => c.expectedSeconds || 15)) : 15}

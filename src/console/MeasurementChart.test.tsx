@@ -8,6 +8,21 @@ const now = Date.parse('2026-10-11T12:00:00Z');
 const flush = async () => { await act(async () => { await Promise.resolve(); await Promise.resolve(); }); };
 afterEach(() => vi.useRealTimers());
 describe('Live chart lifecycle', () => {
+  it('shows what is missing without conflating grid export and solar production', async () => {
+    const timestamp = new Date(now - 60000).toISOString();
+    const request = async () => ({ points: [
+      { id: 'exported', channelId: 'grid_out', timestamp, value: 0 },
+      { id: 'solar', channelId: 'solar', timestamp, value: null, generated: true },
+    ] });
+    render(<MeasurementChart title="House energy" endpoint="/energy/series" initialEnd={now} request={request} showMissingSeries
+      series={[
+        {id:'grid_out',title:'Grid export',unit:'kW',color:'purple'},
+        {id:'solar',title:'Solar production',unit:'kW',color:'orange'},
+      ]}/>);
+
+    expect(await screen.findByText('No stored readings in this window for Solar production.')).toBeInTheDocument();
+    expect(screen.queryByText(/No stored readings in this window for Grid export/)).not.toBeInTheDocument();
+  });
   it('flags an incomplete archived interval and keeps its sample evidence', async () => {
     const request = vi.fn(async () => ({
       points: [{
@@ -141,4 +156,17 @@ it('waits for the archive response before declaring the initial window empty',as
  expect(screen.queryByText('No readings in this window')).toBeNull();
  await act(async()=>resolveLatest({points:[]}));
  expect(await screen.findByText('No readings in this window')).toBeInTheDocument();
+});
+
+it('keeps the observed chart when the price source publishes no future intervals',async()=>{
+ vi.useFakeTimers();vi.setSystemTime(now);
+ const point={id:'meter',timestamp:new Date(now-15000).toISOString(),value:.14};
+ const request=vi.fn(async(path:string)=>path.endsWith('/latest')?{points:[],point}:{points:[point]});
+ const forecast=vi.fn(async()=>({points:[point]}));
+ render(<MeasurementChart title="OMIE" unit="EUR/kWh" endpoint="/prices/series" latestEndpoint="/prices/latest" request={request} forecastEndpoint="/prices/forecast" forecastRequest={forecast}/>);
+ await flush();
+ expect(forecast).toHaveBeenCalled();
+ expect(screen.getByText('No published prices in this window')).toBeInTheDocument();
+ expect(screen.getAllByTestId('chart-series')).toHaveLength(1);
+ expect(screen.queryByText('Published prices', {exact:true})).not.toBeInTheDocument();
 });

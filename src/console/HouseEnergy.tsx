@@ -1,13 +1,13 @@
 import {useCallback, useMemo, useState} from 'react';
 import {MeasurementChart} from './MeasurementChart';
 import type {MeasurementChannel} from './measurementChannels';
-import {compactPoints, type MeasurementPoint} from './measurementData';
+import {compactPoints, type MeasurementPoint, type ReadingSource} from './measurementData';
 import {type Feed, readJson} from './DeploymentFlow';
 
 export interface HouseArchive {site:string; database:string; collection:string; meter?:string; exportMeter?:string; period?:number}
 type Lane = 'grid_in' | 'grid_out' | 'load' | 'solar' | 'price';
 type Series = MeasurementChannel & {id:Lane; color:string};
-type Sample = Record<Lane,number|null> & {at:string;partial:Lane[]};
+type Sample = Record<Lane,number|null> & {at:string;partial:Lane[];source_readings?:Partial<Record<Lane, ReadingSource>>};
 interface Interval {lane:'load'|'solar'|'price';start:string;end:string;value:number}
 interface WindowPage {samples:Sample[];horizon:Interval[];next_cursor?:string|null}
 
@@ -39,7 +39,8 @@ export function HouseEnergy({archive}:{archive:HouseArchive}){
   const [selected,setSelected]=useState<Lane[]>(['grid_in','grid_out','load','solar']);
   const period=archive.period||60;
   const available=useMemo(()=>series.filter(s=>(s.id!=='grid_in'||archive.meter)&&(s.id!=='grid_out'||archive.exportMeter)).map(s=>({...s,expectedSeconds:period})),[archive.meter,archive.exportMeter,period]);
-  const active=useMemo(()=>available.filter(s=>prices?s.id==='price':s.id!=='price'&&selected.includes(s.id)),[available,prices,selected]);
+  const viewSeries=useMemo(()=>available.filter(s=>prices===(s.id==='price')),[available,prices]);
+  const active=useMemo(()=>viewSeries.filter(s=>prices||selected.includes(s.id)),[viewSeries,prices,selected]);
   const prefix='/telemetry-api/api/measurements/sites/'+encodeURIComponent(archive.site);
   const request=useCallback(async(path:string,signal:AbortSignal)=>{
     if(path==='/latest'){
@@ -59,7 +60,8 @@ export function HouseEnergy({archive}:{archive:HouseArchive}){
       const page=await readJson<WindowPage>(prefix+'/energy-window?'+query,signal);
       if(!seen.size)horizon=forecastPoints(page.horizon,range.end);
       for(const row of page.samples){
-        for(const {id} of available)points.push({channelId:id,id:id+'@'+row.at,timestamp:row.at,value:row[id],quality:row.partial.includes(id)?'partial':undefined});
+        for(const {id} of available)points.push({channelId:id,id:id+'@'+row.at,timestamp:row.at,value:row[id],
+          source:row.source_readings?.[id],generated:row.partial.includes(id),quality:row.partial.includes(id)?'partial':undefined});
       }
       if(!page.next_cursor)break;
       if(seen.has(page.next_cursor))throw Error('Archive cursor repeated.');
@@ -71,7 +73,7 @@ export function HouseEnergy({archive}:{archive:HouseArchive}){
   return <section className="surface chart-section house-energy">
     <nav className="tabs" aria-label="Energy data view">{['Energy','Electricity price'].map((name,i)=><button key={name} aria-pressed={prices===!!i} className={prices===!!i?'active':''} onClick={()=>setPrices(!!i)}>{name}</button>)}</nav>
     {!prices && <div className="telemetry-series-legend" role="group" aria-label="Visible measurements">{available.filter(s=>s.id!=='price').map(s=><button key={s.id} aria-pressed={selected.includes(s.id)} onClick={()=>setSelected(ids=>ids.includes(s.id)?ids.filter(id=>id!==s.id):[...ids,s.id])}><i style={{background:s.color}}/>{s.title}</button>)}</div>}
-    <MeasurementChart title={prices?'Electricity price':'House energy'} series={active} compactHeader startLive initialDurationMs={21600000} inlineHorizon
+    <MeasurementChart title={prices?'Electricity price':'House energy'} series={active} horizonSeries={viewSeries} compactHeader showMissingSeries={!prices} initialDurationMs={21600000} inlineHorizon
       queryKey={[archive.site,archive.meter,archive.exportMeter].join('/')} request={request} endpoint="/series" latestEndpoint="/latest" expectedSeconds={period} forecastLabel={prices?'Published prices':'Forecast'}/>
   </section>;
 }

@@ -4,7 +4,22 @@ function communityChannels(){return scoped().flatMap(s=>s.assets.flatMap(a=>a.ch
 function cChart(title,channels,key,note=''){CommunityCharts.panels.set(key,{title,channels});return `<section class="surface chart-section" data-community-chart="${esc(key)}">${note?`<p class="subtitle">${esc(note)}</p>`:''}<div data-c-chart></div></section>`;}
 function channelForChart(c){return {id:c.backendId,title:c.label||c.name,assetId:c.assetId,assetName:c.siteName?c.siteName+' · '+c.assetName:c.assetName,name:c.name,unit:c.canonical_unit||c.unit,expectedSeconds:c.sampling_interval_seconds,endpoint:c.mongo_binding||c.simulation_binding?'/capabilities/'+c.backendId+'/series':undefined,latestEndpoint:c.mongo_binding||c.simulation_binding?'/capabilities/'+c.backendId+'/latest':undefined,sourceKind:c.source_kind,simulated:!!c.simulation_binding,note:c.simulation_binding?'Simulated signal.':c.mongo_binding?.note};}
 function totalChannels(){return (comm().sourcePayload.measurement_groups||[]).map(g=>({id:'total:'+g.key,title:g.name,unit:'kW',expectedSeconds:Math.max(...g.capability_ids.map(id=>communityChannels().find(c=>c.backendId===id)?.sampling_interval_seconds||15)),name:g.key,sourceKind:'derived',simulated:g.capability_ids.some(id=>communityChannels().some(c=>c.backendId===id&&!!c.simulation_binding)),incremental:false,endpoint:'/totals/series?capability_ids='+g.capability_ids.join(','),latestEndpoint:'/totals/latest?capability_ids='+g.capability_ids.join(','),note:'Sum of configured power channels. Missing contributors leave gaps; overlapping meters must not be selected together.'}));}
-function priceChannels(){const c=comm(),versions=c.sourcePayload.community_contracts||[];return versions.flatMap(v=>v.components.map(component=>{const id=v.id+':'+component.code;CommunityCharts.priceChannels.set(id,{version:v,component,community:c});return {id,title:DomainForm.label(component.code)+(component.period!=='all'?' · '+DomainForm.label(component.period):'')+(versions.length>1?' · v'+v.version:''),unit:component.unit,expectedSeconds:connection.raw.profiles.flatMap(p=>p.capabilities).find(c=>c.capability_id===comm().sourcePayload.price_sources?.[PriceRules.chain(v,component.code).source])?.sampling_interval_seconds||900,sourceKind:'derived',simulated:!!connection.raw.profiles.flatMap(p=>p.capabilities).find(c=>c.capability_id===comm().sourcePayload.price_sources?.[PriceRules.chain(v,component.code).source])?.simulation_binding,incremental:false,endpoint:'/contract-prices/'+encodeURIComponent(id)+'/series',latestEndpoint:'/contract-prices/'+encodeURIComponent(id)+'/latest',note:'Contract component curve; not a bill. Time-of-use components are shown separately; selecting a tariff calendar is not inferred.'};}));}
+function priceChannels(){
+ const community=comm(), versions=community.sourcePayload.community_contracts||[];
+ const capabilities=connection.raw.profiles.flatMap(profile=>profile.capabilities);
+ return versions.flatMap(version=>version.components.map(component=>{
+  const id=version.id+':'+component.code, source=PriceRules.chain(version,component.code).source;
+  const capability=capabilities.find(c=>c.capability_id===community.sourcePayload.price_sources?.[source]);
+  const endpoint='/contract-prices/'+encodeURIComponent(id);
+  CommunityCharts.priceChannels.set(id,{version,component,community});
+  return {
+   id,title:DomainForm.label(component.code)+(component.period!=='all'?' · '+DomainForm.label(component.period):'')+(versions.length>1?' · v'+version.version:''),
+   unit:component.unit,expectedSeconds:capability?.sampling_interval_seconds||900,sourceKind:'derived',simulated:!!capability?.simulation_binding,
+   contractSchedule:!source,incremental:false,curve:'stepAfter',endpoint:endpoint+'/series',latestEndpoint:source ? endpoint+'/latest' : undefined,
+   note:'Contract tariff component. Time-of-use components are shown separately.',
+  };
+ }));
+}
 async function communityChartRequest(path,signal){
  if(!path.startsWith('/contract-prices/'))return tRequest(path,signal);
  const url=new URL(path,'http://console.local'),parts=url.pathname.split('/'),{version,component,community}=CommunityCharts.priceChannels.get(decodeURIComponent(parts[2])),rule=PriceRules.chain(version,component.code),timezone=community.sourcePayload.timezone||'Europe/Lisbon';
