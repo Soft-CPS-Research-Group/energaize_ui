@@ -5,6 +5,8 @@
 .training-workspace-copy small { color: var(--text-soft); font-size: 9px; letter-spacing: .07em; text-transform: uppercase; }
 .training-workspace-copy strong { font-size: 13px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .training-workspace-trigger>svg, .training-workspace-option>svg { flex: 0 0 auto; }
+.training-manager-art { display: block; width: 30px; height: 30px; flex: none; border: 1px solid var(--line); border-radius: 9px; object-fit: cover; }
+.ai-workspace-context.ai-training-context { display: flex; align-items: center; gap: 8px; }
 .training-workspace-menu { position: absolute; left: 14px; top: calc(100% + 8px); z-index: 100; width: 280px; max-width: calc(100vw - 32px); padding: 8px; background: var(--bg-elev); color: var(--text); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 16px 48px #173a2426; }
 .training-workspace-menu .training-workspace-option { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px; border: 0; border-radius: 9px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
 .training-workspace-option strong { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
@@ -22,6 +24,7 @@
 @media (max-width: 600px) {
   .training-workspace-picker { padding-left: 8px; }
   .training-workspace-trigger { max-width: 175px; padding: 6px; gap: 6px; }
+  .training-workspace-trigger .training-manager-art, .ai-training-context .training-manager-art { width: 26px; height: 26px; }
   .training-workspace-menu { left: auto; right: 0; }
 }
 @media (prefers-reduced-motion: no-preference) {

@@ -2763,6 +2763,11 @@ button {
   position: relative;
 }
 
+.modal-pair-wrapper :focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
 /* Side panel hangs off the right edge of the wrapper — the modal never shifts */
 .modal-side-panel {
   position: absolute;

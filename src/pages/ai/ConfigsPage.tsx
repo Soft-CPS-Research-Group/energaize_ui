@@ -1,4 +1,5 @@
 import { ResourceFolders, ResourceFolderSelect, useResourceFolders } from '../../components/training/ResourceFolders';
+import { TrainingListSkeleton } from '../../components/training/TrainingListSkeleton';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -841,11 +842,14 @@ function ConfigStepShell({
   );
 }
 
+const CONFIGS_PER_PAGE = 25;
+
 export function ConfigsPage(): JSX.Element {
   const folderState = useResourceFolders("config");
   const queryClient = useQueryClient();
   const { notifyError, notifySuccess, notifyInfo } = useApiFeedback();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [selectedPage, setSelectedPage] = useState(1);
   const autoOpenHandledRef = useRef<string | null>(null);
 
   const [editorOpen, setEditorOpen] = useState(false);
@@ -931,6 +935,16 @@ export function ConfigsPage(): JSX.Element {
   const datasetExists = selectedDatasetName ? datasetNames.includes(selectedDatasetName) : false;
   const selectedDataset = sortedDatasets.find((dataset) => dataset.name === selectedDatasetName) || null;
   const configFiles = configsQuery.data || [];
+  const visibleConfigs = configFiles.filter(config => folderState.visible(config));
+  const pageCount = Math.max(1, Math.ceil(visibleConfigs.length / CONFIGS_PER_PAGE));
+  const page = Math.min(selectedPage, pageCount);
+  const pageStart = (page - 1) * CONFIGS_PER_PAGE;
+  const pageEnd = Math.min(pageStart + CONFIGS_PER_PAGE, visibleConfigs.length);
+  const listLoading = !configsQuery.isLoadingError && (configsQuery.isPending || folderState.filterPending);
+  const listError = configsQuery.isLoadingError || folderState.filterError;
+
+  useEffect(() => setSelectedPage(1), [folderState.selected]);
+  useEffect(() => setSelectedPage(current => Math.min(current, pageCount)), [pageCount]);
 
   const visualStepValid = useMemo(() => {
     if (!parsedModel) return false;
@@ -1065,8 +1079,10 @@ export function ConfigsPage(): JSX.Element {
     if (refreshingVisual) return;
     setRefreshingVisual(true);
     try {
-      await queryClient.invalidateQueries({ queryKey: ["configs"], refetchType: "active" });
-      await Promise.all([configsQuery.refetch(), new Promise((resolve) => window.setTimeout(resolve, 1400))]);
+      await Promise.all([
+        configsQuery.refetch({ cancelRefetch: false }),
+        ...(folderState.filterError ? [folderState.retryFilter()] : []),
+      ]);
     } finally {
       setRefreshingVisual(false);
     }
@@ -1153,13 +1169,18 @@ export function ConfigsPage(): JSX.Element {
 
       <ResourceFolders state={folderState} />
       <section className="jobs-main">
-        {refreshingVisual ? (
+        {refreshingVisual && !listLoading ? (
           <section className="datasets-loader-preview">
             <EVChargingLoader label="Refreshing configs..." />
           </section>
         ) : null}
 
-        {configFiles.length > 0 ? (
+        {listError ? (
+          <EmptyState title="Experiment configs unavailable" message="Could not load the experiment config list."
+            action={<Button variant="secondary" onClick={refreshWithPreview} disabled={refreshingVisual}>Retry</Button>} />
+        ) : listLoading ? (
+          <TrainingListSkeleton kind="configs" />
+        ) : visibleConfigs.length > 0 ? (
           <section className="panel configs-list-panel">
               <table className="table configs-table">
               <thead>
@@ -1169,7 +1190,7 @@ export function ConfigsPage(): JSX.Element {
                 </tr>
               </thead>
               <tbody>
-                {configFiles.filter(config => folderState.visible(config)).map((config) => (
+                {visibleConfigs.slice(pageStart, pageEnd).map((config) => (
                   <tr key={config}>
                     <td>
                       <div className="configs-name-cell">
@@ -1205,7 +1226,22 @@ export function ConfigsPage(): JSX.Element {
                 ))}
               </tbody>
               </table>
+              {pageCount > 1 && <nav className="training-list-pagination" aria-label="Experiment config pages">
+                <span role="status">{pageStart + 1}–{pageEnd} of {visibleConfigs.length} configs</span>
+                <div className="training-list-page-controls">
+                  <Button iconOnly type="button" size="sm" variant="secondary" iconLeft={<ChevronLeft size={14} aria-hidden="true" />}
+                    aria-label="Previous page" disabled={page === 1} onClick={() => setSelectedPage(page - 1)} />
+                  <label>Page <select aria-label="Config page" value={page} onChange={event => setSelectedPage(Number(event.target.value))}>
+                    {Array.from({ length: pageCount }, (_, index) => <option key={index + 1}>{index + 1}</option>)}
+                  </select></label>
+                  <Button iconOnly type="button" size="sm" variant="secondary" iconLeft={<ChevronRight size={14} aria-hidden="true" />}
+                    aria-label="Next page" disabled={page === pageCount} onClick={() => setSelectedPage(page + 1)} />
+                </div>
+              </nav>}
           </section>
+        ) : folderState.selected !== "all" ? (
+          <EmptyState title="No configs in this folder" message="Choose another folder or view all experiment configs."
+            action={<Button variant="secondary" onClick={() => folderState.setSelected("all")}>All configs</Button>} />
         ) : (
           <EmptyState
             title="No configs"

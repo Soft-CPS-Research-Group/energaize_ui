@@ -107,13 +107,21 @@ describe("App integration", () => {
   it("cycles dataset sorting through ascending, descending and original order", async () => {
     seedAiSession();
     const user = userEvent.setup();
-    server.use(http.get(`${JOB_ORCHESTRATOR_API_URL}/datasets`, () => HttpResponse.json([
-      { name: "site10", format: "csv" },
-      { name: "site2", type: "parquet" },
-      { name: "Alpha", formats: ["csv", "parquet"] },
-      { name: "zeta" }
-    ])));
+    let respond!: () => void;
+    const pending = new Promise<void>(resolve => { respond = resolve; });
+    server.use(http.get(`${JOB_ORCHESTRATOR_API_URL}/datasets`, async () => {
+      await pending;
+      return HttpResponse.json([
+        { name: "site10", format: "csv" },
+        { name: "site2", type: "parquet" },
+        { name: "Alpha", formats: ["csv", "parquet"] },
+        { name: "zeta" }
+      ]);
+    }));
     renderApp("/app/ai/datasets");
+    expect(await screen.findByText("Loading datasets…")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "No datasets" })).not.toBeInTheDocument();
+    respond();
     await screen.findByText("site10");
     const names = () => within(screen.getByRole("table")).getAllByRole("row").slice(1)
       .map(row => within(row).getAllByRole("cell")[0].textContent);
@@ -140,9 +148,43 @@ describe("App integration", () => {
     expect(names()).toEqual(["Alpha", "site2", "site10", "zeta"]);
   });
 
+  it("shows a loading state and paginates experiment configs without dropping any rows", async () => {
+    seedAiSession();
+    const user = userEvent.setup();
+    const files = Array.from({ length: 52 }, (_, index) => `experiment-${String(index + 1).padStart(2, "0")}.yaml`);
+    let respond!: () => void;
+    const pending = new Promise<void>(resolve => { respond = resolve; });
+    server.use(http.get(`${JOB_ORCHESTRATOR_API_URL}/experiment-configs`, async () => {
+      await pending;
+      return HttpResponse.json(files);
+    }));
+    renderApp("/app/ai/configs");
+    expect(await screen.findByText("Loading experiment configs…")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "No configs" })).not.toBeInTheDocument();
+    respond();
+    expect(await screen.findByText("1–25 of 52 configs")).toBeInTheDocument();
+    expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(26);
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    expect(screen.getByText("26–50 of 52 configs")).toBeInTheDocument();
+    expect(screen.queryByText("experiment-01.yaml")).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Config page" }), "3");
+    expect(screen.getByText("51–52 of 52 configs")).toBeInTheDocument();
+    expect(screen.getByText("experiment-52.yaml")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
+  });
+
   it("logs in and lands in AI jobs page", async () => {
     const user = userEvent.setup();
+    server.use(http.get("*/community-api/api/identity/test-accounts", () => HttpResponse.json({ accounts: [] })));
     renderApp("/login");
+
+    const testAccounts = screen.getByRole("button", { name: "View test accounts" });
+    testAccounts.focus();
+    await user.keyboard("{Enter}");
+    const dialog = screen.getByRole("dialog", { name: "Available test accounts" });
+    expect(within(dialog).getByRole("button", { name: "Close" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(testAccounts).toHaveFocus();
 
     await user.click(screen.getByRole("button", { name: /log in/i }));
 
@@ -666,8 +708,18 @@ describe("App integration", () => {
     );
     renderApp("/app/ai/jobs/job-completed-001?tab=deploy");
     expect(await screen.findByRole("heading", { name: "Artifact Manifest" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Model artifacts" })).toBeInTheDocument();
     expect(manifestRequests).toBe(1);
     expect(indexRequests).toBe(0);
+  });
+
+  it.each(["/app/ai/deploy", "/app/ai/deploy/old-site/charts"])("redirects retired AI deployment links from %s to Jobs", async path => {
+    seedAiSession();
+    renderApp(path);
+    expect(await screen.findByRole("heading", { name: "Jobs" })).toBeInTheDocument();
+    const navigation = screen.getByRole("navigation", { name: "Primary navigation" });
+    expect(within(navigation).queryByRole("link", { name: "Deploy" })).not.toBeInTheDocument();
+    expect(within(navigation).getByRole("link", { name: "Jobs" })).toHaveAttribute("aria-current", "page");
   });
 
   it.each([404, 503])("checks older result metadata and distinguishes index response %s from empty results", async status => {
@@ -834,12 +886,23 @@ describe("App integration", () => {
   });
 
   it("opens only the resident's owned site through the common session", async () => {
+    const user=userEvent.setup();
     useCommunityBackendFixture();seedCommunitySession('prosumer');renderApp('/communities');const view=await communityScreen();
     expect(await view.findByRole('heading',{name:'My connected home'})).toBeInTheDocument();
     expect(screen.getAllByRole('contentinfo',{name:'Institutional partners'})).toHaveLength(1);
     expect(screen.getByRole('link',{name:'MATISSE'})).toBeInTheDocument();
     expect(view.queryByText('Another member’s home')).not.toBeInTheDocument();
     expect(view.queryByRole('heading',{name:'Choose a community'})).not.toBeInTheDocument();
+    const accountButton=()=>view.getByRole('button',{name:'Open user menu'});
+    const workspace=document.querySelector('[data-community-workspace]')!.shadowRoot!;
+    accountButton().focus();
+    await user.keyboard('{Enter}');
+    const menu=await view.findByRole('dialog',{name:'User menu'});
+    expect(workspace.activeElement).toBe(accountButton());
+    within(menu).getByRole('link',{name:'Account & preferences'}).focus();
+    await user.keyboard('{Escape}');
+    expect(view.queryByRole('dialog',{name:'User menu'})).not.toBeInTheDocument();
+    expect(workspace.activeElement).toBe(accountButton());
   });
 
   it("opens the connected flexibility area from a direct resident route", async () => {

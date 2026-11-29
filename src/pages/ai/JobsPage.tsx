@@ -17,6 +17,7 @@ import {
 import {
   Archive,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Cpu,
   Download,
@@ -786,7 +787,18 @@ function readDispatchSnapshot(job: JobItem): SlurmDispatchSnapshot {
   };
 }
 
+const MOBILE_HOSTS = "(max-width: 700px)";
+
 export function JobsPage(): JSX.Element {
+  const [hostsNearRun, setHostsNearRun] = useState(() => window.matchMedia?.(MOBILE_HOSTS)?.matches ?? false);
+  useEffect(() => {
+    const match = window.matchMedia?.(MOBILE_HOSTS);
+    if (!match) return;
+    const resize = () => setHostsNearRun(match.matches);
+    resize();
+    match.addEventListener("change", resize);
+    return () => match.removeEventListener("change", resize);
+  }, []);
   const training = useTrainingWorkspace();
   const sharedWorkspace = TRAINING_ENABLED && training.workspace?.kind === "community";
   const queryClient = useQueryClient();
@@ -2179,6 +2191,100 @@ export function JobsPage(): JSX.Element {
     setRunStep(runTotalSteps);
   }, [runStep, runTotalSteps]);
 
+  const liveHostCount = hostRows.filter(host => isRecentTimestamp(host.last_seen)).length;
+  const hostPanel = (
+    <article className="jobs-side-panel">
+      <header className="jobs-host-header">
+        <div>
+          {hostsNearRun ? null : <h2>Available Hosts</h2>}
+          <small>Last update: {hostsLastUpdated}</small>
+        </div>
+        <span className={`live-pill${hostsLiveWindow ? " is-live" : ""}`}>
+          {hostsQuery.isPending ? "Loading" : hostsLiveWindow ? "Live" : "Delayed"}
+        </span>
+      </header>
+      {!hostsQuery.isPending && !hostsLiveWindow ? (
+        <small className="jobs-live-reminder">No recent host heartbeat. Check VPN/orchestrator connectivity.</small>
+      ) : null}
+      <ul className="jobs-host-list">
+        {hostRows.length > 0 ? (
+          hostRows.map((host) => {
+            const isLive = isRecentTimestamp(host.last_seen);
+            const unionAuth = host.name === "union-inesctec" && host.info?.union_auth && typeof host.info.union_auth === "object"
+              ? (host.info.union_auth as { status?: string })
+              : null;
+            const unionAuthRequired = unionAuth?.status === "authentication_required";
+            const cardActiveJobId =
+              host.current_job_id ||
+              (typeof host.info?.active_job_id === "string" ? host.info.active_job_id : null);
+            const telemetryActiveJobs = Array.isArray(host.info?.active_jobs) ? host.info.active_jobs : [];
+            const cardActiveJobName = (
+              telemetryActiveJobs.find((entry) => {
+                if (!entry || typeof entry !== "object") return false;
+                const entryId =
+                  typeof (entry as { job_id?: unknown }).job_id === "string"
+                    ? (entry as { job_id: string }).job_id
+                    : null;
+                return Boolean(cardActiveJobId) && entryId === cardActiveJobId;
+              }) ||
+              telemetryActiveJobs[0]
+            ) as { job_name?: unknown } | undefined;
+            const cardActiveJobLabel = resolveHostJobName(
+              cardActiveJobId,
+              typeof cardActiveJobName?.job_name === "string" ? cardActiveJobName.job_name : null
+            );
+            const capacitySummary = resolveHostCapacitySummary(host.name, host);
+            const computeBadge = resolveHostComputeBadge(host.name, host);
+            return (
+              <li key={host.name}>
+                <button
+                  type="button"
+                  className="host-card-btn"
+                  onClick={() => openHostDetails(host.name, host)}
+                  title={`Open details for ${formatHostName(host.name)}`}
+                >
+                  <span className="ai-ceramic-compute ai-host-art" aria-hidden="true" />
+                  <span className="ai-host-copy">
+                    <span className="jobs-host-line">
+                      <strong>{formatHostName(host.name)}</strong>
+                      {unionAuthRequired && canAuthenticateUnion ? (
+                        <TriangleAlert size={14} className="host-auth-warning-icon" aria-label="Union authentication required" />
+                      ) : null}
+                      <span className="ai-host-status">
+                        <span className={`host-live-dot${isLive ? " is-online" : ""}`} />
+                        {isLive ? "Live" : "Offline"}
+                      </span>
+                    </span>
+                    <span className="ai-host-details">
+                      <span className={`host-compute-pill is-${computeBadge.kind}`} title={computeBadge.title} aria-label={computeBadge.title}>
+                        <Cpu size={10} />{computeBadge.label}
+                      </span>
+                      <small className={`jobs-capacity-line${capacitySummary.overCapacity ? " is-over-capacity" : ""}`}>
+                        {capacitySummary.label}
+                      </small>
+                    </span>
+                  </span>
+                  {cardActiveJobId ? (
+                    <small className="jobs-meta">
+                      Active: {cardActiveJobLabel}
+                      {host.current_job_status || host.info?.active_job_status
+                        ? ` (${host.current_job_status || host.info?.active_job_status})`
+                        : ""}
+                    </small>
+                  ) : null}
+                </button>
+              </li>
+            );
+          })
+        ) : (
+          <li>
+            <small className="jobs-meta">{hostsQuery.isPending ? "Loading hosts…" : hostsQuery.isError ? "Host telemetry unavailable." : "No host telemetry."}</small>
+          </li>
+        )}
+      </ul>
+    </article>
+  );
+
   return (
     <div className="page jobs-page">
       <header className="jobs-hero ai-jobs-heading">
@@ -2312,6 +2418,16 @@ export function JobsPage(): JSX.Element {
                 {compareMode ? "Exit Compare" : "Compare KPIs"}
               </Button>
             </div>
+
+            {hostsNearRun && <details className="jobs-mobile-hosts">
+              <summary>
+                <Server size={15} aria-hidden="true" />
+                <strong>Available Hosts</strong>
+                <span>{hostsQuery.isPending ? "Loading…" : hostsQuery.isError && !hostRows.length ? "Unavailable" : `${liveHostCount} of ${hostRows.length} live`}</span>
+                <ChevronDown size={14} className="jobs-host-caret" aria-hidden="true" />
+              </summary>
+              {hostPanel}
+            </details>}
 
             <div className="jobs-command-group jobs-controls-right">
               <label className="search-inline jobs-search">
@@ -2747,96 +2863,7 @@ export function JobsPage(): JSX.Element {
         </section>
 
         <aside className="jobs-sidebar">
-          <article className="jobs-side-panel">
-            <header className="jobs-host-header">
-              <div>
-                <h2>Available Hosts</h2>
-                <small>Last update: {hostsLastUpdated}</small>
-              </div>
-              <span className={`live-pill${hostsLiveWindow ? " is-live" : ""}`}>
-                {hostsLiveWindow ? "Live" : "Delayed"}
-              </span>
-            </header>
-            {!hostsLiveWindow ? (
-              <small className="jobs-live-reminder">No recent host heartbeat. Check VPN/orchestrator connectivity.</small>
-            ) : null}
-            <ul className="jobs-host-list">
-              {hostRows.length > 0 ? (
-                hostRows.map((host) => {
-                  const isLive = isRecentTimestamp(host.last_seen);
-                  const unionAuth = host.name === "union-inesctec" && host.info?.union_auth && typeof host.info.union_auth === "object"
-                    ? (host.info.union_auth as { status?: string })
-                    : null;
-                  const unionAuthRequired = unionAuth?.status === "authentication_required";
-                  const cardActiveJobId =
-                    host.current_job_id ||
-                    (typeof host.info?.active_job_id === "string" ? host.info.active_job_id : null);
-                  const telemetryActiveJobs = Array.isArray(host.info?.active_jobs) ? host.info.active_jobs : [];
-                  const cardActiveJobName = (
-                    telemetryActiveJobs.find((entry) => {
-                      if (!entry || typeof entry !== "object") return false;
-                      const entryId =
-                        typeof (entry as { job_id?: unknown }).job_id === "string"
-                          ? (entry as { job_id: string }).job_id
-                          : null;
-                      return Boolean(cardActiveJobId) && entryId === cardActiveJobId;
-                    }) ||
-                    telemetryActiveJobs[0]
-                  ) as { job_name?: unknown } | undefined;
-                  const cardActiveJobLabel = resolveHostJobName(
-                    cardActiveJobId,
-                    typeof cardActiveJobName?.job_name === "string" ? cardActiveJobName.job_name : null
-                  );
-                  const capacitySummary = resolveHostCapacitySummary(host.name, host);
-                  const computeBadge = resolveHostComputeBadge(host.name, host);
-                  return (
-                    <li key={host.name}>
-                      <button
-                        type="button"
-                        className="host-card-btn"
-                        onClick={() => openHostDetails(host.name, host)}
-                        title={`Open details for ${formatHostName(host.name)}`}
-                      >
-                        <span className="ai-ceramic-compute ai-host-art" aria-hidden="true" />
-                        <span className="ai-host-copy">
-                          <span className="jobs-host-line">
-                            <strong>{formatHostName(host.name)}</strong>
-                            {unionAuthRequired && canAuthenticateUnion ? (
-                              <TriangleAlert size={14} className="host-auth-warning-icon" aria-label="Union authentication required" />
-                            ) : null}
-                            <span className="ai-host-status">
-                              <span className={`host-live-dot${isLive ? " is-online" : ""}`} />
-                              {isLive ? "Live" : "Offline"}
-                            </span>
-                          </span>
-                          <span className="ai-host-details">
-                            <span className={`host-compute-pill is-${computeBadge.kind}`} title={computeBadge.title} aria-label={computeBadge.title}>
-                              <Cpu size={10} />{computeBadge.label}
-                            </span>
-                            <small className={`jobs-capacity-line${capacitySummary.overCapacity ? " is-over-capacity" : ""}`}>
-                              {capacitySummary.label}
-                            </small>
-                          </span>
-                        </span>
-                        {cardActiveJobId ? (
-                          <small className="jobs-meta">
-                            Active: {cardActiveJobLabel}
-                            {host.current_job_status || host.info?.active_job_status
-                              ? ` (${host.current_job_status || host.info?.active_job_status})`
-                              : ""}
-                          </small>
-                        ) : null}
-                      </button>
-                    </li>
-                  );
-                })
-              ) : (
-                <li>
-                  <small className="jobs-meta">No host telemetry.</small>
-                </li>
-              )}
-            </ul>
-          </article>
+          {!hostsNearRun && hostPanel}
 
           <article className="jobs-side-panel">
             <header className="jobs-queue-header">
@@ -4038,7 +4065,7 @@ export function JobsPage(): JSX.Element {
             <label>
               <span>Name</span>
               <input
-                autoFocus
+                data-dialog-autofocus
                 maxLength={80}
                 value={folderEditor.name}
                 onChange={(event) => setFolderEditor({ ...folderEditor, name: event.target.value })}

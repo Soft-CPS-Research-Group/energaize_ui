@@ -17,6 +17,7 @@ import { isCommunityUserRole, isKpiManagerRole, isPredictorRole, isTrainingManag
 import { ThemeToggle } from "../ui/ThemeToggle";
 import { NotificationPanel } from "./NotificationPanel";
 import { ProfileAvatar } from "../ui/ProfileAvatar";
+import { TrainingManagerArt } from "../ui/TrainingManagerArt";
 import { UserMenu } from "./UserMenu";
 import { KPI_SECTIONS } from "../../pages/kpi-manager/kpiSections";
 
@@ -25,8 +26,6 @@ const AI_TABS = [
   { to: "/app/ai/datasets", label: "Datasets" },
   { to: "/app/ai/configs", label: "Experiment Configs" }
 ];
-
-const AI_TABS_WITH_DEPLOY = [...AI_TABS, { to: "/app/ai/deploy", label: "Deploy" }];
 
 const PREDICTOR_TABS = [
   { to: "/app/predictor", label: "Predict" },
@@ -85,9 +84,7 @@ export function TopBar(): JSX.Element {
   const isProsumer = session?.role === "prosumer";
 
   const tabs = isTrainingManager
-    ? TRAINING_ENABLED || session?.role === "training_manager"
-      ? AI_TABS_WITH_DEPLOY
-      : AI_TABS
+    ? AI_TABS
     : isPredictor
       ? PREDICTOR_TABS
       : isKpiManager
@@ -124,7 +121,7 @@ export function TopBar(): JSX.Element {
         </Link>
 
         {isTrainingManager ? (
-          TRAINING_ENABLED ? <TrainingWorkspaceSelector /> : <div className="ai-workspace-context"><small>Workspace</small><strong>AI Manager</strong></div>
+          TRAINING_ENABLED ? <TrainingWorkspaceSelector /> : <div className="ai-workspace-context ai-training-context"><TrainingManagerArt /><span className="training-workspace-copy"><small>Workspace</small><strong>AI Manager</strong></span></div>
         ) : null}
         {isPredictor ? <PredictorWorkspaceSelector /> : null}
         {isKpiManager ? <div className="ai-workspace-context"><small>Workspace</small><strong>KPI Manager</strong></div> : null}

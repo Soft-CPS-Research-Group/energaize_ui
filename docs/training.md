@@ -1,7 +1,7 @@
-# AI Manager: training and deployment
+# AI Manager
 
 The AI Manager lives in this application under `/app/ai/*`. It includes Jobs,
-Datasets, Experiment Configs, job comparison, result inspection and Deploy.
+Datasets, Experiment Configs, job comparison and result inspection.
 Accounts with `ai_manager` or `training_manager` roles enter the relevant routes;
 backend permissions determine the operations available within a workspace.
 
@@ -52,14 +52,9 @@ and export checks.
 
 ## Deployment
 
-Deploy connects model/candidate selection to accessible sites and the Runtime
-backend. Runtime owns instance state and service operations. Job Orchestrator owns
-job scheduling and worker execution; selecting a training workspace does not
-change a house's runtime placement.
-
-For the REC Manager's service plan, Percepta settings and message viewer, see
-[Community deployment](COMMUNITY_CONSOLE.md#deployment). Plan review, configuration
-editing and starting a service are separate actions.
+Register model candidates and inspect their exported artifacts from the job detail.
+Manage house placements, service configuration and Percepta messages in
+[REC Manager Deployment](COMMUNITY_CONSOLE.md#deployment).
 
 ## Development fixtures and checks
 

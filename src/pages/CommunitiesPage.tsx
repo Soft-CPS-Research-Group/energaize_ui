@@ -374,7 +374,7 @@ export function CommunitiesPage(): JSX.Element {
               value={draftCommunity.name}
               onChange={(event) => setDraftCommunity((prev) => ({ ...prev, name: event.target.value }))}
               placeholder="Solar Community"
-              autoFocus
+              data-dialog-autofocus
             />
           </label>
           <label>

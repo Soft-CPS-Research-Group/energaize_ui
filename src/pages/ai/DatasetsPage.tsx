@@ -3,6 +3,7 @@ import { useTrainingWorkspace } from '../../contexts/TrainingWorkspaceContext';
 import { TRAINING_ENABLED } from '../../api/trainingContext';
 import { jobOrchestratorHttp } from '../../api/client';
 import { ResourceFolders, ResourceFolderSelect, useResourceFolders } from '../../components/training/ResourceFolders';
+import { TrainingListSkeleton } from '../../components/training/TrainingListSkeleton';
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ArrowUpDown, Download, Plus, RefreshCcw, Trash2, UploadCloud } from "lucide-react";
@@ -133,6 +134,9 @@ export function DatasetsPage(): JSX.Element {
       return primary || collator.compare(a.name, b.name);
     });
   }, [datasetsQuery.data, sort]);
+  const visibleDatasets = sortedDatasets.filter(dataset => folderState.visible(dataset.name));
+  const listLoading = !datasetsQuery.isLoadingError && (datasetsQuery.isPending || folderState.filterPending);
+  const listError = datasetsQuery.isLoadingError || folderState.filterError;
 
   function toggleSort(key: "name" | "type") {
     setSort(current => {
@@ -228,9 +232,9 @@ export function DatasetsPage(): JSX.Element {
     setRefreshingVisual(true);
     try {
       await Promise.all([
-        datasetsQuery.refetch(),
-        sitesQuery.refetch(),
-        new Promise((resolve) => window.setTimeout(resolve, 1400))
+        datasetsQuery.refetch({ cancelRefetch: false }),
+        sitesQuery.refetch({ cancelRefetch: false }),
+        ...(folderState.filterError ? [folderState.retryFilter()] : []),
       ]);
     } finally {
       setRefreshingVisual(false);
@@ -314,13 +318,18 @@ export function DatasetsPage(): JSX.Element {
 
       <ResourceFolders state={folderState} />
       <section className="jobs-main">
-        {refreshingVisual ? (
+        {refreshingVisual && !listLoading ? (
           <section className="datasets-loader-preview">
             <EVChargingLoader label="Refreshing datasets..." />
           </section>
         ) : null}
 
-        {datasetsQuery.data && datasetsQuery.data.length > 0 ? (
+        {listError ? (
+          <EmptyState title="Datasets unavailable" message="Could not load the dataset list."
+            action={<Button variant="secondary" onClick={refreshWithPreview} disabled={refreshingVisual}>Retry</Button>} />
+        ) : listLoading ? (
+          <TrainingListSkeleton kind="datasets" />
+        ) : visibleDatasets.length > 0 ? (
           <section className="panel ai-datasets-table-wrap">
             <table className="table">
               <thead>
@@ -342,7 +351,7 @@ export function DatasetsPage(): JSX.Element {
                 </tr>
               </thead>
               <tbody>
-                {sortedDatasets.filter(d => folderState.visible(d.name)).map((dataset) => {
+                {visibleDatasets.map((dataset) => {
                   const format = getDatasetFormat(dataset);
                   return (
                     <tr key={dataset.name}>
@@ -379,6 +388,9 @@ export function DatasetsPage(): JSX.Element {
               </tbody>
             </table>
           </section>
+        ) : folderState.selected !== "all" ? (
+          <EmptyState title="No datasets in this folder" message="Choose another folder or view all datasets."
+            action={<Button variant="secondary" onClick={() => folderState.setSelected("all")}>All datasets</Button>} />
         ) : (
           <EmptyState
             title="No datasets"

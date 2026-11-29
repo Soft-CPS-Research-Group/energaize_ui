@@ -1,5 +1,4 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
 import { TRAINING_ENABLED, trainingRequest, trainingScopeUrl, type TrainingResource } from '../../api/trainingContext';
 import { useTrainingWorkspace } from '../../contexts/TrainingWorkspaceContext';
 import { Button } from '../ui/Button';
@@ -46,7 +45,7 @@ export function JobProvenance({ jobId, status }: { jobId: string; status: string
       <p>{workspace?.name || 'Workspace'}{data.input.config_version ? ` · configuration version ${data.input.config_version}` : ' · submitted configuration'}</p>
       {data.input.datasets?.map(ds => <p key={ds.resource_id}>{ds.name} · dataset version {ds.version}</p>)}
       {data.exported ? <ModelHouseMapping provenance={data.exported} /> : <p>No model provenance was exported for this job yet.</p>}
-      {data.models.map(model => <p key={model.id}><strong>{model.name}</strong> · candidate version {model.version}{model.detail.is_current_export ? '' : ' · previous export'} · <Link to="/app/ai/deploy">Open candidates</Link></p>)}
+      {data.models.map(model => <p key={model.id}><strong>{model.name}</strong> · candidate version {model.version}{model.detail.is_current_export ? '' : ' · previous export'}</p>)}
       {canRegister && !data.models.some(model => model.detail.is_current_export) && <Button disabled={promote.isPending} onClick={() => promote.mutate()}>{promote.isPending ? 'Registering…' : 'Register model candidate'}</Button>}
     </>}
     {promote.error && <p role="alert">{promote.error.message}</p>}

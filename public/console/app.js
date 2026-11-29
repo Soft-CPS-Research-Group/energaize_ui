@@ -110,14 +110,14 @@ const save=(label='Save changes')=>`<button type="submit" class="btn primary">${
 const field=(label,name,value,type='text',extra='')=>`<label class="formlabel">${label}<input name="${name}" type="${type}" ${type==='number'?'step="any"':''} value="${esc(value)}" ${extra} required></label>`;
 function inspectAsset(id){const a=currentAssets().find(x=>x.id===id),s=chosen();state.asset=id;state.drawer='asset';const form=`<div class="assetidentity"><span class="square">${icon(a.icon)}</span><div><strong>${esc(s.name)}</strong><small>${a.kind}</small></div></div>`+field('External tag','tag',a.tag)+field('Expected interval (seconds)','interval',a.interval,'number','min="1" step="1"')+`<p class="footnote">Saving a tag configures the sensor; it does not create observations or confirm live connectivity.</p>`;drawer(a.name+' settings',form,save(),data=>{const interval=Number(data.get('interval')),tag=String(data.get('tag')).trim();if(!Number.isInteger(interval)||interval<=0){toast('The interval must be a positive whole number.');return;}if(!tag){toast('Enter a tag.');return;}a.tag=tag;a.interval=interval;s.ready=s.assets.every(x=>x.tag);closeDrawer();render();toast('Sensor configuration saved in this prototype. Observations are unchanged.');});}
 function action(a){
- if(a==='account'){state.userOpen=!state.userOpen;state.dropdown=false;render();return;}
+ if(a==='account'){state.userOpen=!state.userOpen;state.dropdown=false;render();app.querySelector('[data-action="account"]')?.focus({preventScroll:true});return;}
  if(a==='logout'){state.loggedIn=false;state.userOpen=false;state.dropdown=false;state.site=null;state.equipment=null;render();return;}
  if(a==='profile'){state.userOpen=false;render();drawer('Profile','<div class="kv"><div><small>Name</small><strong>REC Manager</strong></div><div><small>Email</small><strong>rec@energaize.io</strong></div><div><small>Role</small><strong>Community manager</strong></div></div>');return;}
  if(a==='export-topology'){exportTopology();return;}
  if(a==='site-overview'){state.equipment=null;state.tab='summary';state.metric='energy';render();return;}
  if(a==='configure-equipment'){inspectAsset(state.equipment,'configuration');return;}
 
- if(a==='switch'){state.dropdown=!state.dropdown;render();return;}
+ if(a==='switch'){state.dropdown=!state.dropdown;render();app.querySelector('[data-action="switch"]')?.focus({preventScroll:true});return;}
  if(a==='close'){closeDrawer();return;}
  if(a==='all-communities'){state.userOpen=false;state.page='communities';state.dropdown=false;state.site=null;render();return;}
  if(a==='all-sites'){state.page='sites';state.site=null;state.equipment=null;state.inventory='sites';render();return;}
@@ -154,7 +154,26 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-action],[d
  }else if(e.target.classList.contains('drawerback'))closeDrawer();else if((state.dropdown&&!e.target.closest('.switchwrap'))||(state.userOpen&&!e.target.closest('.topbar-right'))){state.dropdown=false;state.userOpen=false;render();}});
 document.addEventListener('input',e=>{if(e.target.id==='site-search'){state.search=e.target.value;document.getElementById('site-results').innerHTML=filteredSites();}});
 document.addEventListener('change',e=>{if(e.target.id==='site-filter'){state.filter=e.target.value;document.getElementById('site-results').innerHTML=filteredSites();}if(e.target.id==='metric-select'){state.metric=e.target.value;render();}});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(overlay.innerHTML)closeDrawer();else if(state.dropdown||state.userOpen){state.dropdown=false;state.userOpen=false;render();}}if((e.key==='Enter'||e.key===' ')&&e.target.matches('g[role="button"]')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}if(e.key==='Tab'&&overlay.innerHTML){const nodes=[...overlay.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled)')].filter(n=>!n.closest('[hidden]')),first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}});
+document.addEventListener('keydown', e => {
+ if(e.defaultPrevented)return;
+ if(e.key==='Escape'){
+  if(overlay.innerHTML)closeDrawer();
+  else if(state.dropdown||state.userOpen){
+   const trigger=state.userOpen?'[data-action="account"]':'[data-action="switch"]';
+   state.dropdown=false;state.userOpen=false;render();
+   app.querySelector(trigger)?.focus({preventScroll:true});
+  }
+ }
+ if((e.key==='Enter'||e.key===' ')&&e.target.matches('g[role="button"]')){
+  e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+ }
+ if(e.key==='Tab'&&overlay.innerHTML){
+  const nodes=[...overlay.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled)')].filter(n=>!n.closest('[hidden]'));
+  const first=nodes[0],last=nodes.at(-1);
+  if(e.shiftKey&&last&&document.activeElement===first){e.preventDefault();last.focus();}
+  else if(!e.shiftKey&&first&&document.activeElement===last){e.preventDefault();first.focus();}
+ }
+});
 setInterval(()=>{if(!state.live||document.hidden||overlay.innerHTML||!document.querySelector('[data-chart-plot]'))return;const data=series(),now=Date.now();data.push(sample(now,scopeId(),state.metric));while(data.length>1&&data[0].t<now-hours()*3600000)data.shift();document.querySelector('[data-chart-plot]').innerHTML=plot(data);document.querySelector('[data-chart-time]').textContent=time(now);document.querySelector('[data-chart-count]').textContent=data.length;document.querySelector('[data-chart-value]').textContent=num(data.at(-1).a)+' '+(state.metric==='storage'?'%':'kW');},5000);
 function communityState(c){return !c.sites.length?'normal':c.sites.every(s=>!s.fresh)?'offline':c.sites.some(s=>!s.ready||!s.fresh)?'alerts':'normal';}
 function communityList() {
