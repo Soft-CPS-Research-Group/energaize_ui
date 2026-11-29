@@ -488,6 +488,14 @@ it("aligns both inference roles and fits the controls on their assigned machines
     if (assigned.percepta === "local" && assigned.fail_safe === "local") {
       expect(find("broker").y).toBe(percepta.y);
     }
+    if (assigned.percepta === "local") {
+      const host = layout.hosts.find(({ destination }) => destination.id === percepta.destination)!;
+      const actuators = layout.terminals.find(({ kind }) => kind === "actuators")!;
+      const dispatch = layout.edges.find(({ id }) => id === "dispatch")!;
+      expect(actuators.y).toBeGreaterThan(host.y + host.height);
+      expect(dispatch.y).toBeGreaterThan(percepta.y + percepta.height);
+      expect(layout.height).toBeGreaterThan(actuators.y + actuators.height);
+    }
     for (const node of layout.nodes) {
       const host = layout.hosts.find(({ destination }) => destination.id === node.destination)!;
       expect(node.x).toBeGreaterThan(host.x);
@@ -495,4 +503,43 @@ it("aligns both inference roles and fits the controls on their assigned machines
       expect(node.y + node.height).toBeLessThan(host.y + host.height);
     }
   }
+});
+
+it("shows the reserve's planned cycle and proposal while moving archive details out of the map", async () => {
+  const draft: Draft = {
+    ...initial,
+    revision: "reviewed",
+    services: { percepta: "cloud", controller: "cloud", forecasting: "cloud", controller_secondary: "cloud", fail_safe: "cloud" },
+    included_services: ["percepta", "controller", "controller_secondary", "fail_safe", "forecasting"],
+  };
+  const cloudMap = { ...data, destinations: [data.destinations[0]] };
+  const layout = graphLayout(cloudMap, draft, "telemetry", 1200);
+  const secondary = layout.nodes.find(node => node.kind === "controller_secondary")!;
+  const primary = layout.nodes.find(node => node.kind === "controller")!;
+  const collector = layout.nodes.find(node => node.kind === "percepta")!;
+  const failSafe = layout.nodes.find(node => node.kind === "fail_safe")!;
+  expect(primary.y).toBe(secondary.y);
+  expect(failSafe.x).toBeGreaterThan(secondary.x);
+  expect(layout.edges.filter(edge => edge.step === 2.1 || edge.step === 3.1)).toMatchObject([
+    { source: collector.id, target: secondary.id, planned: true, step: 2.1 },
+    { source: secondary.id, target: collector.id, planned: true, step: 3.1 },
+  ]);
+  expect(graphLayout(cloudMap, {
+    ...draft,
+    included_services: draft.included_services!.filter(service => service !== "controller_secondary"),
+  }).edges.some(edge => edge.step === 2.1 || edge.step === 3.1)).toBe(false);
+
+  setup(cloudMap, draft);
+  const reserveCycle = await screen.findByRole("button", { name: /Percepta → Secondary inference · 2.1 · Cycle/ });
+  expect(reserveCycle).toHaveAttribute("title", "Planned · no execution recorded");
+  expect(screen.getByRole("button", { name: /Secondary inference → Percepta · 3.1 · Proposal/ })).toBeVisible();
+  fireEvent.click(reserveCycle);
+  expect(screen.getByRole("dialog")).toHaveTextContent("Planned connection");
+  expect(screen.queryByText("No recorded inference response in the latest cycles.")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  const infrastructure = screen.getByText("Infrastructure connections").closest("details")!;
+  expect(infrastructure.open).toBe(false);
+  expect(within(infrastructure).getByRole("button", { name: /RabbitMQ → Percepta/, hidden: true })).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Deployment" }).querySelector(".deployment-map"))
+    .not.toContainElement(infrastructure);
 });

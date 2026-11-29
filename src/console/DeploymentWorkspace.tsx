@@ -41,6 +41,8 @@ import {
   backendKinds,
   graphLayout,
   includedServices,
+  isControlEdge,
+  isSecondaryInferenceEdge,
   names,
   placements,
   serviceName,
@@ -735,12 +737,36 @@ function SiteDeployment({
   }
   const flow = layout?.edges.find((e) => "flow:" + e.id === selected);
   const compact = !!layout && layout.width > width + 2;
+  const edges = layout?.edges || [];
+  const mapEdges = housePlan ? edges.filter(isControlEdge) : edges;
+  const infrastructureEdges = housePlan ? edges.filter(edge => !isControlEdge(edge)) : [];
+  const secondaryFlow = flow && isSecondaryInferenceEdge(flow);
   const graphNodes = layout ? [...layout.nodes, ...layout.terminals] : [];
   function edgeName(e: NonNullable<typeof layout>["edges"][number]) {
     return (
       (graphNodes.find((n) => n.id === e.source)?.name || "") +
       (e.twoWay ? " ↔ " : " → ") +
       (graphNodes.find((n) => n.id === e.target)?.name || "")
+    );
+  }
+  function edgeButton(e: (typeof edges)[number], listed = false) {
+    const observed = !e.planned && activeEdge(e.id);
+    const relationship = edgeName(e);
+    return (
+      <button
+        type="button"
+        key={e.id}
+        data-planned-route={e.planned || undefined}
+        title={e.planned ? "Planned · no execution recorded" : observed ? "Recent evidence for this house" : e.label}
+        className={"deployment-edge-label " + (observed ? "observed" : e.channel)}
+        style={listed ? undefined : { left: e.x, top: e.y }}
+        onClick={() => open("flow:" + e.id)}
+        aria-label={relationship + " · " + (e.step ? e.step + " · " : "") + e.label}
+      >
+        {listed && <strong>{relationship}</strong>}
+        {e.step && <b className="deployment-step">{e.step}</b>}
+        {e.label}
+      </button>
     );
   }
   const selectedMove = movableServices.find((s) => "move:" + s === selected);
@@ -971,7 +997,7 @@ function SiteDeployment({
                   </marker>
                 ))}
               </defs>
-              {layout.edges.map((e) => (
+              {mapEdges.map((e) => (
                 <path
                   key={e.id}
                   className={
@@ -994,38 +1020,16 @@ function SiteDeployment({
             </svg>
             <div className="deployment-routes">
               {compact && <h3>Connections</h3>}
-              {layout.edges.map((e) => (
-                <button
-                  type="button"
-                  key={e.id}
-                  title={
-                    e.planned
-                      ? "Planned · no execution recorded"
-                      : activeEdge(e.id)
-                        ? "Recent evidence for this house"
-                        : e.label
-                  }
-                  className={
-                    "deployment-edge-label " +
-                    (activeEdge(e.id) ? "observed" : e.channel)
-                  }
-                  style={{ left: e.x, top: e.y }}
-                  onClick={() => open("flow:" + e.id)}
-                  aria-label={
-                    edgeName(e) +
-                    " · " +
-                    (e.step ? e.step + " · " : "") +
-                    e.label
-                  }
-                >
-                  {compact && <strong>{edgeName(e)}</strong>}
-                  {e.step && <b className="deployment-step">{e.step}</b>}
-                  {e.label}
-                </button>
-              ))}
+              {mapEdges.map(e => edgeButton(e, compact))}
             </div>
           </div>
         </div>
+      )}
+      {infrastructureEdges.length > 0 && (
+        <details className="deployment-infrastructure-routes">
+          <summary>Infrastructure connections</summary>
+          <div>{infrastructureEdges.map(e => edgeButton(e, true))}</div>
+        </details>
       )}
       {selected === "percepta" && launch && (
         <PerceptaSetup
@@ -1064,8 +1068,10 @@ function SiteDeployment({
         >
           {busy && <p role="status">{busy}</p>}
           {error && <p role="alert">{error}</p>}
-          {!linkedCycle && (flow || selected === "supervisor") && <ControlPreview key={flow?.id || selected} stage={flow?.id || "safety"}/>}
-          {selected === "issues" ? <><HouseAttention siteId={siteId} details/><button className="btn" onClick={()=>open("percepta")}>Review Percepta inputs</button></> : selected === "sensors" ? <EquipmentSources siteId={siteId}/> : selected === "messages" ? (
+          {!linkedCycle && !secondaryFlow && (flow || selected === "supervisor") && <ControlPreview key={flow?.id || selected} stage={flow?.id || "safety"}/>}
+          {secondaryFlow ? (
+            <p>Planned connection. This house plan prepares the secondary inference instance. Percepta will send cycles and receive its proposals when the fallback integration is enabled.</p>
+          ) : selected === "issues" ? <><HouseAttention siteId={siteId} details/><button className="btn" onClick={()=>open("percepta")}>Review Percepta inputs</button></> : selected === "sensors" ? <EquipmentSources siteId={siteId}/> : selected === "messages" ? (
             <PerceptaMessages
               initialCycle={linkedCycle}
               siteId={siteId}
