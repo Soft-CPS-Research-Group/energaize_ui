@@ -1,6 +1,13 @@
 import {expect,it} from 'vitest';
 import {cyclePoint, forecastPoints} from './HouseEnergy';
 
+it('uses import as the balance only at sites with an explicit zero export policy', () => {
+  const sample = {at:'2026-11-29T01:00:00Z',grid_in:1.5,grid_out:null,load:null,solar:null,price:null,partial:[]};
+  expect(cyclePoint(sample, 'grid_net', true).value).toBe(1.5);
+  expect(cyclePoint(sample, 'grid_net').value).toBeNull();
+  expect(cyclePoint({...sample, grid_in:null}, 'grid_net', true).value).toBeNull();
+});
+
 it('shows export below zero and derives net grid consumption only from a complete pair', () => {
   const sample = {
     at: '2026-11-28T12:00:00Z', grid_in: 1.3, grid_out: 3.3,

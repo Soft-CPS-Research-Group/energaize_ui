@@ -105,7 +105,10 @@ function perceptaHouseArchive(site, assets) {
  if(!first || !archived.every(c=>c.mongo_binding.database===first.database && c.mongo_binding.collection===first.collection))return null;
  const meters=siteGridChannels({...site,assets}).filter(c=>c.enabled && c.mongo_binding);
  const meter=type=>{const matches=meters.filter(c=>(c.collection?.parameter_type_id||c.quantity)===type);return matches.length===1?matches[0].backendId:undefined;};
- return {site:site.id,database:first.database,collection:first.collection,meter:meter('energy_in_total'),exportMeter:meter('energy_out_total')};
+ const exportMeter=meter('energy_out_total');
+ const zeroExport=!exportMeter && !meters.some(c=>(c.collection?.parameter_type_id||c.quantity)==='energy_out_total')
+  && site.sourcePayload?.external_references?.some(r=>r.system==='energaize-grid-export' && r.identifier==='assumed-zero');
+ return {site:site.id,database:first.database,collection:first.collection,meter:meter('energy_in_total'),exportMeter,zeroExport};
 }
 const defaultHouseMeasurements=ceramicHouseMeasurements;
 ceramicHouseMeasurements=function(site, assets){
