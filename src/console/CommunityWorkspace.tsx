@@ -152,7 +152,7 @@ export function CommunityWorkspace(): JSX.Element {
         const query=new URL(activePath.current,location.origin).searchParams;
         const view=query.get('deploymentView');
         const cycle=(view==='proposal' || view==='messages') && query.get('site')===node.dataset.deploymentSite ? query.get('cycle') : null;
-        root.render(<DeploymentWorkspace reviewEquipment={query.get("reviewEquipment") || undefined} initialAction={query.get('site')===node.dataset.deploymentSite && (view==='issues'||view==='configure'||view==='sensors')?view:undefined} initialMessages={view==='messages'} initialCycle={cycle && Number.isFinite(Date.parse(cycle)) ? cycle : undefined} key={node.dataset.deploymentSite} communityName={node.dataset.deploymentCommunity} chargers={JSON.parse(node.dataset.deploymentChargers || '[]')} siteId={node.dataset.deploymentSite!} siteName={node.dataset.deploymentName||'House'} navigate={path=>navigation.current(path)} onCollectionChange={()=>{refreshInventory=true;}}/>);
+        root.render(<DeploymentWorkspace reviewEquipment={query.get("reviewEquipment") || undefined} initialAction={query.get('site')===node.dataset.deploymentSite && (view==='issues'||view==='configure'||view==='sensors')?view:undefined} initialMessages={view==='messages'} initialCycle={cycle && Number.isFinite(Date.parse(cycle)) ? cycle : undefined} key={node.dataset.deploymentSite} communityName={node.dataset.deploymentCommunity} language={session.language} chargers={JSON.parse(node.dataset.deploymentChargers || '[]')} siteId={node.dataset.deploymentSite!} siteName={node.dataset.deploymentName||'House'} navigate={path=>navigation.current(path)} onCollectionChange={()=>{refreshInventory=true;}}/>);
       });
       shadow.querySelectorAll<HTMLElement>('[data-flex-calendar]').forEach(node=>{
         if(roots.has(node))return;
@@ -195,7 +195,7 @@ export function CommunityWorkspace(): JSX.Element {
     const observer=new MutationObserver(sync);observer.observe(body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-measurements-settled']});
     runtime.current=mountWorkspace(environment,bridge);sync();
     return ()=>{chartLifetime.abort();environment.dispose();observer.disconnect();runtime.current=undefined;const retired=[...roots.values()];queueMicrotask(()=>retired.forEach(root=>root.unmount()));};
-  },[session?.email,session?.role,logout,workspaceReady]);
+  },[session?.email,session?.role,session?.language,logout,workspaceReady]);
   useEffect(()=>{setActivityScope(null);},[pathname,session?.email,session?.role]);
   useEffect(()=>{if(route!==activePath.current){activePath.current=route;runtime.current?.setPath(route);}},[route]);
   useEffect(()=>{if(host.current)host.current.scrollTop=0;},[pathname]);

@@ -40,18 +40,24 @@ import { PerceptaSetup, type PerceptaLaunchPlan } from "./PerceptaSetup";
 import {
   backendKinds,
   graphLayout,
+  includedServices,
   names,
   placements,
+  serviceName,
+  servicesForDraft,
   services,
   sharedServices,
   supportingKinds,
   stamp,
   stateName,
+  supportsHousePlan,
   type DeploymentMap,
   type Draft,
   type GraphNode,
+  type InferenceService,
   type Placement,
   type Service,
+  type ServicePlacements,
 } from "./deploymentModel";
 import {
   CycleFlow,
@@ -129,11 +135,11 @@ const icon = (kind: string) =>
     <BrainCircuit size={19} />
   ) : kind === "access" ? (
     <KeyRound size={19} />
-  ) : kind === "supervisor" ? (
+  ) : kind === "supervisor" || kind === "fail_safe" ? (
     <ShieldCheck size={19} />
   ) : kind === "percepta" ? (
     <Radio size={19} />
-  ) : kind === "controller" ? (
+  ) : kind === "controller" || kind === "controller_secondary" ? (
     <Cpu size={19} />
   ) : kind === "mongo" ? (
     <Database size={19} />
@@ -156,6 +162,7 @@ type Props = {
   siteId: string;
   siteName: string;
   communityName?: string;
+  language?: string;
   chargers?: Charger[];
   navigate: (path: string) => void;
   onCollectionChange?: () => void;
@@ -177,6 +184,7 @@ function SiteDeployment({
   siteId,
   siteName,
   communityName,
+  language,
   chargers = noChargers,
   navigate,
   onCollectionChange,
@@ -192,6 +200,8 @@ function SiteDeployment({
     [checking, setChecking] = useState("");
   const [model, setModel] = useState(""),
     [device, setDevice] = useState<"cpu" | "gpu">("cpu");
+  const [planTarget, setPlanTarget] = useState<Placement>("cloud");
+  const [includeInPlan, setIncludeInPlan] = useState(false);
   const [dragging, setDragging] = useState<Service | null>(null),
     [hover, setHover] = useState("");
   const canvas = useRef<HTMLDivElement>(null),
@@ -219,6 +229,9 @@ function SiteDeployment({
       setDraft(d);
     }
   }, [base, siteId]);
+  const planInProgress = map?.components.some(component =>
+    component.state === "starting" || component.state === "waiting_for_context",
+  ) ?? false;
   useEffect(() => {
     live.current = true;
     const refresh = () => {
@@ -228,13 +241,13 @@ function SiteDeployment({
         });
     };
     refresh();
-    const timer = setInterval(refresh, 60000);
+    const timer = setInterval(refresh, planInProgress ? 10000 : 60000);
     return () => {
       live.current = false;
       ++epoch.current;
       clearInterval(timer);
     };
-  }, [reload]);
+  }, [reload, planInProgress]);
   const screenRef = useRef<HTMLElement>(null);
   const [width, setWidth] = useState(920);
   useEffect(() => {
@@ -338,8 +351,11 @@ function SiteDeployment({
     60000,
   );
   const layout =
-    map && draft ? graphLayout(map, draft, archive?.value?.owner, width) : null;
+    map && draft ? graphLayout(map, draft, archive?.value?.owner, width, language) : null;
   const assigned = map && draft ? placements(map, draft) : undefined;
+  const housePlan = !!draft && supportsHousePlan(draft);
+  const movableServices = draft ? servicesForDraft(draft) : services;
+  const selectedInference = selected === "controller" || selected === "controller_secondary" ? selected : undefined;
   const local = map?.destinations.find((d) => d.placement === "local");
   const collector = map?.components.find(
     (c) => !c.planned && c.kind === "percepta",
@@ -455,22 +471,36 @@ function SiteDeployment({
     }
   }
   async function persist(
-    next: Record<Service, Placement>,
-    gpu?: "cpu" | "gpu",
+    next: ServicePlacements,
+    options: {
+      included?: Service[];
+      inference?: { service: InferenceService; model: string; device: "cpu" | "gpu" };
+    } = {},
   ) {
     if (!draft || !map) throw Error("Reload deployment before making changes.");
-    const inferenceDevice = map.destinations.find(
-      (d) => d.placement === next.controller,
-    )?.selectable_inference_device
-      ? gpu || draft.inference_device || "cpu"
-      : null;
+    const selectedServices = housePlan ? options.included ?? includedServices(draft) : services;
+    function deviceFor(service: InferenceService, saved?: "cpu" | "gpu" | null) {
+      const canChoose = map?.destinations.find(d => d.placement === next[service])?.selectable_inference_device;
+      if (!selectedServices.includes(service) || !canChoose) return null;
+      return (options.inference?.service === service ? options.inference.device : saved) || "cpu";
+    }
+    const models = { ...draft.inference_models };
+    if (options.inference) {
+      const name = options.inference.model.trim();
+      if (name) models[options.inference.service] = name;
+      else delete models[options.inference.service];
+    }
     const saved = await runtimeRequest<Draft>(base + "/deployment-draft", {
       method: "PUT",
       body: JSON.stringify({
         services: next,
-        included_services: services,
-        connections: {},
-        inference_device: inferenceDevice,
+        included_services: selectedServices,
+        connections: housePlan ? draft.connections : {},
+        inference_device: deviceFor("controller", draft.inference_device),
+        ...(housePlan ? {
+          inference_models: models,
+          secondary_inference_device: deviceFor("controller_secondary", draft.secondary_inference_device),
+        } : {}),
         expected_revision: draft.revision,
         base_revision: map.revision,
       }),
@@ -509,9 +539,9 @@ function SiteDeployment({
     const bound =
       draft.inference_binding?.model_id ||
       (models?.length === 1 ? models[0].inference_model : null);
-    await run("Updating " + names[kind] + "…", async () => {
+    await run("Updating " + serviceName(kind, housePlan) + "…", async () => {
       let next = await persist({ ...assigned, [kind]: target });
-      if (kind === "forecasting") return;
+      if (housePlan || kind === "forecasting") return;
       if (bound) next = await bindModel(siteId, next, bound);
       if (collector && (kind === "percepta" || bound))
         await applyCollector(siteId, next, collector);
@@ -602,6 +632,7 @@ function SiteDeployment({
         (d) => d.placement === assigned.percepta,
       );
       if (!host) return;
+      const launchServices = [...new Set<Service>(["percepta", ...includedServices(draft)])];
       const replacement =
         collector?.managed && collector.container_id && collector.instance_id
           ? {
@@ -619,21 +650,26 @@ function SiteDeployment({
         hostId: host.id,
         revision: draft.revision || "",
         replace: replacement,
+        services: housePlan ? launchServices.filter(service => service !== "forecasting").map(service => ({
+          name: serviceName(service, true),
+          destination: map.destinations.find(d => d.placement === assigned[service])?.name,
+        })) : undefined,
         resolveRevision: async () => {
-          const result = await persist(assigned);
+          const result = await persist(assigned, { included: launchServices });
           if (!result.revision) throw Error("Deployment could not be saved.");
           return result.revision;
         },
       });
     }
-    if (kind === "controller") {
-      setModel(
-        draft.inference_binding?.model_id ||
-          map.components.find((c) => !c.planned && c.inference_model)
-            ?.inference_model ||
-          "",
-      );
-      setDevice(draft.inference_device || "cpu");
+    if (kind === "controller" || kind === "controller_secondary" || kind === "fail_safe") {
+      setPlanTarget(assigned[kind] ?? "cloud");
+      setIncludeInPlan(includedServices(draft).includes(kind));
+      if (kind !== "fail_safe") {
+        setModel(housePlan
+          ? draft.inference_models?.[kind] ?? (kind === "controller" ? draft.inference_binding?.model_id : undefined) ?? ""
+          : draft.inference_binding?.model_id || map.components.find(c => !c.planned && c.inference_model)?.inference_model || "");
+        setDevice((kind === "controller" ? draft.inference_device : draft.secondary_inference_device) || "cpu");
+      }
     }
     select(kind);
   }
@@ -646,7 +682,7 @@ function SiteDeployment({
   },[map,draft,assigned]);
 
   function nodeButton(n: GraphNode, x: number, y: number) {
-    const movable = services.includes(n.kind as Service);
+    const movable = movableServices.includes(n.kind as Service);
     const lit = activity(n);
     const supporting = supportingKinds.includes(n.kind);
     const signalLabel = supporting
@@ -664,6 +700,7 @@ function SiteDeployment({
         data-supporting={supporting || undefined}
         {...(supporting ? { title: signalLabel } : {})}
         data-active={lit}
+        data-service-tone={n.tone}
         data-arrived={arrivals.includes(n.kind) || undefined}
         aria-label={n.name + " · " + n.state}
         className={
@@ -706,22 +743,40 @@ function SiteDeployment({
       (graphNodes.find((n) => n.id === e.target)?.name || "")
     );
   }
-  const selectedMove = services.find((s) => "move:" + s === selected);
+  const selectedMove = movableServices.find((s) => "move:" + s === selected);
   const selectedHost = map?.destinations.find(
-    (d) => d.placement === assigned?.controller,
+    (d) => d.placement === (housePlan ? planTarget : assigned?.controller),
   );
   const catalogDevice=selectedHost?.selectable_inference_device ? device : undefined;
   const [catalog,setCatalog]=useState<{key:string;models:string[]}>();
-  const catalogKey=selected==="controller" && assigned ? base+"/model-catalog?"+new URLSearchParams({placement:assigned.controller,...(catalogDevice?{device:catalogDevice}:{})}) : "";
+  const inferencePlacement = selectedInference ? housePlan ? planTarget : assigned?.controller : undefined;
+  const catalogKey=inferencePlacement ? base+"/model-catalog?"+new URLSearchParams({placement:inferencePlacement,...(catalogDevice?{device:catalogDevice}:{})}) : "";
   useEffect(()=>{
     if(!catalogKey)return;
     const abort=new AbortController();
     void runtimeRequest<string[]>(catalogKey,{signal:abort.signal}).then(models=>{
-      if(!abort.signal.aborted)setCatalog({key:catalogKey,models});
+      if(!abort.signal.aborted)setCatalog({key:catalogKey,models:Array.isArray(models)?models:[]});
     }).catch(()=>{if(!abort.signal.aborted)setCatalog(undefined);});
     return ()=>abort.abort();
   },[catalogKey]);
-  const inputs=useModelInputs(siteId, assigned?.controller, selected==="controller" ? model : "", selectedHost?.selectable_inference_device ? device : undefined);
+  const inputs=useModelInputs(siteId, inferencePlacement, selectedInference ? model : "", catalogDevice);
+  const selectedNode = layout?.nodes.find(node => node.kind === selected);
+  const placementOptions = map?.destinations
+    .filter(host => host.placement === "cloud" || host.placement === "local")
+    .map(host => <option key={host.id} value={host.placement} disabled={!host.registered}>{host.name}</option>);
+  function saveServiceSettings(service: Service) {
+    if (!assigned || !draft) return;
+    const included = new Set(includedServices(draft));
+    if (includeInPlan) included.add(service);
+    else included.delete(service);
+    void run("Saving house plan…", async () => {
+      await persist({ ...assigned, [service]: planTarget }, {
+        included: [...included],
+        inference: selectedInference ? { service: selectedInference, model, device } : undefined,
+      });
+      if (live.current) select(null);
+    });
+  }
   const close = () => {
     if (!busy) {
       select(null);
@@ -766,7 +821,9 @@ function SiteDeployment({
           </button>
         </div>
       )}
-      {map && draft && !collector && !error && <p className="deployment-start">Open Percepta on the map to configure inputs and start collection.</p>}
+      {map && draft && !error && (housePlan
+        ? <p className="deployment-start">Open Percepta on the map to review and launch the house plan.</p>
+        : !collector && <p className="deployment-start">Open Percepta on the map to configure inputs and start collection.</p>)}
       {busy && <p role="status">{busy}</p>}
       {!layout || !map || !draft ? (
         <p role="status">Loading deployment…</p>
@@ -996,10 +1053,10 @@ function SiteDeployment({
             flow
               ? (flow.step ? flow.step + " · " : "") + edgeName(flow)
               : selectedMove
-                ? "Move " + names[selectedMove]
+                ? "Move " + serviceName(selectedMove, housePlan)
                 : selected === "messages"
                   ? "Percepta messages"
-                  : selected==="issues" ? "Reading issues" : names[selected] || "Deployment"
+                  : selected==="issues" ? "Reading issues" : selectedInference ? serviceName(selectedInference, housePlan) : names[selected] || "Deployment"
           }
           onClose={close}
           wide={!!flow || ["messages","mongo","telemetry","sensors","flexibility","forecasting","issues"].includes(selected || "")}
@@ -1024,19 +1081,7 @@ function SiteDeployment({
                   void move(selectedMove, e.target.value as Placement)
                 }
               >
-                {map?.destinations
-                  .filter(
-                    (h) => h.placement === "cloud" || h.placement === "local",
-                  )
-                  .map((h) => (
-                    <option
-                      value={h.placement}
-                      key={h.id}
-                      disabled={!h.registered}
-                    >
-                      {h.name}
-                    </option>
-                  ))}
+                {placementOptions}
               </select>
             </label>
           ) : selected === "forecasting" ? (
@@ -1064,13 +1109,14 @@ function SiteDeployment({
                 Received forecasts
               </button>
             </>
-          ) : selected === "controller" ? (
+          ) : selectedInference ? (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (assigned && inputs?.report?.ready)
+                if (housePlan) saveServiceSettings(selectedInference);
+                else if (assigned && inputs?.report?.ready)
                   void run("Deploying and connecting inference…", async () => {
-                    const saved = await persist(assigned, device);
+                    const saved = await persist(assigned, { inference: {service: selectedInference, model, device} });
                     const bound = await bindModel(siteId, saved, model);
                     if (live.current) setDraft(bound);
                     if (collector)
@@ -1079,16 +1125,24 @@ function SiteDeployment({
                   });
               }}
             >
-              <p>
-                {selectedHost?.name} ·{" "}
-                {assigned?.percepta === assigned?.controller
-                  ? "Private Docker network"
-                  : "Private HTTPS route"}
-              </p>
+              {housePlan ? <>
+                {selectedNode && <p className="deployment-service-status" data-service-tone={selectedNode.tone}>
+                  <strong>{selectedNode.state}</strong>
+                  {selectedNode.component?.status_message && <span>{selectedNode.component.status_message}</span>}
+                </p>}
+                <label className="deployment-plan-inclusion"><input type="checkbox" checked={includeInPlan}
+                  onChange={event => setIncludeInPlan(event.target.checked)} />Include in house launch</label>
+                <label className="deployment-field">Machine <select value={planTarget}
+                  onChange={event => setPlanTarget(event.target.value as Placement)}>{placementOptions}</select></label>
+              </> : <p>
+                  {selectedHost?.name} ·{" "}
+                  {assigned?.percepta === assigned?.controller ? "Private Docker network" : "Private HTTPS route"}
+                </p>}
               <label className="deployment-field">
                 Algorithm
                 <input
-                  required
+                  required={!housePlan}
+                  placeholder={housePlan ? "Destination default" : undefined}
                   maxLength={40}
                   pattern="[a-z][a-z0-9\-]{0,39}"
                   value={model}
@@ -1112,8 +1166,8 @@ function SiteDeployment({
                 </label>
               )}
               {model && <ModelInputReport report={inputs?.report} error={inputs?.error} onReview={()=>open("percepta")}/>}
-              <button className="btn primary" disabled={!!busy || !inputs?.report?.ready}>
-                Deploy and connect
+              <button className="btn primary" disabled={!!busy || (!housePlan && !inputs?.report?.ready)}>
+                {housePlan ? "Save to plan" : "Deploy and connect"}
               </button>
             </form>
           ) : selected === "telemetry" ? (
@@ -1166,12 +1220,25 @@ function SiteDeployment({
               the equipment through its provider. No device dispatch is
               confirmed for this house.
             </p>
+          ) : selected === "fail_safe" ? (
+            <form onSubmit={event => { event.preventDefault(); saveServiceSettings("fail_safe"); }}>
+              {selectedNode && <p className="deployment-service-status" data-service-tone={selectedNode.tone}>
+                <strong>{selectedNode.state}</strong>
+                {selectedNode.component?.status_message && <span>{selectedNode.component.status_message}</span>}
+              </p>}
+              <label className="deployment-plan-inclusion"><input type="checkbox" checked={includeInPlan}
+                onChange={event => setIncludeInPlan(event.target.checked)} />Include in house launch</label>
+              <label className="deployment-field">Machine <select value={planTarget}
+                onChange={event => setPlanTarget(event.target.value as Placement)}>{placementOptions}</select></label>
+              <button className="btn primary" disabled={!!busy}>Save to plan</button>
+            </form>
           ) : selected === "supervisor" ||
             flow?.id === "safety" ||
             flow?.id === "verdict" ? (
             <p>
-              The fail-safe supervisor is planned to check proposed actions
-              before dispatch. Deployment is not available for this service yet.
+              {housePlan
+                ? "Review and verdict routes are planned. The house launch can prepare the fail-safe supervisor."
+                : "The fail-safe supervisor is planned to check proposed actions before dispatch. Deployment is not available for this service yet."}
             </p>
           ) : selected === "community" || flow?.id === "sites" ? (
             <>

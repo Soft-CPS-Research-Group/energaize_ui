@@ -26,6 +26,7 @@ export type PerceptaLaunchPlan = {
   revision: string;
   resolveRevision?: () => Promise<string>;
   replace?: { instanceId: string; containerId: string; from?: string };
+  services?: {name: string; destination?: string}[];
 };
 type Props={target?:CollectionTarget;equipmentId?:string;siteId?:string;communityId?:string;onChange:()=>void;configured?:boolean;compact?:boolean;initialSetup?:boolean;configurationOnly?:boolean;open?:boolean;onOpenChange?:(open:boolean)=>void;hideTrigger?:boolean;startOnHouseData?:boolean;launchPlan?:PerceptaLaunchPlan;nativeCollection?:boolean;onLaunched?:()=>void;navigate?:(path:string)=>void};
 export function PerceptaSetup({target,equipmentId,siteId,communityId,onChange,configured=false,compact=false,initialSetup=false,configurationOnly=false,open:controlledOpen,onOpenChange,hideTrigger=false,startOnHouseData=false,launchPlan,nativeCollection,onLaunched,navigate}:Props){
@@ -133,8 +134,8 @@ function PerceptaWizard({target,equipmentId,siteId,communityId,onChange,onClose,
  const startCollection=()=>void run(async()=>{
   if(configurationOnly||!snapshot)return;const host=destinations.find(h=>h.id===destination),image=destinationImage(host);if(!host||!image)throw Error('Choose a deployment destination.');launchRequest.current??=runtimeRequestId();setLaunchPending(true);
   try{const result=await runtime<{instance_id:string;operation:RuntimeOperation}>(`/api/runtime/percepta/sites/${siteId}/launch`,{method:'POST',body:JSON.stringify({request_id:launchRequest.current,version:snapshot.version,host_id:host.id,image,...(launchPlan?{draft_revision:reviewedRevision.current!}:{}),...(replacement?{replace_instance_id:replacement.instanceId,replace_container_id:replacement.containerId}:{})})});let operation=result.operation;
-   for(let attempt=0;operation.status==='pending'&&attempt<45;attempt++){await new Promise(resolve=>setTimeout(resolve,1000));operation=await runtime<RuntimeOperation>('/api/runtime/operations/'+operation.id);}
-   if(operation.status==='failed'){launchRequest.current=null;throw Error(operation.error||'Collection could not start.');}if(operation.status!=='succeeded')throw Error('Start has not been confirmed yet. Check the existing operation before retrying.');onChange();onClose();onLaunched?.();
+   for(let attempt=0;['pending','running'].includes(operation.status)&&attempt<45;attempt++){await new Promise(resolve=>setTimeout(resolve,1000));operation=await runtime<RuntimeOperation>('/api/runtime/operations/'+operation.id);}
+   if(operation.status==='failed'){launchRequest.current=null;throw Error(operation.error||(launchPlan?.services?'The house launch failed.':'Collection could not start.'));}if(operation.status!=='succeeded')throw Error('Start has not been confirmed yet. Check the existing operation before retrying.');onChange();onClose();onLaunched?.();
   }catch(e){
    if((e as {status?:number}).status===409){setSnapshot(null);launchRequest.current=null;}
    throw e;
@@ -160,7 +161,8 @@ function PerceptaWizard({target,equipmentId,siteId,communityId,onChange,onClose,
   startCollection();
  };
  let reviewLabel = 'Done';
- if (launchPending) reviewLabel = 'Starting…';
+ if (launchPending) reviewLabel = launchPlan?.services ? 'Launching…' : 'Starting…';
+ else if (initialSetup && launchPlan?.services && !confirmReplace) reviewLabel = 'Launch Percepta';
  else if (initialSetup && !replacement) reviewLabel = 'Create & start';
  else if (initialSetup && sourceMachine) reviewLabel = confirmReplace ? 'Confirm move' : 'Move Percepta';
  else if (initialSetup) reviewLabel = confirmReplace ? 'Confirm replacement' : 'Replace Percepta';
@@ -369,6 +371,10 @@ function PerceptaWizard({target,equipmentId,siteId,communityId,onChange,onClose,
  </div>
  {reviewRows.length>0&&<details className="percepta-review-table"><summary>Review channels and sources</summary><table><thead><tr><th>Channel</th><th>Equipment or scope</th><th>Source</th></tr></thead><tbody>{reviewRows.map(({owner:o,channel:c})=><tr key={c.capability_id}><td>{displayMeasurementName(c.name)}</td><td>{o.name}</td><td>{originName(o,c)}</td></tr>)}</tbody></table></details>}
  {initialSetup&&launchPlan&&!selectedHost&&<p role="alert">The planned machine is no longer available. Return to deployment setup to choose another.</p>}
+ {initialSetup&&launchPlan?.services&&<section className="percepta-launch-services" aria-label="House launch plan">
+   <h4>House launch plan</h4>
+   <ul>{launchPlan.services.map(service=><li key={service.name}><strong>{service.name}</strong>{service.destination&&<span>{service.destination}</span>}</li>)}</ul>
+ </section>}
  {initialSetup&&!launchPlan&&<div className="percepta-launch-destination">{destinations.length>1?<label>Run collection on<select value={destination} onChange={e=>{setDestination(e.target.value);setSnapshot(null);launchRequest.current=null;}}>{destinations.map(h=><option key={h.id} value={h.id}>{h.name}</option>)}</select></label>:destinations.length===1?<p>Run collection on {destinations[0].name}</p>:<p role="alert">A platform administrator needs to enable a deployment destination before collection can start.</p>}</div>}
  <form id="percepta-review-form" className="percepta-review-settings" onSubmit={event => {
    event.preventDefault();

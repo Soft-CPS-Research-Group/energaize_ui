@@ -1,5 +1,8 @@
-export type Service = "percepta" | "controller" | "forecasting";
+export type InferenceService = "controller" | "controller_secondary";
+export type Service = "percepta" | InferenceService | "forecasting" | "fail_safe";
 export type Placement = "cloud" | "local";
+export type ServicePlacements = Record<"percepta" | "controller" | "forecasting", Placement> &
+  Partial<Record<"controller_secondary" | "fail_safe", Placement>>;
 export type ConnectionId = "inference" | "forecasting" | "broker" | "mongo";
 export interface Check {
   state: string;
@@ -23,6 +26,7 @@ export interface Component {
   destination_id: string;
   planned_destination_id: string;
   state: string;
+  status_message?: string | null;
   health?: string | null;
   instance_id?: string | null;
   container_id?: string | null;
@@ -62,13 +66,15 @@ export interface Draft {
   current_base_revision: string | null;
   updated_at: string | null;
   stale: boolean;
-  services: Record<Service, Placement>;
+  services: ServicePlacements;
   included_services?: Service[];
   connections: Partial<Record<ConnectionId, Connection>>;
   launch_available: boolean;
   percepta_host_id?: string | null;
   blockers: string[];
   inference_device?: "cpu" | "gpu" | null;
+  secondary_inference_device?: "cpu" | "gpu" | null;
+  inference_models?: Partial<Record<InferenceService, string>> | null;
   inference_binding?: {
     model_id: string;
     instance_id: string;
@@ -77,12 +83,20 @@ export interface Draft {
   } | null;
 }
 export const services: Service[] = ["percepta", "controller", "forecasting"];
-export const includedServices = (draft: Draft) =>
-  draft.included_services ?? services;
+export const supportsHousePlan = (draft: Draft) =>
+  !!(draft.services.controller_secondary || draft.services.fail_safe);
+export const servicesForDraft = (draft: Draft): Service[] =>
+  supportsHousePlan(draft) ? [...services, "controller_secondary", "fail_safe"] : services;
+export const includedServices = (draft: Draft) => {
+  if (supportsHousePlan(draft) && !draft.revision && !draft.included_services?.length) return services;
+  return draft.included_services ?? services;
+};
 export const names: Record<string, string> = {
   supervisor: "Fail-safe supervisor",
+  fail_safe: "Fail-safe supervisor",
   percepta: "Percepta",
   controller: "Inference",
+  controller_secondary: "Secondary inference",
   forecasting: "Forecasting",
   backend: "Platform backends",
   broker: "RabbitMQ",
@@ -96,6 +110,8 @@ export const names: Record<string, string> = {
   sensors: "Sensors & meters",
   actuators: "Actuators",
 };
+export const serviceName = (kind: Service, extended: boolean) =>
+  kind === "controller" && extended ? "Primary inference" : names[kind];
 export const sharedServices: Record<
   string,
   { role: string; description: string }
@@ -149,7 +165,16 @@ export const backendKinds = [
   "mongo",
 ];
 export const supportingKinds = ["access", "training", "runtime"];
-export const stateName = (state: string) =>
+const portuguesePlanStates: Record<string, string> = {
+  awaiting_algorithm: "A aguardar algoritmo",
+  awaiting_configuration: "A aguardar configuração",
+  waiting_for_context: "A aguardar contexto",
+  starting: "A iniciar",
+  ready: "Pronto",
+  deployment_failed: "Falha no deployment",
+};
+export const stateName = (state: string, language?: string) =>
+  (language?.toLowerCase().split("-")[0] === "pt" && portuguesePlanStates[state]) ||
   ({
     online: "Online at last check",
     unreachable: "Unreachable at last check",
@@ -163,7 +188,16 @@ export const stateName = (state: string) =>
     missing: "Container missing",
     simulation: "Simulation",
     unknown: "Unknown",
+    awaiting_algorithm: "Awaiting algorithm",
+    awaiting_configuration: "Awaiting configuration",
+    waiting_for_context: "Waiting for context",
+    starting: "Starting",
+    ready: "Ready",
+    deployment_failed: "Deployment failed",
   })[state] || state.replaceAll("_", " ");
+export const serviceTone = (state?: string) =>
+  state === "deployment_failed" ? "error" :
+  state === "awaiting_algorithm" || state === "awaiting_configuration" || state === "waiting_for_context" ? "warning" : undefined;
 export const stamp = (s?: string | null) =>
   s
     ? new Date(s).toLocaleString("en-GB", {
@@ -179,6 +213,7 @@ export interface GraphNode {
   name: string;
   destination: string;
   state: string;
+  tone?: ReturnType<typeof serviceTone>;
   component?: Component;
   instances?: Component[];
   x: number;
@@ -210,22 +245,26 @@ export interface Edge {
 export function placements(
   map: DeploymentMap,
   draft: Draft,
-): Record<Service, Placement> {
+): ServicePlacements {
   const local = map.destinations.find((d) => d.placement === "local");
-  const result: Record<Service, Placement> = {
+  const result: ServicePlacements = {
     percepta: local ? "local" : "cloud",
     controller: local ? "local" : "cloud",
     forecasting: "cloud",
   };
-  for (const kind of services) {
+  const extended = supportsHousePlan(draft);
+  for (const kind of servicesForDraft(draft)) {
     const actual = map.components.find((c) => c.kind === kind && !c.planned);
     const location = map.destinations.find(
       (d) => d.id === actual?.destination_id,
     )?.placement;
-    if (draft.revision && includedServices(draft).includes(kind))
-      result[kind] = draft.services[kind];
+    const saved = draft.services[kind];
+    if (saved && (extended || draft.revision && includedServices(draft).includes(kind)))
+      result[kind] = saved;
     else if (location === "local" || location === "cloud")
       result[kind] = location;
+    else if (kind === "controller_secondary" || kind === "fail_safe")
+      result[kind] = result.percepta;
     if (!local) result[kind] = "cloud";
   }
   return result;
@@ -236,6 +275,7 @@ export function graphLayout(
   draft: Draft,
   archiveOwner?: string | null,
   availableWidth = 920,
+  language?: string,
 ) {
   const destinations = map.destinations;
   const cloud = destinations.find((d) => d.placement === "cloud");
@@ -283,26 +323,38 @@ export function graphLayout(
     });
   }
   const desired = placements(map, draft);
-  for (const kind of services) {
+  const extended = supportsHousePlan(draft);
+  const included = includedServices(draft);
+  for (const kind of servicesForDraft(draft)) {
     const host = destinations.find((d) => d.placement === desired[kind]);
     const instances = map.components.filter(
       (c) => c.kind === kind && !c.planned,
     );
+    const planned = extended ? map.components.find((c) => c.kind === kind && c.planned &&
+      (c.planned_destination_id || c.destination_id) === host?.id) : undefined;
     const current =
-      instances.find((c) => c.id === draft.inference_binding?.instance_id) ||
+      (kind === "controller" ? instances.find((c) => c.id === draft.inference_binding?.instance_id && (!extended || c.destination_id === host?.id)) : undefined) ||
       instances.find((c) => c.destination_id === host?.id) ||
+      planned ||
       instances[0];
     if (host) {
-      const state = current
-        ? current.destination_id === host.id
-          ? stateName(current.state)
+      const omitted = extended && !included.includes(kind) && (!current || current.planned);
+      const state = omitted
+        ? "Not included in plan"
+        : current
+        ? current === planned || current.destination_id === host.id
+          ? stateName(current.state, language)
           : "Move pending"
         : kind === "forecasting" && host === cloud
           ? "Shared predictor"
           : "Awaiting deployment";
       add(kind, host.id, state, current);
-      nodes[nodes.length - 1].instances = instances;
-      if (kind === "percepta") add("supervisor", host.id, "Not deployed");
+      const added = nodes[nodes.length - 1];
+      added.instances = instances;
+      if (!omitted && (current === planned || current?.destination_id === host.id))
+        added.tone = serviceTone(current?.state);
+      if (extended) added.name = serviceName(kind, true);
+      if (!extended && kind === "percepta") add("supervisor", host.id, "Not deployed");
     }
   }
   if (cloud) {
@@ -312,6 +364,7 @@ export function graphLayout(
   const backendHost = hosts.find((h) => h.destination === cloud);
   const columns: Record<string, number> = {
     controller: 1,
+    controller_secondary: 1,
     forecasting: 1,
     community: 1,
     access: 1,
@@ -321,6 +374,7 @@ export function graphLayout(
     mongo: 3,
     training: 3,
     supervisor: 5,
+    fail_safe: 5,
     flexibility: 5,
     runtime: 5,
   };
@@ -341,7 +395,8 @@ export function graphLayout(
       n.width = chip
         ? Math.min(124, h.width / 3 - 30)
         : Math.min(224, local ? h.width - 70 : Math.floor(h.width / 3) - 30);
-      n.height = chip ? 30 : 58;
+      const launchService = extended && (n.kind === "controller" || n.kind === "controller_secondary" || n.kind === "fail_safe");
+      n.height = chip ? 30 : launchService ? 76 : 58;
       n.x = h.x + column - n.width / 2;
       n.y = nextY;
       h.height = Math.max(h.height, n.y + n.height - h.y + 25);
@@ -350,7 +405,14 @@ export function graphLayout(
   }
   const collector = node("percepta");
   const localCollector = collector && hostOf(collector) !== backendHost;
-  if (localCollector) {
+  if (extended) {
+    if (localCollector && node("controller")?.destination === collector.destination) {
+      row(["controller"], 80);
+      row(["percepta"], 90);
+    } else row(["controller", "percepta"], 86);
+    row(["fail_safe"], 40);
+    row(["controller_secondary"], 72);
+  } else if (localCollector) {
     row(["controller"], 80);
     row(["percepta"], 90);
     row(["supervisor"], 60);
@@ -547,10 +609,15 @@ export function graphLayout(
       );
     }
   }
-  parallelPorts("request", "percepta", "controller", "Cycle", true, 2);
-  parallelPorts("decision", "controller", "percepta", "Proposal", false, 3);
-  parallelPorts("safety", "percepta", "supervisor", "Review", true, 4, true);
-  parallelPorts("verdict", "supervisor", "percepta", "Verdict", false, 5, true);
+  if (!extended || included.includes("controller")) {
+    parallelPorts("request", "percepta", "controller", "Cycle", true, 2);
+    parallelPorts("decision", "controller", "percepta", "Proposal", false, 3);
+  }
+  const supervisor = extended ? "fail_safe" : "supervisor";
+  if (!extended || included.includes("fail_safe")) {
+    parallelPorts("safety", "percepta", supervisor, "Review", true, 4, true);
+    parallelPorts("verdict", supervisor, "percepta", "Verdict", false, 5, true);
+  }
   const broker = node("broker"),
     forecast = node("forecasting");
   if (localCollector && collector && broker) {

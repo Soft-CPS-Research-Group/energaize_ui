@@ -643,6 +643,17 @@ span.deployment-edge-label, span.deployment-edge-label:hover { cursor: default; 
 .deployment-node .deployment-service-icon {position:relative}
 .deployment-signal {position:absolute;width:7px;height:7px;right:-2px;top:-2px;border-radius:50%;background:var(--line);outline:2px solid var(--surface)}
 .deployment-signal.active {background:#29945c}
+.deployment-node[data-service-tone="warning"] small, .deployment-service-status[data-service-tone="warning"] {color:light-dark(#855d19,#f1c670)}
+.deployment-node[data-service-tone="warning"] .deployment-signal {background:light-dark(#c28a28,#f1c670)}
+.deployment-node[data-service-tone="error"] small, .deployment-service-status[data-service-tone="error"] {color:light-dark(#9c3936,#f3a39c)}
+.deployment-node[data-service-tone="error"] .deployment-signal {background:light-dark(#c75046,#f3a39c)}
+.deployment-service-status {display:grid;gap:4px}
+.deployment-plan-inclusion {display:flex;align-items:center;gap:8px;margin:12px 0}
+.percepta-launch-services {margin:16px 0}
+.percepta-launch-services h4 {margin:0}
+.percepta-launch-services ul {margin:6px 0 0;padding:0;list-style:none}
+.percepta-launch-services li {display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 14px;padding:7px 0;border-bottom:1px solid var(--line)}
+.percepta-launch-services li span {color:var(--muted)}
 .deployment-node[data-arrived] .deployment-signal.active {animation:deployment-pulse .85s ease-out 2}
 @keyframes deployment-pulse {0%,55%{box-shadow:0 0 0 0 #29945c55}100%{box-shadow:0 0 0 5px #29945c00}}
 @media(prefers-reduced-motion:reduce){.deployment-node[data-arrived] .deployment-signal.active{animation:none}}

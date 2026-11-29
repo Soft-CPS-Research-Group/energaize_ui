@@ -101,7 +101,7 @@ const initial: Draft = {
   blockers: ["Final service contracts are pending."],
 };
 
-function setup(map = data, draft = initial, fail = false) {
+function setup(map = data, draft = initial, fail = false, language?: string) {
   const calls = vi.fn(async (url: string, init?: RequestInit) => {
     const path = new URL(url, "http://localhost").pathname;
     const empty = {
@@ -115,6 +115,7 @@ function setup(map = data, draft = initial, fail = false) {
     };
     if (path === "/access-api/api/health" || path === "/ai-training-api/health")
       return Response.json({ status: "ok" });
+    if (path.endsWith("/model-catalog")) return Response.json([]);
     if (path.endsWith("/deployment-draft") && init?.method === "PUT") {
       if (fail)
         return new Response(
@@ -142,6 +143,7 @@ function setup(map = data, draft = initial, fail = false) {
       siteId="house"
       siteName="RH01"
       communityName="LivingLab"
+      language={language}
       navigate={() => {}}
     />,
   );
@@ -213,6 +215,59 @@ it("saves a move with automatic connections and the current revisions", async ()
     base_revision: "r1",
     expected_revision: null,
   });
+});
+it("edits the reserve and fail-safe independently and saves without launching services", async () => {
+  const draft: Draft = {
+    ...initial,
+    revision: "plan-revision",
+    services: { ...initial.services, controller_secondary: "local", fail_safe: "cloud" },
+    included_services: ["percepta", "controller", "controller_secondary"],
+    inference_models: { controller: "primary-model" },
+    connections: { broker: { mode: "manual", host: "archive.internal", port: 5672 } },
+  };
+  const map: DeploymentMap = {
+    ...data,
+    components: [
+      ...data.components.filter(component => component.kind !== "controller"),
+      { ...data.components[1], state: "starting" },
+      {
+        ...data.components[1], id: "reserve", kind: "controller_secondary",
+        destination_id: "pi", planned_destination_id: "pi", state: "awaiting_algorithm",
+        status_message: "The fallback package is missing on this machine.",
+      },
+    ],
+  };
+  const calls = setup(map, draft, false, "pt-PT");
+  const central = await screen.findByRole("region", { name: "SoftCPS server" });
+  const local = screen.getByRole("region", { name: "Raspberry · Leça" });
+  expect(within(central).getByRole("button", { name: "Primary inference · A iniciar" })).toBeVisible();
+  const reserve = within(local).getByRole("button", { name: "Secondary inference · A aguardar algoritmo" });
+  expect(reserve).toHaveAttribute("data-service-tone", "warning");
+  fireEvent.click(reserve);
+  let dialog = screen.getByRole("dialog", { name: "Secondary inference" });
+  expect(dialog).toHaveTextContent("The fallback package is missing on this machine.");
+  expect(within(dialog).getByLabelText("Machine")).toHaveValue("local");
+  fireEvent.change(within(dialog).getByLabelText("Machine"), { target: { value: "cloud" } });
+  fireEvent.change(within(dialog).getByLabelText("Algorithm"), { target: { value: "reserve-model" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save to plan" }));
+  await waitFor(() => expect(within(central).getByRole("button", { name: /^Secondary inference ·/ })).toBeVisible());
+  await waitFor(() => expect(screen.queryByText("Saving house plan…")).not.toBeInTheDocument());
+  fireEvent.click(within(central).getByRole("button", { name: "Fail-safe supervisor · Not included in plan" }));
+  dialog = screen.getByRole("dialog", { name: "Fail-safe supervisor" });
+  fireEvent.click(within(dialog).getByLabelText("Include in house launch"));
+  fireEvent.change(within(dialog).getByLabelText("Machine"), { target: { value: "local" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save to plan" }));
+  await waitFor(() => expect(within(local).getByRole("button", { name: /^Fail-safe supervisor ·/ })).toBeVisible());
+  const writes = calls.mock.calls.filter(([, init]) => init?.method === "PUT");
+  expect(writes).toHaveLength(2);
+  expect(JSON.parse(String(writes[1][1]?.body))).toMatchObject({
+    services: { percepta: "local", controller: "cloud", controller_secondary: "cloud", fail_safe: "local" },
+    included_services: ["percepta", "controller", "controller_secondary", "fail_safe"],
+    inference_models: { controller: "primary-model", controller_secondary: "reserve-model" },
+    connections: draft.connections,
+    expected_revision: "updated",
+  });
+  expect(calls.mock.calls.every(([, init]) => init?.method !== "POST")).toBe(true);
 });
 it("keeps the prior topology on a revision conflict", async () => {
   setup(data, initial, true);
