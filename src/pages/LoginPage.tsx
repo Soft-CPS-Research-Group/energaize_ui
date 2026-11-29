@@ -18,26 +18,17 @@ import { communityDisplayName } from "../utils/communityDisplayName";
 
 import "./MediterraneanLogin.css";
 
-const MEDITERRANEAN_BACKGROUNDS = [
-  "/assets/mediterranean/login-olive-retreat.webp",
-  "/assets/mediterranean/login-sunset-villa.webp",
-  "/assets/mediterranean/login-coastal-village.webp",
-  "/assets/mediterranean/login-coastal-courtyard.webp",
-  "/assets/mediterranean/login-limestone-courtyard.webp",
-  "/assets/mediterranean/login-vineyard.webp",
-] as const;
-
-const LOGIN_CLAIMS = [
-  "Monitor. Optimize. Coordinate.",
-  "Clean energy. Better decisions.",
-  "Train smarter, operate faster.",
-  "From data to action, in one console.",
-  "Small grid, big intelligence.",
-  "Keep calm and optimize the grid.",
-  "Forecast today, save tomorrow.",
-  "Less guesswork. More green power.",
-  "Turning kWh into smart choices."
-] as const;
+const MEDITERRANEAN_SCENES = [
+  "olive-retreat",
+  "sunset-villa",
+  "coastal-village",
+  "coastal-courtyard",
+  "limestone-courtyard",
+  "vineyard",
+].map(name => ({
+  day: `/assets/mediterranean/login-${name}.webp`,
+  night: `/assets/mediterranean/login-${name}-night.webp`,
+}));
 
 const LOGIN_SCENE_LINES = [
   "A brighter day starts here.",
@@ -69,7 +60,6 @@ export function LoginPage(): JSX.Element {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [claimIndex, setClaimIndex] = useState(0);
   const [authScene, setAuthScene] = useState<AuthSceneMode>("none");
   const [authSceneLine, setAuthSceneLine] = useState("");
   const [accountsModalOpen, setAccountsModalOpen] = useState(false);
@@ -80,13 +70,6 @@ export function LoginPage(): JSX.Element {
     setPassword(MOCK_USERS[selected.account.email]?.password||'');
     setRemember(true);setError(null);setAccountsModalOpen(false);
   };
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setClaimIndex((previous) => (previous + 1) % LOGIN_CLAIMS.length);
-    }, 3200);
-    return () => window.clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     const stored = sessionStorage.getItem(AUTH_SCENE_STORAGE_KEY);
@@ -155,7 +138,7 @@ export function LoginPage(): JSX.Element {
 
   return (
     <div className="login-page mediterranean-login">
-      <AuthBackdrop images={MEDITERRANEAN_BACKGROUNDS} showMotionControl={false} />
+      <AuthBackdrop scenes={MEDITERRANEAN_SCENES} night={theme === "dark"} showMotionControl={false} />
       <div className="login-overlay" />
       {authScene === "logout" ? (
         <AuthTransitionScene mode={authScene} line={authSceneLine} />
@@ -171,10 +154,11 @@ export function LoginPage(): JSX.Element {
         <Info size={16} />
       </button>
 
-      <div className="login-theme-switch">
+      <div className="login-theme-switch" role="group" aria-label="Appearance">
         <button
           type="button"
           className={`theme-mini${theme === "light" ? " is-active" : ""}`}
+          aria-pressed={theme === "light"}
           onClick={() => setTheme("light")}
         >
           Light
@@ -182,6 +166,7 @@ export function LoginPage(): JSX.Element {
         <button
           type="button"
           className={`theme-mini${theme === "dark" ? " is-active" : ""}`}
+          aria-pressed={theme === "dark"}
           onClick={() => setTheme("dark")}
         >
           Dark
@@ -204,13 +189,9 @@ export function LoginPage(): JSX.Element {
             <img className="login-brand login-brand-dark" src="/assets/logos/energaize-dark.png" alt={APP_NAME} />
           </div>
           <h1>A brighter way<br />to live with energy.</h1>
-          <motion.p key={LOGIN_CLAIMS[claimIndex]} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.4 }}>
-            {LOGIN_CLAIMS[claimIndex]}
-          </motion.p>
         </section>
         <form className="login-card" onSubmit={onSubmit}>
           <header className="login-welcome">
-            <span>YOUR ENERGY, CONNECTED</span>
             <h2>Welcome back.</h2>
             <p>Sign in to your workspace.</p>
           </header>
@@ -224,6 +205,7 @@ export function LoginPage(): JSX.Element {
                 value={email}
                 onChange={(event) => {setEmail(event.target.value);setChoice(null);}}
                 type="email"
+                autoComplete="username"
                 placeholder="you@energaize.io"
                 required
               />
@@ -238,6 +220,7 @@ export function LoginPage(): JSX.Element {
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
                 placeholder="Password"
                 required
               />
@@ -245,7 +228,8 @@ export function LoginPage(): JSX.Element {
                 className="ghost-inline"
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
-                aria-label="Toggle password visibility"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-pressed={showPassword}
               >
                 {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
               </button>
@@ -264,7 +248,7 @@ export function LoginPage(): JSX.Element {
             <Link to="/forgot-password" className="link-btn">Forgot password?</Link>
           </div>
 
-          {error ? <p className="error-text">{error}</p> : null}
+          {error ? <p className="error-text" role="alert">{error}</p> : null}
 
           <button type="submit" className="btn btn-primary btn-md login-submit" disabled={loading}>
             {loading ? <EVChargingLoader compact /> : "Log in"}

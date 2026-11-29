@@ -9,10 +9,8 @@
 .mediterranean-login .login-story .logo-row{justify-content:flex-start;margin-bottom:26px}
 .mediterranean-login .login-brand{width:clamp(220px,25vw,365px);height:auto;max-height:none;object-fit:contain}
 .mediterranean-login .login-story h1{font-size:clamp(36px,4.25vw,68px);line-height:1.06;font-weight:500;letter-spacing:-2.4px;margin:0 0 18px;max-width:650px;color:var(--login-ink)}
-.mediterranean-login .login-story p{font-size:15px;font-weight:500;color:var(--login-ink);margin:0}
 .mediterranean-login .login-card{width:100%;max-width:425px;justify-self:end;margin:48px 0 0;padding:34px;border:1px solid #ffffffbd;border-radius:26px;background:#fbf9f4f0;color:var(--login-ink);box-shadow:0 24px 80px #2732251c;backdrop-filter:blur(22px);gap:20px}
 .mediterranean-login .login-welcome{margin-bottom:10px}
-.mediterranean-login .login-welcome>span{font-size:10px;letter-spacing:1.8px;color:#687269;font-weight:600}
 .mediterranean-login .login-welcome h2{font-size:31px;font-weight:500;letter-spacing:-1px;margin:13px 0 8px;color:var(--login-ink)}
 .mediterranean-login .login-welcome p{font-size:13px;color:var(--login-muted);margin:0}
 .mediterranean-login .login-card label>span{color:var(--login-ink);font-size:12px}
@@ -30,9 +28,8 @@
 [data-theme="dark"] .mediterranean-login .auth-backdrop-shade{background:linear-gradient(180deg,#182b29cc,#182b2920 65%)}
 [data-theme="dark"] .mediterranean-login .login-story{text-shadow:0 2px 15px #12262155}
 [data-theme="dark"] .mediterranean-login .login-card{background:#24332eea;border-color:#ffffff20}
-[data-theme="dark"] .mediterranean-login .login-welcome>span{color:#c1cabb}
 [data-theme="dark"] .mediterranean-login .input-wrap{background:#17272077;border-color:#657166}
-@media(max-width:850px){.mediterranean-login{padding:82px 26px calc(var(--institutional-dock-offset,96px) + 66px)}.mediterranean-login .login-content{grid-template-columns:1fr;gap:30px}.mediterranean-login .login-story h1{font-size:40px;letter-spacing:-1.5px}.mediterranean-login .login-story .logo-row{margin-bottom:20px}.mediterranean-login .login-card{justify-self:end;margin:0;max-width:400px;padding:28px}.mediterranean-login .auth-backdrop-image{background-position:35% center}.mediterranean-login .auth-backdrop-shade{background:linear-gradient(180deg,#f4f1ebee,#f4f1eb10 60%)}.mediterranean-login .login-story p{font-size:13px}}
+@media(max-width:850px){.mediterranean-login{padding:82px 26px calc(var(--institutional-dock-offset,96px) + 66px)}.mediterranean-login .login-content{grid-template-columns:1fr;gap:30px}.mediterranean-login .login-story h1{font-size:40px;letter-spacing:-1.5px}.mediterranean-login .login-story .logo-row{margin-bottom:20px}.mediterranean-login .login-card{justify-self:end;margin:0;max-width:400px;padding:28px}.mediterranean-login .auth-backdrop-image{background-position:35% center}.mediterranean-login .auth-backdrop-shade{background:linear-gradient(180deg,#f4f1ebee,#f4f1eb10 60%)}}
 @media(prefers-reduced-motion:reduce){.mediterranean-login *{animation:none!important;transition:none!important;transform:none!important}}
 
 
@@ -47,7 +44,6 @@
 .mediterranean-login .login-story .logo-row{margin-bottom:8px}
 .mediterranean-login .login-brand{width:clamp(230px,23vw,335px);height:56px;object-fit:contain;object-position:left center}
 .mediterranean-login .login-story h1{font-size:clamp(32px,2.7vw,46px);line-height:1.02;max-width:630px;margin-bottom:14px}
-.mediterranean-login .login-story p{font-size:13px}
 .mediterranean-login .login-card{margin:20px 0 0;max-width:390px;padding:30px;background:#fcfaf3e6;backdrop-filter:blur(18px)}
 .mediterranean-login .institutional-dock{background:#f4f1ebcc}.mediterranean-login .institutional-dock p{color:inherit}
 [data-theme="dark"] .mediterranean-login .auth-backdrop-shade{background:linear-gradient(180deg,#13251cbb,transparent 50%),linear-gradient(90deg,transparent 60%,#10271d44)}
@@ -58,3 +54,37 @@
 @media(min-width:851px) and (max-height:780px){.mediterranean-login{padding-top:45px}.mediterranean-login .login-brand{width:230px}.mediterranean-login .login-story h1{font-size:34px}.mediterranean-login .login-card{padding:24px;gap:14px;margin:0}.mediterranean-login .login-welcome{margin-bottom:0}.mediterranean-login .login-content{min-height:calc(100svh - var(--institutional-dock-offset,76px) - 69px)}}
 @media(max-width:850px){.mediterranean-login{padding:66px 22px calc(var(--institutional-dock-offset,96px) + 28px)}.mediterranean-login .login-content{grid-template-columns:1fr;gap:clamp(150px,28svh,260px);min-height:0}.mediterranean-login .login-story h1{font-size:34px;letter-spacing:-1.2px}.mediterranean-login .login-brand{width:220px}.mediterranean-login .login-card{justify-self:center;max-width:390px;padding:26px;margin:0}.mediterranean-login .auth-backdrop-image{background-position:36% center}.mediterranean-login .auth-backdrop-shade{background:linear-gradient(180deg,#f8f4e5c7,transparent 45%,#263b2640)}.mediterranean-login .login-story .logo-row{margin-bottom:6px}}
 @media(prefers-reduced-motion:reduce){.mediterranean-login *{animation:none!important;transition:none!important}.ceramic-driving-car{transform:none!important}}
+
+.mediterranean-login .login-card {
+  transition: background-color .36s ease, border-color .36s ease;
+}
+.mediterranean-login .login-welcome h2 { margin-top: 0; }
+.mediterranean-login .input-wrap:focus-within {
+  border-color: #78947c;
+  box-shadow: 0 0 0 3px #76947d33;
+}
+.mediterranean-login .theme-mini:focus-visible,
+.mediterranean-login .login-accounts-trigger:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+[data-theme="dark"] .mediterranean-login .auth-backdrop-shade {
+  background: linear-gradient(180deg, #09162680, transparent 53%);
+}
+[data-theme="dark"] .mediterranean-login > .auth-backdrop { background: #182526; }
+[data-theme="dark"] .mediterranean-login :is(.ghost-inline, .link-btn) { color: #b7d4bb; }
+[data-theme="dark"] .mediterranean-login :is(.login-theme-switch, .login-accounts-trigger) {
+  background: #20312de8;
+  color: #e4eee4;
+  border-color: #e2f0e52e;
+}
+[data-theme="dark"] .mediterranean-login .theme-mini { color: #b9c9be; }
+[data-theme="dark"] .mediterranean-login .theme-mini.is-active { background: #455d50; color: #fff; }
+[data-theme="dark"] .mediterranean-login .institutional-dock {
+  background: #182925eb;
+  color: #c1cbc1;
+  border-color: #f4f1eb22;
+}
+[data-theme="dark"] .mediterranean-login :is(.dock-logo-matisse, .dock-logo-cw) {
+  filter: brightness(0) invert(.86);
+}

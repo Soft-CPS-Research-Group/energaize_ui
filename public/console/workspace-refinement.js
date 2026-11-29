@@ -67,8 +67,8 @@ function configurationDot(review,label='Configuration'){
  return `<span class="configuration-dot is-${review.tone}" role="img" tabindex="0" aria-label="${esc(label+': '+detail)}" title="${esc(detail)}"><i aria-hidden="true"></i></span>`;
 }
 siteIssues=s=>siteConfiguration(s).missing.length;
-siteRows=function(list){return list.map(s=>`<tr class="action-row" data-site="${esc(s.id)}" tabindex="0" aria-label="Open ${esc(s.name)}"><td><span class="namebtn"><span class="square">${icon(s.icon)}</span><span>${esc(s.name)}<small>${esc(s.type)} · ${s.assets.length} equipment</small></span></span></td><td>${configurationDot(siteConfiguration(s),s.name)}</td><td>${status(s.assets.flatMap(a=>a.channels||[]).some(c=>c.mongo_binding||c.simulation_binding)?'Sources linked':'No source linked','unknown')}</td><td>${esc(s.algorithm)}</td></tr>`).join('');};
-siteTable=function(list){return `<div class="tablewrap"><table><thead><tr><th>Site</th><th>Status</th><th>Latest data</th><th>Control</th></tr></thead><tbody>${siteRows(list)||'<tr><td colspan="4" class="empty">No sites match your search.</td></tr>'}</tbody></table></div>`;};
+siteRows=function(list){return list.map(s=>`<tr class="action-row" data-site="${esc(s.id)}" tabindex="0" aria-label="Open ${esc(s.name)}"><td><span class="namebtn"><span class="square">${icon(s.icon)}</span><span>${esc(s.name)}<small>${esc(s.type)} · ${s.assets.length} equipment</small></span></span></td><td>${reportingMarker(s.id, undefined, true)}</td><td>${configurationDot(siteConfiguration(s),s.name)}</td><td>${esc(s.algorithm)}</td></tr>`).join('');};
+siteTable=function(list){return `<div class="tablewrap"><table><thead><tr><th>Site</th><th>Equipment reporting</th><th>Inventory</th><th>Control</th></tr></thead><tbody>${siteRows(list)||'<tr><td colspan="4" class="empty">No sites match your search.</td></tr>'}</tbody></table></div>`;};
 filteredSites=function(){return siteTable(scoped().filter(s=>s.name.toLowerCase().includes(state.search.toLowerCase())&&(state.filter==='all'||state.filter==='warnings'&&siteConfiguration(s).tone!=='complete'||state.filter==='complete'&&siteConfiguration(s).tone==='complete')));};
 healthSection=function(){
  const list=scoped(),counts={complete:0,partial:0,empty:0};for(const s of list)counts[siteConfiguration(s).tone]++;
@@ -92,8 +92,38 @@ channelTable=function(a){
  }).join('');
 };
 function communitySettingsView(){
- const c=comm(),p=c.sourcePayload||{},contracts=p.community_contracts||[];
- return title('Community settings','Community identity, operating interval and shared tariff rules.')+`<section class="settings-section"><div><h2>General</h2><p>Name, location and managing entity.</p></div><div><dl class="definition-list"><div><dt>Name</dt><dd>${esc(communityLabel(c))}</dd></div><div><dt>Location</dt><dd>${esc(c.place||'Not set')}</dd></div><div><dt>Managing entity</dt><dd>${esc(c.manager)}</dd></div><div><dt>Control interval</dt><dd>${intervalLabel(c.cadence)}</dd></div></dl><button class="btn" data-action="edit-community-details">Edit community</button></div></section><section class="settings-section"><div><h2>Community tariff</h2><p>Shared prices and rules. Site-specific exceptions stay in each site's settings.</p></div><div>${contracts.map(v=>`<div class="record"><div><strong>${esc(v.name)} · v${v.version}</strong><small>${esc(v.valid_from)} — ${esc(v.valid_until||'Open ended')} · ${v.components.length} price components</small></div></div>`).join('')||'<p class="muted">No community tariff configured.</p>'}<button class="btn" data-action="contracts">Edit community tariff</button></div></section>`;
+ const c = comm(), settings = c.sourcePayload || {}, contracts = settings.community_contracts || [];
+ const fields = [['Name',communityLabel(c)],['Location',c.place],['Managing entity',c.manager],['Control interval',intervalLabel(c.cadence)]];
+ const chartFields = [['Measurement groups',settings.measurement_groups?.length || 0],['Price sources',Object.values(settings.price_sources || {}).filter(Boolean).length]];
+ return title('Community settings','Community details and shared tariffs.') + `
+  <div class="community-administration community-settings">
+    <section class="community-settings-section" aria-labelledby="community-general-heading">
+      <header class="community-settings-heading">
+        <span class="administration-symbol">${icon('community-cog')}</span><h2 id="community-general-heading">General</h2>
+        ${button('Edit community','edit-community-details','edit')}
+      </header>
+      <dl class="community-settings-fields">${fields.map(([label,value]) => `<div><dt>${label}</dt><dd>${esc(value || 'Not set')}</dd></div>`).join('')}</dl>
+    </section>
+    <div class="community-settings-side">
+      <section class="community-settings-section" aria-labelledby="community-tariff-heading">
+        <header class="community-settings-heading">
+          <span class="administration-symbol">${icon('file')}</span><h2 id="community-tariff-heading">Community tariff</h2>
+          ${button(contracts.length?'Edit tariff':'Set tariff','contracts','edit')}
+        </header>
+        ${contracts.length ? `<ul class="community-tariff-list">${contracts.map(v => `<li>
+          <strong>${esc(v.name)}</strong><span class="community-tariff-version">v${esc(v.version)}</span>
+          <small>${esc(v.valid_from)} – ${esc(v.valid_until || 'Open ended')} · ${v.components.length} price component${v.components.length===1?'':'s'}</small>
+        </li>`).join('')}</ul>` : '<p class="community-settings-empty">No community tariff configured.</p>'}
+      </section>
+      <section class="community-settings-section" aria-labelledby="community-chart-heading">
+        <header class="community-settings-heading">
+          <span class="administration-symbol">${icon('chart')}</span><h2 id="community-chart-heading">Energy charts</h2>
+          ${button('Configure charts','chart-settings','settings')}
+        </header>
+        <dl class="community-settings-fields">${chartFields.map(([label,count]) => `<div><dt>${label}</dt><dd>${count}</dd></div>`).join('')}</dl>
+      </section>
+    </div>
+  </div>`;
 }
 const refinementAction=action;
 action=function(key){if(key==='community-settings'){state.page='settings';state.operationsPage=null;state.site=null;state.equipment=null;render();return;}if(key==='edit-community-details'){structuredEditor({title:'Community settings',schema:'RecUpdate',value:comm().sourcePayload,order:['name','localization','description','managing_entity','activity_period','action_interval_seconds'],requiredFields:['name'],omit:['community_contracts','measurement_groups','price_series'],method:'PUT',path:'/api/recs/'+comm().recId,permission:['rec',comm().recId],intro:'Community identity, location, managing entity and activity dates.'});return;}refinementAction(key);};

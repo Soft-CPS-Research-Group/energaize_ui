@@ -3,3 +3,9 @@
 .ceramic-transition-overlay .ceramic-auth-scene p{font-size:21px;letter-spacing:-.5px;margin:20px 0 8px}
 .ceramic-transition-overlay .ceramic-auth-status{font-size:12px;color:#687668}
 .auth-transition-content[aria-hidden="true"]{visibility:hidden}
+
+:root[data-theme="dark"] .auth-scene-overlay.ceramic-transition-overlay {
+  background: radial-gradient(ellipse at 50% 60%, #263333, #121d23 70%);
+}
+:root[data-theme="dark"] .ceramic-transition-overlay .ceramic-auth-scene { color: #edf1eb; }
+:root[data-theme="dark"] .ceramic-transition-overlay .ceramic-auth-status { color: #b8c9c3; }

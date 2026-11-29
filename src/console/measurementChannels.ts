@@ -7,6 +7,8 @@ export interface MeasurementChannel {
   valueSemantics?: string; enabled?: boolean;
   sourceKind?: string; externalDeviceId?: string | null; sourceField?: string | null; simulated?: boolean;
   contractSchedule?: boolean;
+  batteryRole?: 'soc' | 'charge' | 'discharge';
+  pairedAxis?: 'primary' | 'secondary';
 }
 export const SERIES_COLORS = ['#12845a', '#377bb5', '#b57b23', '#9367bb', '#d16472', '#397f82'];
 export function initialChannels(channels: MeasurementChannel[]) {
@@ -52,6 +54,38 @@ export function channelRequest(channels: MeasurementChannel[], request: Measurem
       bucket_seconds: Math.max(...successful.map(r => r.data!.bucket_seconds || 0)),
       resolution: successful.some(r => r.data!.resolution === 'aligned_mean_sum') ? 'aligned_mean_sum' : successful.some(r => r.data!.resolution === 'extrema_envelope') ? 'extrema_envelope' : 'raw',
       errors: results.filter(r => r.error).map(r => `${r.channel.title}: ${r.error}`), next_cursor: null, truncated: false
+    };
+  };
+}
+
+export function batteryChannelRequest(channels: MeasurementChannel[], request: MeasurementRequest, endpoint: string): MeasurementRequest {
+  const standard = channelRequest(channels, request);
+  const native = new Set(channels.filter(channel => channel.batteryRole).map(channel => channel.id));
+  const otherChannels = channels.filter(channel => !native.has(channel.id));
+  const other = channelRequest(otherChannels, request);
+  return async (path, signal) => {
+    if (!native.size || path.endsWith('/latest')) return standard(path, signal);
+    const params = new URL(path, 'http://console.local').searchParams;
+    const range = new URLSearchParams();
+    for (const key of ['from_ts', 'until_ts']) range.set(key, params.get(key)!);
+    const requests = [
+      request(endpoint + '?' + range, signal).then(data => ({
+        ...data, points: data.points.filter(point => point.channelId && native.has(point.channelId)),
+      })),
+    ];
+    if (otherChannels.length) requests.push(other(path, signal));
+    const results = await Promise.allSettled(requests);
+    signal.throwIfAborted();
+    const successful = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+    if (!successful.length) throw new Error('Battery measurements could not be loaded.');
+    return {
+      points: successful.flatMap(data => data.points).sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)),
+      bucket_seconds: Math.max(...successful.map(data => data.bucket_seconds ?? 0)),
+      errors: [
+        ...successful.flatMap(data => data.errors ?? []),
+        ...(results[0].status === 'rejected' ? ['Battery state and energy unavailable'] : []),
+        ...(results[1]?.status === 'rejected' ? ['Other measurements unavailable'] : []),
+      ],
     };
   };
 }

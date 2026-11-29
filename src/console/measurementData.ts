@@ -1,4 +1,5 @@
 export type ReadingSource = {status: 'fresh' | 'reused'; at: string | null};
+export type SiteCoverage = { reporting: number; expected: number; subtotal: boolean };
 
 export interface MeasurementPoint {
   channelId?: string;
@@ -7,11 +8,14 @@ export interface MeasurementPoint {
   value: number | string | boolean | null;
   quality?: string;
   generated?: boolean | null;
+  period_start?: string;
+  period_end?: string;
   source?: ReadingSource;
   source_samples?: number | null;
   expected_source_samples?: number | null;
   contributors?: number | null;
   expected_contributors?: number | null;
+  siteCoverage?: SiteCoverage;
 }
 export interface MeasurementSeries {
   points: MeasurementPoint[]; next_cursor?: string | null; truncated?: boolean; unit?: string | null;
@@ -60,13 +64,14 @@ export function compactPoints(points: MeasurementPoint[], range: TimeWindow, bud
   return mergeWindow([], kept, range);
 }
 export function plotRows(data: MeasurementSeries, expectedSeconds?: number | null) {
-  const rows: { epochMs: number; value: number | null; qualityLabel?: string | null; generated?: boolean | null; source?: ReadingSource }[] = [];
+  const rows: { epochMs: number; value: number | null; periodStart?: number; periodEnd?: number; qualityLabel?: string | null; generated?: boolean | null; source?: ReadingSource; siteCoverage?: SiteCoverage }[] = [];
   // Envelope points are intentionally separated within buckets; only larger gaps imply missing time.
   const gapMs = Math.max((expectedSeconds || 0) * 3, (data.bucket_seconds || 0) * 2) * 1000;
   data.points.forEach(p => {
     const epochMs = Date.parse(p.timestamp), previous = rows[rows.length - 1];
     if (gapMs && previous && epochMs - previous.epochMs > gapMs) rows.push({ epochMs: previous.epochMs + 1, value: null });
-    rows.push({ epochMs, value: typeof p.value === 'number' && Number.isFinite(p.value) ? p.value : null, generated: p.generated, source: p.source, qualityLabel: qualityLabel(p) });
+    rows.push({ epochMs, value: typeof p.value === 'number' && Number.isFinite(p.value) ? p.value : null, generated: p.generated, source: p.source, qualityLabel: qualityLabel(p), siteCoverage: p.siteCoverage,
+      ...(p.period_start && p.period_end ? { periodStart: Date.parse(p.period_start), periodEnd: Date.parse(p.period_end) } : {}) });
   });
   return rows;
 }

@@ -387,7 +387,7 @@ const SCORECARD={community:'demflex',scope:'community',period:{start:'2026-11-19
   SolarSelfConsumptionRateKPI:{value:78,unit:'%',bau:null},
   PeakDemandKPI:{value:18.6,unit:'kW',bau:{real:5,bau:4.8,delta_pct:4.17,windows:120}},
   ChargingSuccessRateKPI:{value:99,unit:'%',sessions:12,bau:null},ChargingOptimizationRateKPI:{value:null,unit:'%',bau:null},
-  GiniBenefitsKPI:{value:0.31,unit:'0–1',bau:null},BatteryThroughputKPI:{value:170,unit:'kWh',bau:null}}};
+  GiniBenefitsKPI:{value:0.31,unit:'0–1',bau:null},BatteryThroughputKPI:{value:170,unit:'kWh',bau:{real:170,bau:200,delta_pct:-15}}}};
 test('the scorecard shows measured KPIs, the change against the BAU and how complete they are',async()=>{
  const {dom,run}=workspace();try{
  run(`communities[0].recId='rec-1';state.community=0;var asked=[];B.request=(service,path)=>{asked.push(service+' '+path);return Promise.resolve(${JSON.stringify(SCORECARD)});};render=()=>{};`);
@@ -405,6 +405,47 @@ test('the scorecard shows measured KPIs, the change against the BAU and how comp
  assert.match(html,/Within target tolerance<\/dt><dd>—/);assert.match(html,/No value in this period/);
  assert.doesNotMatch(html,/Departure shortfall|V2G/);
  }finally{dom.window.close();}
+});
+test("the community overview keeps the full KPI list open when the period changes", async () => {
+  const { dom, w, run } = workspace();
+  try {
+    run(`communities[0].recId='rec-1';state.community=0;
+      B.request=()=>Promise.resolve(${JSON.stringify({ ...SCORECARD, bau: null })});
+      app.innerHTML=energyIndicators('community', true);`);
+    const doc = w.document;
+    await Promise.resolve();
+    await new Promise(setImmediate);
+    const details = () => doc.getElementById("community-kpi-details");
+    const toggle = () => doc.querySelector("[data-kpi-expand]");
+    assert.equal(details().hidden, true);
+    assert.equal(toggle().textContent, "All KPIs");
+    const readings = doc.querySelector(".energy-indicator-row");
+    assert.deepEqual([...readings.querySelectorAll(".scorecard-delta-arrow")].map(el => el.textContent), ["↓", "↑", "↑"]);
+    assert.match(readings.querySelector(".is-down").title, /Down 11\.8% compared with BAU/);
+    assert.match([...readings.querySelectorAll(".is-up")].at(-1).title, /Up 4\.2% compared with BAU/);
+    assert.ok([...readings.querySelectorAll(".scorecard-delta [aria-hidden]")].every(el => !el.textContent.includes("BAU")));
+    assert.doesNotMatch(doc.querySelector(".energy-indicators").textContent, /no BAU comparison yet/i);
+
+    toggle().click();
+    assert.equal(toggle().getAttribute("aria-expanded"), "true");
+    assert.equal(details().hidden, false);
+    assert.equal(details().querySelectorAll("dt").length, 12);
+    const row = label => [...details().querySelectorAll("dt")].find(el => el.textContent === label).nextElementSibling;
+    assert.match(row("Minimum service met").textContent, /99\.0/);
+    assert.match(row("Solar generation").querySelector(".is-unavailable").title, /No BAU comparison/);
+    assert.match(row("Battery throughput").querySelector(".is-down").title, /Down 15\.0% compared with BAU/);
+
+    doc.querySelector('[data-kpi-days="30"]').click();
+    await new Promise(setImmediate);
+    assert.equal(doc.querySelector('[data-kpi-days="30"]').getAttribute("aria-pressed"), "true");
+    assert.equal(details().hidden, false);
+    assert.equal(toggle().textContent, "Key KPIs");
+    toggle().click();
+    assert.equal(details().hidden, true);
+    assert.equal(toggle().getAttribute("aria-expanded"), "false");
+  } finally {
+    dom.window.close();
+  }
 });
 test('a period still being completed shows no values until it is, then the final ones',async()=>{
  const {dom,run}=workspace();try{
@@ -465,15 +506,29 @@ function managementSetup(run) {
     B.request=async(s,p,m,b)=>{writes.push({s,p,m,b});return {id:'resident-1'};};`);
 }
 function formSubmit(w){w.document.querySelector('form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));}
-test('deployment navigation omits inventory completeness and inventory reviews show the Percepta decision', async () => {
+test('finishing the inventory review refresh leaves the active measurement chart mounted', () => {
+ const {dom,w,run}=workspace();try{
+  managementSetup(run);
+  run(`connection.loading=false;state.loggedIn=true;state.page='overview';
+    app.innerHTML=communityNotice()+'<div data-community-sensors="rec-1"><div aria-label="Measurement chart"></div></div>';`);
+  const chart=w.document.querySelector('[aria-label="Measurement chart"]');
+  run(`configurationWork.rows=[{rec_id:'rec-1',site_id:'home-1',status:'pending'}];updateInventoryReviewIndicators(true);`);
+  assert.equal(w.document.querySelector('[aria-label="Measurement chart"]'),chart);
+  assert.match(w.document.querySelector('[data-inventory-notice] summary').getAttribute('aria-label'),/1 inventory change to review/);
+ }finally{dom.window.close();}
+});
+test('site navigation shows reporting independently of inventory reviews and keeps the Percepta decision', async () => {
  const {dom,w,run}=workspace();try{
   managementSetup(run);
   run(`state.page='sites';state.site='home-1';state.tab='deployment';`);
   assert.match(run('tree()'),/Home/);
-  assert.doesNotMatch(run('tree()'),/Inventory details missing/);
+  assert.match(run('tree()'),/Checking readings/);
   run(`state.tab='assets';B.request=async()=>[{id:'review',rec_id:'rec-1',site_id:'home-1',resource_name:'Home',reason:'site_created',created_at:'2026-10-16T12:00:00Z',status:'pending',resolutions:{percepta:{note:'Applied configuration verified',actor:'Reviewer',resolved_at:'2026-11-11T20:00:00Z'}}}];`);
-  assert.match(run('tree()'),/Inventory details missing/);
+  run(`reportingByScope.set('rec-1',{sites:new Map([['home-1',{equipment:[{state:'gaps'}]}]])});`);
+  assert.match(run('tree()'),/data-tone="gaps".*reading gaps in the last hour/);
   await run('showConfigurationWork()');
+  assert.match(run('tree()'),/data-tone="review".*1 inventory change awaiting review/);
+  assert.match(run(`configurationNotice(siteConfiguration(chosen()),chosen().name,'','',pendingInventoryReviews(chosen().id))`),/Review changes/);
   assert.match(w.document.querySelector('.configuration-work-list').textContent,/Percepta reviewed.*Applied configuration verified/s);
   assert.equal(w.document.querySelector('[data-review-target="percepta"]'),null);
   assert.ok(w.document.querySelector('[data-review-target="algorithm"]'));

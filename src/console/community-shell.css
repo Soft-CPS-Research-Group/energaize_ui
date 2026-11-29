@@ -45,9 +45,15 @@ body:has(.community-workspace-shell) { overflow: hidden; }
 }
 
 .community-workspace-shell > .institutional-dock-collapsible {
-  padding: 2px 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 14px;
 }
 .institutional-dock-collapsible .institutional-inner {
+  grid-area: 1 / 1;
+  width: 100%;
   min-height: 0;
   padding: 3px 0;
 }
@@ -55,11 +61,30 @@ body:has(.community-workspace-shell) { overflow: hidden; }
   display: none;
 }
 .institutional-toggle {
-  display: block;
-  margin-inline-start: auto;
-  padding: 3px 6px;
+  grid-area: 1 / 2;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 28px;
+  padding: 0;
   border: 0;
+  border-radius: 7px;
   background: transparent;
   color: inherit;
-  font-size: 11px;
+  cursor: pointer;
+}
+.institutional-toggle:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--line) 55%, transparent);
+  color: var(--text);
+}
+.institutional-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.institutional-toggle svg { transition: transform .18s ease; }
+.institutional-toggle[aria-expanded="false"] svg { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) {
+  .institutional-toggle svg { transition: none; }
+}
+
+.community-workspace-shell[data-theme="dark"] .institutional-dock :is(.dock-logo-matisse, .dock-logo-cw) {
+  filter: brightness(0) invert(.86);
+  opacity: .84;
 }

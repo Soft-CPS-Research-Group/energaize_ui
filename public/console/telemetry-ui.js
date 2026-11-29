@@ -6,7 +6,7 @@ const sourcePath=s=>'/sources/'+encodeURIComponent(s.database)+'/'+encodeURIComp
 const tDate=value=>new Date(value).toLocaleString('en-GB');
 function tPanel(channels,key){
  T.panels.set(key,channels);
- return `<section class="surface chart-section" data-telemetry-panel="${esc(key)}"><div data-t-chart><p class="muted">Loading measurement workspace…</p></div></section>`;
+ return `<section class="surface chart-section" data-telemetry-panel="${esc(key)}"><div data-t-chart><span class="chart-sr-only" role="status">Loading measurements</span></div></section>`;
 }
 const tRequest=(path,signal)=>B.request('telemetry','/api/measurements'+path,'GET',undefined,signal);
 async function tUnbind(panel,cid){
@@ -22,7 +22,7 @@ function tLoad(panel){
  if(!window.TelemetryCharts)return;
  const key=panel.dataset.telemetryPanel,channels=T.panels.get(key)||[];
  window.TelemetryCharts.mount(panel.querySelector('[data-t-chart]'),{
-  request:tRequest,title:'Measurements',showChannelConfiguration:false,channels:channels.map(c=>({
+  request:tRequest,title:'Measurements',showChannelConfiguration:false,shaded:key.startsWith('site:'),channels:channels.map(c=>({
    id:c.backendId,assetId:c.assetId,assetName:c.assetName,tag:c.tag,source:c.source,valueSemantics:c.value_semantics,enabled:c.enabled,sourceKind:c.source_kind,externalDeviceId:c.external_device_id,sourceField:c.source_field,simulated:!!c.simulation_binding,name:c.name,title:c.label||c.name,unit:c.mongo_binding?.value_unit||c.canonical_unit||c.unit,
    endpoint:(c.mongo_binding||c.simulation_binding)?'/capabilities/'+c.backendId+'/series':undefined,
    latestEndpoint:(c.mongo_binding||c.simulation_binding)?'/capabilities/'+c.backendId+'/latest':undefined,
@@ -66,8 +66,6 @@ const tOldEquipment=equipmentContent;
 equipmentContent=function(){let html=tOldEquipment().replace(/<label class="metric-select">Measurement<select id="channel-series">[\s\S]*?<\/select><\/label>/,'');const a=currentAssets().find(a=>a.id===state.equipment);if(a&&state.deviceTab!=='sensors'){html=html.replace(/<div class="device-readout">[\s\S]*?<\/div><\/div>/,'');html=html.replace(/<section class="measurement-empty">[\s\S]*?<\/section>/,tPanel(a.channels.filter(c=>c.capability_type==='sensor'),'asset:'+a.id));}return html;};
 const tOldSite=siteDetailOriginal;
 siteDetailOriginal=function(){let html=tOldSite();if(state.tab==='summary'){html=html.replace(/<section class="measurement-empty">[\s\S]*?<\/section>/,siteGraph(chosen())).replace('No observations connected',chosen().assets.flatMap(a=>a.channels).filter(c=>c.mongo_binding||c.simulation_binding).length+' measurement sources linked').replace('DEMFLEX / Site',esc(communityLabel())+' / Site');}return html;};
-const tOldAdmin=admin;
-admin=function(){return tOldAdmin()+`<section class="surface"><h2>Measurement sources</h2><p>Explore stored readings through the Telemetry API.</p><button class="btn" data-t-explore>Open measurement explorer</button></section>`;};
 const tOldRender=render;
 render=function(){tOldRender();if(connection.loading||connection.error||!state.loggedIn)return;if(person().role==='manager'&&state.page==='measurements'){document.querySelector('main.content').innerHTML=tExplorer();return;}document.querySelectorAll('[data-telemetry-panel]').forEach(p=>tLoad(p));};
 document.addEventListener('click',async e=>{

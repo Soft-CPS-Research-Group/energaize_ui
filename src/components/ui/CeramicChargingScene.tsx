@@ -1,14 +1,23 @@
+import { useId } from 'react';
 import './EVChargingLoader.css';
 
 /** One viewBox keeps artwork, wheels and cable aligned, including in the workspace shadow root. */
 export function CeramicChargingScene({ mode = 'charging' }: { mode?: 'arrive' | 'depart' | 'charging' }): JSX.Element {
+  const beam = `${useId()}-headlights`;
   return <div className={`ceramic-charge-scene is-${mode}`} aria-hidden="true">
     <svg className="ceramic-charge-canvas" viewBox="0 0 480 240" focusable="false">
-      <ellipse cx="244" cy="199" rx="221" ry="9" fill="#d9cdb7" opacity=".5" />
-      <path d="M29 201H454M82 193l-5 13m68-13-3 14m73-14v14m78-14 3 14m76-14 5 13" stroke="#c2b297" strokeWidth="1" opacity=".4" />
+      <defs>
+        <linearGradient id={beam}>
+          <stop stopColor="#ffefbc" stopOpacity=".56" />
+          <stop offset="100%" stopColor="#ffefbc" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <ellipse className="ceramic-charge-road" cx="244" cy="199" rx="221" ry="9" />
+      <path className="ceramic-charge-road-marking" d="M29 201H454M82 193l-5 13m68-13-3 14m73-14v14m78-14 3 14m76-14 5 13" strokeWidth="1" />
       <image className="ceramic-charge-pedestal" href="/assets/mediterranean/ev-station-v3.webp" x="328" y="30" width="120" height="180" />
       <g className="ceramic-charge-car">
-        <image href="/assets/mediterranean/ev-side-v2.webp" x="55" y="32" width="280" height="186.667" />
+        <path className="ceramic-charge-lights ceramic-headlight-beam" d="M316 129 470 145 470 201 316 132Z" fill={`url(#${beam})`} />
+        <image className="ceramic-charge-body" href="/assets/mediterranean/ev-side-v2.webp" x="55" y="32" width="280" height="186.667" />
         {[106.6,281].map(x => <g key={x} transform={`translate(${x} 166.5)`}>
           <g className="ceramic-charge-wheel">
             <circle r="15" fill="#eee5d5" />
@@ -17,6 +26,10 @@ export function CeramicChargingScene({ mode = 'charging' }: { mode?: 'arrive' | 
             <circle r="3" fill="#c5b99f" />
           </g>
         </g>)}
+        <g className="ceramic-charge-lights">
+          <path className="ceramic-headlight" d="m309 124 5 1 6 8-4 1Z" />
+          <path className="ceramic-taillight" d="m75 111 3 1-3 12-4 2Z" />
+        </g>
       </g>
       <g className="ceramic-charge-connection">
         <path className="ceramic-charge-cable" pathLength="100" d="M388 115C369 115 394 187 341 187S259 192 259 130" />

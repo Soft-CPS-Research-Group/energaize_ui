@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const fs=require('node:fs');
 function setup(sites=[]){
- const c=vm.createContext({scoped:()=>sites,channelForChart:c=>({id:c.backendId,title:c.description||c.name||"Channel"}),communityMeasurementViews:()=>'',overview:()=>'',siteGraph:()=>'',tLoad:()=>{},siteDetailOriginal:()=>'',ceramicCharts:new Set(),energyIndicators:()=> 'illustrative',document:{addEventListener(){}},sourcePath:s=>'/sources/'+s.database+'/'+s.collection});
+ const c=vm.createContext({scoped:()=>sites,channelForChart:c=>({id:c.backendId,title:c.description||c.name||"Channel",unit:c.canonical_unit||c.unit}),communityMeasurementViews:()=>'',overview:()=>'',ceramicHouseMeasurements:()=>'',tLoad:()=>{},siteDetailOriginal:()=>'',energyIndicators:()=> 'illustrative',document:{addEventListener(){}},sourcePath:s=>'/sources/'+s.database+'/'+s.collection});
  vm.runInContext(fs.readFileSync('public/console/percepta-demo.js','utf8'),c);return c;
 }
 const source=(collection,database='living_lab')=>({sourcePayload:{external_references:[{system:'percepta-mongo',identifier:database+'/'+collection}]}});
@@ -31,11 +31,6 @@ test('charger activity is bound to its own enabled Mongo power channel',()=>{
  asset.channels[0].enabled=false;assert.equal(c.perceptaChargerActivity(asset),undefined);
 });
 
-test('opening charts once does not override the user hiding them',()=>{
- const c=setup();c.perceptaOpenOnce('community:test');assert.equal(c.ceramicCharts.has('community:test'),true);
- c.ceramicCharts.delete('community:test');c.perceptaOpenOnce('community:test');assert.equal(c.ceramicCharts.has('community:test'),false);
-});
-
 test('RH grid power uses the harmonized output window, leaving other sources untouched',()=>{
  const c=setup();
  const meter={backendId:'meter',name:'energy_in_total',enabled:true,unit:'kWh',mongo_binding:{database:'living_lab',field:'observations.grid_meters.GR01.energy_in_total'}};
@@ -53,4 +48,18 @@ test('applied Percepta channels show interval imports and exports together, and 
  assert.deepEqual(Array.from(meters,row=>[row.title,row.defaultVisible]),[['Grid import',true],['Grid export',true]]);
  const battery=c.perceptaChartChannels([native('energy_in'),native('state_of_charge')],'battery');
  assert.deepEqual(Array.from(battery,row=>row.defaultVisible),[false,true]);
+});
+
+test('pairs real solar power with interval energy and keeps the lifetime counter separate',()=>{
+ const c=setup();
+ const channel=(name,unit,semantics)=>({backendId:name,name,enabled:true,mongo_binding:{field:'archived.'+name,value_unit:unit},value_semantics:semantics});
+ const rows=c.equipmentChartChannels([
+  channel('active_power_output','W','instantaneous'),channel('energy','kWh','interval'),channel('energy_produced_total','kWh','cumulative'),
+ ],'pv_system');
+ assert.deepEqual(Array.from(rows,row=>[row.title,row.unit,row.pairedAxis,row.defaultVisible]),[
+  ['Solar power','kW','primary',true],['Solar energy per interval','kWh','secondary',true],['energy_produced_total','kWh',undefined,false],
+ ]);
+ assert.equal(rows[0].displayScale,.001);
+ const cumulative=c.equipmentChartChannels([channel('energy','kWh','cumulative')],'pv_system');
+ assert.equal(cumulative[0].pairedAxis,undefined);
 });

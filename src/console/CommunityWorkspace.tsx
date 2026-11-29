@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import {History} from 'lucide-react';
+import {History, Moon, Sun} from 'lucide-react';
 import {ActivityPanel,type ActivityScope} from './ActivityPanel';
 import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
@@ -12,6 +12,7 @@ import profileCss from '../styles/profile.css?inline';
 import { UserMenu } from '../components/layout/UserMenu';
 import { InstitutionalDock } from '../components/layout/InstitutionalDock';
 import './community-shell.css';
+import recOverviewCss from './rec-overview.css?inline';
 import { EVChargingLoader } from '../components/ui/EVChargingLoader';
 import { AUTH_SCENE_STORAGE_KEY } from '../constants';
 import { MeasurementChart, type MeasurementChartProps } from './MeasurementChart';
@@ -23,8 +24,9 @@ import calendarCss from 'react-day-picker/style.css?inline';
 import telemetryCss from './telemetry.css?inline';
 import { PerceptaSetup } from './PerceptaSetup';
 import { RuntimePanel } from './RuntimePanel';
-import {HouseEnergy} from './HouseEnergy';
-import {HouseAttention} from './HouseAttention';
+import {CommunityMarketPrice, HouseEnergy} from './HouseEnergy';
+import { CommunityEnergy, CommunitySensors, recentCommunitySensorPath } from './CommunityEnergy';
+import { readJson } from './DeploymentFlow';
 import { DeploymentWorkspace } from './DeploymentWorkspace';
 import deploymentCss from './deployment.css?inline';
 import { FlexibilityCalendar, type CalendarEquipment } from './FlexibilityCalendar';
@@ -38,16 +40,17 @@ import experienceCss from './experience.css?inline';
 import mediterraneanCss from './mediterranean.css?inline';
 import loaderCss from '../components/ui/EVChargingLoader.css?inline';
 
-const styles = [deploymentCss,baseCss,calendarCss,telemetryCss,presentationCss,runtimeCss,experienceCss,loaderCss,mediterraneanCss,profileCss,perceptaCss,messagesCss,availabilityCss].join('\n')
+const styles = [deploymentCss,baseCss,calendarCss,telemetryCss,presentationCss,runtimeCss,experienceCss,loaderCss,mediterraneanCss,profileCss,perceptaCss,messagesCss,availabilityCss,recOverviewCss].join('\n')
   .replaceAll(':root', ':host').replace(/\bbody\b(?=[\s.{:#])/g, '.console-root');
-type ChartProps = MeasurementChartProps & Partial<Pick<MeasurementWorkspaceProps,'channels'|'showChannelConfiguration'|'onLinkChannel'|'onUnlinkChannel'|'onConfigureChannel'>>;
+type ChartProps = MeasurementChartProps & Partial<Pick<MeasurementWorkspaceProps,'channels'|'batteryWindow'|'showChannelConfiguration'|'onLinkChannel'|'onUnlinkChannel'|'onConfigureChannel'>>;
 
 /** Community is a route of the main React app. Shadow DOM only isolates the
  * existing workspace styles from Jobs while its views migrate to components. */
 export function CommunityWorkspace(): JSX.Element {
   const {session,logout}=useAuth();
   const {ready:workspaceReady}=useAuthTransition();
-  const {theme}=useUI();
+  const {theme, toggleTheme}=useUI();
+  const themeAction = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
   const {pathname,search}=useLocation();
   const route=pathname+search;
   const navigate=useNavigate();
@@ -68,6 +71,36 @@ export function CommunityWorkspace(): JSX.Element {
     body.innerHTML='<div id="app"></div><div id="overlay"></div><div id="toast" role="status"></div>';
     shadow.replaceChildren(sheet,body);
     const roots=new Map<HTMLElement,Root>();
+    const settledCommunityCharts = new WeakSet<HTMLElement>();
+    const chartCache = new Map<string, { at: number; data: unknown }>();
+    const chartRequests = new Map<string, Promise<unknown>>();
+    const chartLifetime = new AbortController();
+    const clearChartCache = () => chartCache.clear();
+    const readChart: typeof readJson = async <T,>(path: string, signal: AbortSignal): Promise<T> => {
+      signal.throwIfAborted();
+      const cached = chartCache.get(path);
+      if (cached && Date.now() - cached.at < 55_000) return cached.data as T;
+      let request = chartRequests.get(path);
+      if (!request) {
+        request = readJson<T>(path, chartLifetime.signal).then(data => {
+          if (chartCache.size >= 24) chartCache.delete(chartCache.keys().next().value!);
+          chartCache.set(path, { at: Date.now(), data });
+          return data;
+        }).finally(() => chartRequests.delete(path));
+        chartRequests.set(path, request);
+      }
+      const data = await request;
+      signal.throwIfAborted();
+      return data as T;
+    };
+    const warmSensors = (event: Event) => {
+      if (!(event.target instanceof Element)) return;
+      const tab = event.target.closest('[data-community-chart-view="sensors"][aria-pressed="false"]');
+      const scope = tab?.closest<HTMLElement>('[data-community-measurements-scope]')?.dataset.communityMeasurementsScope;
+      if (scope) void readChart(recentCommunitySensorPath(scope), chartLifetime.signal).catch(() => {});
+    };
+    body.addEventListener('pointerover', warmSensors, { signal: chartLifetime.signal });
+    body.addEventListener('focusin', warmSensors, { signal: chartLifetime.signal });
     const charts={mount(node:HTMLElement,props:ChartProps,key:string){
       let root=roots.get(node);if(!root){root=createRoot(node);roots.set(node,root);}
       root.render(props.channels?<MeasurementWorkspace key={key} {...props} channels={props.channels}/>:<MeasurementChart key={key} {...props}/>);
@@ -87,10 +120,26 @@ export function CommunityWorkspace(): JSX.Element {
     let refreshInventory=false;
     const sync=()=>{
       roots.forEach((root,node)=>{if(!node.isConnected){root.unmount();roots.delete(node);}});
-      shadow.querySelectorAll<HTMLElement>('[data-house-energy],[data-house-attention]').forEach(node=>{
+      shadow.querySelectorAll<HTMLElement>('[data-house-energy]').forEach(node=>{
         if(roots.has(node))return;
         const root=createRoot(node);roots.set(node,root);
-        root.render(node.dataset.houseEnergy ? <HouseEnergy archive={JSON.parse(node.dataset.houseEnergy)}/> : <HouseAttention siteId={node.dataset.houseAttention!}/>);
+        root.render(<HouseEnergy archive={JSON.parse(node.dataset.houseEnergy!)}/>);
+      });
+      shadow.querySelectorAll<HTMLElement>('[data-community-energy],[data-community-market-site],[data-community-sensors]').forEach(node=>{
+        if(roots.has(node)){
+          if(!settledCommunityCharts.has(node) && node.querySelector('[data-measurements-settled]')){
+            settledCommunityCharts.add(node);
+            node.dispatchEvent(new CustomEvent('community-measurements-settled',{bubbles:true}));
+          }
+          return;
+        }
+        const root=createRoot(node);roots.set(node,root);
+        root.render(node.dataset.communityEnergy
+          ? <CommunityEnergy communityId={node.dataset.communityEnergy} read={readChart} clearCache={clearChartCache}/>
+          : node.dataset.communitySensors
+          ? <CommunitySensors communityId={node.dataset.communitySensors} siteNames={JSON.parse(node.dataset.communitySensorSites || '{}')} read={readChart} clearCache={clearChartCache}/>
+          : <CommunityMarketPrice siteId={node.dataset.communityMarketSite!} siteName={node.dataset.communityMarketName!} read={readChart} clearCache={clearChartCache}
+              archive={node.dataset.communityMarketArchive ? JSON.parse(node.dataset.communityMarketArchive) : undefined}/>);
       });
       const deploymentSlots=shadow.querySelectorAll<HTMLElement>('[data-deployment-site]');
       if(refreshInventory&&!deploymentSlots.length){
@@ -143,9 +192,9 @@ export function CommunityWorkspace(): JSX.Element {
       setAccountSlot(shadow.querySelector<HTMLElement>('[data-shared-user-menu]'));
       setLoaderSlot(shadow.querySelector<HTMLElement>('[data-console-loader]'));
     };
-    const observer=new MutationObserver(sync);observer.observe(body,{childList:true,subtree:true});
+    const observer=new MutationObserver(sync);observer.observe(body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-measurements-settled']});
     runtime.current=mountWorkspace(environment,bridge);sync();
-    return ()=>{environment.dispose();observer.disconnect();runtime.current=undefined;const retired=[...roots.values()];queueMicrotask(()=>retired.forEach(root=>root.unmount()));};
+    return ()=>{chartLifetime.abort();environment.dispose();observer.disconnect();runtime.current=undefined;const retired=[...roots.values()];queueMicrotask(()=>retired.forEach(root=>root.unmount()));};
   },[session?.email,session?.role,logout,workspaceReady]);
   useEffect(()=>{setActivityScope(null);},[pathname,session?.email,session?.role]);
   useEffect(()=>{if(route!==activePath.current){activePath.current=route;runtime.current?.setPath(route);}},[route]);
@@ -153,8 +202,13 @@ export function CommunityWorkspace(): JSX.Element {
   return <div className="community-workspace-shell" data-theme={theme}>
     <div ref={host} data-community-workspace data-theme={theme} />
     <InstitutionalDock collapsible />
-    {activitySlot&&createPortal(<button className="icon-btn" type="button" title="Activity" aria-label="Open activity" aria-haspopup="dialog" onClick={()=>setActivityScope(runtime.current?.activityScope()||{})}><History size={19}/></button>,activitySlot)}
-    {activityScope&&<ActivityPanel scope={activityScope} theme={theme} onClose={()=>{setActivityScope(null);activitySlot?.querySelector('button')?.focus();}}/>}
+    {activitySlot&&createPortal(<div className="workspace-tools">
+      <button className="icon-btn workspace-activity" type="button" title="Activity" aria-label="Open activity" aria-haspopup="dialog" onClick={()=>setActivityScope(runtime.current?.activityScope()||{})}><History size={19}/></button>
+      <button className="icon-btn workspace-theme" type="button" title={themeAction} aria-label={themeAction} onClick={toggleTheme}>
+        {theme === 'dark' ? <Sun size={18}/> : <Moon size={18}/>}
+      </button>
+    </div>,activitySlot)}
+    {activityScope&&<ActivityPanel scope={activityScope} theme={theme} onClose={()=>{setActivityScope(null);activitySlot?.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')?.focus();}}/>}
     {avatarSlot&&createPortal(<ProfileAvatar session={session}/>,avatarSlot)}
     {accountSlot&&createPortal(<UserMenu open onClose={()=>runtime.current?.closeAccount()}/>,accountSlot)}
     {loaderSlot&&createPortal(<EVChargingLoader label="Loading your community, equipment and permissions…"/>,loaderSlot)}

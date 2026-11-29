@@ -770,7 +770,7 @@ describe("App integration", () => {
     expect(screen.queryByRole('link',{name:'MATISSE'})).not.toBeInTheDocument();
     await user.click(screen.getByRole('button',{name:'Show partners and funding'}));
     expect(await view.findByRole('img',{name:'REC Manager'})).toHaveAttribute('src','data:image/jpeg;base64,community-photo');
-    await user.click(view.getByRole('button',{name:'Open Connected community'}));
+    await user.click(view.getByRole('button',{name:/Connected community/}));
     expect(await view.findByRole('heading',{name:'Connected community'})).toBeInTheDocument();
     expect(document.querySelector('iframe')).toBeNull();
     expect(sessionStorage.getItem('console-session-email')).toBeNull();
@@ -791,9 +791,9 @@ describe("App integration", () => {
     const view = await communityScreen();
     expect(await view.findByText("Integral V1", { exact: true })).toBeInTheDocument();
     expect(view.queryByText("DEMFLEX Integral V1", { exact: true })).toBeNull();
-    await user.click(view.getByRole("button", { name: /\bDEMFLEX\b/ }));
+    await user.click(view.getByRole("button", { name: /^DEMFLEX\b/ }));
     expect(await view.findByRole("heading", { name: /^DEMFLEX$/ })).toBeInTheDocument();
-    await user.click(view.getByRole("button", { name: /^Settings$/ }));
+    await user.click(view.getByRole("button", { name: "Community settings" }));
     await user.click(await view.findByRole("button", { name: "Edit community" }));
     expect(view.getByLabelText("Community name", { exact: true })).toHaveValue("DEMFLEX Operacional");
   });
@@ -809,7 +809,7 @@ describe("App integration", () => {
     await user.click(view.getByRole('button',{name:'Continue'}));
     expect(fixture.recs.some(rec=>rec.id==='new-rec')).toBe(false);
     await user.click(view.getByRole('button',{name:'Save changes'}));
-    expect(await view.findByRole('heading',{name:'Pilot REC'})).toBeInTheDocument();
+    expect(await view.findByRole('button',{name:/Pilot REC/})).toBeInTheDocument();
     expect(fixture.recs.find(rec=>rec.id==='new-rec')?.name).toBe('Pilot REC');
   });
 
