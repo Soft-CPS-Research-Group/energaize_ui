@@ -5,7 +5,6 @@ import { Badge } from "../../components/ui/Badge";
 import { KpiDelta } from "../../components/kpi/KpiDelta";
 import { communityLabel } from "../../components/kpi/KpiFilters";
 import { KpiError, KpiLoading } from "../../components/kpi/KpiStates";
-import { LOWER_IS_BETTER } from "../../constants/kpiDirection";
 import { kpiDisplayName, useKpiMetadata } from "../../hooks/useKpiMetadata";
 import {
   comparisonRows, duration, houseCoverage, normalizeRun, runScopes, scopeLabel, type BauRun, type CommunityRun, type JobRun,
@@ -256,6 +255,10 @@ function BauBlock({ bau, scope, kpis, name, running }: {
 
       {rows.length > 0 ? (
         <>
+          <p className="kpi-text-soft">
+            Differences between the real operation and the BAU on the same houses and quarter-hours.
+            Without a controller acting, they are not savings, nor only simulator error.
+          </p>
           <div className="kpi-table-wrap">
             <table className="kpi-table">
               <thead><tr><th>KPI</th><th>Real</th><th>BAU</th><th>Real − BAU</th></tr></thead>
@@ -265,7 +268,7 @@ function BauBlock({ bau, scope, kpis, name, running }: {
                     <td>{name(r.kpi)}</td>
                     <td>{show(r.real, r.unit)}</td>
                     <td>{show(r.bau, r.unit)}</td>
-                    <td><KpiDelta absolute={r.delta} relativePct={null} lowerIsBetter={LOWER_IS_BETTER.has(r.kpi)} /></td>
+                    <td><KpiDelta absolute={r.delta} relativePct={null} neutral /></td>
                   </tr>
                 ))}
               </tbody>

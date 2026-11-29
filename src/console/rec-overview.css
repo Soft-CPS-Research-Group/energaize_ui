@@ -261,8 +261,6 @@
   font-size: 17px;
   line-height: 1;
 }
-.scorecard-delta.is-up { color: #246d4a; }
-.scorecard-delta.is-down { color: #a7453c; }
 .scorecard-reading .scorecard-delta { margin-inline-start: auto; }
 .scorecard-delta.is-unavailable { font-weight: 400; }
 @container (max-width: 157px) {
@@ -689,8 +687,6 @@
   background: var(--tint);
   color: var(--text);
 }
-:host([data-theme="dark"]) .scorecard-delta.is-up { color: #a7d5ae; }
-:host([data-theme="dark"]) .scorecard-delta.is-down { color: #f3aaa0; }
 :host([data-theme="dark"]) :is(.tree-sites .ceramic-product-art, .community-select-icon .ceramic-art) {
   filter: brightness(.82) saturate(.78);
   border-radius: 9px;

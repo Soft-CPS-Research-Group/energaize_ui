@@ -40,8 +40,8 @@ describe("JobRuns", () => {
     expect(within(panel).getByText(/of 2 houses the BAU simulated/)).toBeInTheDocument();
     expect(within(panel).getByText(/1 house left out, and why/)).toBeInTheDocument();
     expect(within(panel).getByText(/1 × Missing or ambiguous main grid import channel/)).toBeInTheDocument();
-    // The cost was lower than in the BAU: an improvement
-    expect(within(panel).getByTitle("improvement")).toHaveTextContent("-0.180");
+    // The cost was lower than in the BAU: a difference, not judged a saving
+    expect(within(panel).getByTitle("lower")).toHaveTextContent("-0.180");
   });
 
   it("says when nothing has been recorded yet", async () => {
@@ -123,6 +123,6 @@ describe("JobRunsPanel with unexpected data", () => {
                      { target: { value: "building_demflex-rh27" } });
     expect(within(panel).getByText("KPI (demflex-rh27)")).toBeInTheDocument();
     expect(within(panel).getByText(/0[.,]42 €/)).toBeInTheDocument();
-    expect(within(panel).getByTitle("improvement")).toHaveTextContent("-0.100");
+    expect(within(panel).getByTitle("lower")).toHaveTextContent("-0.100");
   });
 });

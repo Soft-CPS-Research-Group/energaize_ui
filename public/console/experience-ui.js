@@ -91,9 +91,8 @@ function kpiTrend(kpi, direction) {
   const bau = kpi?.bau;
   if (!Number.isFinite(bau?.delta_pct)) return `<span class="kpi-trend is-neutral">No BAU comparison yet</span>`;
   const d = bau.delta_pct, still = Math.abs(d) < 0.05;
-  const better = direction === "lower" ? d < 0 : d > 0;
-  const tone = still || !direction ? "neutral" : better ? "improved" : "worse";
-  const meaning = still ? "Same as the BAU" : !direction ? (d < 0 ? "Lower than the BAU" : "Higher than the BAU") : better ? "Better than the BAU" : "Worse than the BAU";
+  const tone = "neutral";
+  const meaning = still ? "Same as the BAU" : d < 0 ? "Lower than the BAU" : "Higher than the BAU";
   const sign = still ? "" : d < 0 ? "−" : "+";
   return `<span class="kpi-trend is-${tone}" title="${meaning}: the real value against the simulated scenario without a controller, on the houses and hours it covers"><span aria-hidden="true">${still ? "→" : d < 0 ? "↓" : "↑"}</span> ${sign}${num(Math.abs(d), 1)}% vs BAU<span class="chart-sr-only"> · ${meaning}</span></span>`;
 }
@@ -127,6 +126,8 @@ function kpiPeriod(card) {
     if (houses) parts.push(`BAU ${houses}${days ? ", " + days : ""}`);
     else if (days) parts.push(`BAU for ${days}`);
   } else if (!Object.values(card.kpis || {}).some(kpi => Number.isFinite(kpi?.bau?.delta_pct))) parts.push("no BAU comparison yet");
+  const asked = card.bau_recovery?.pending_days || 0;
+  if (asked) parts.push(`BAU requested for ${asked} more day${asked === 1 ? "" : "s"}`);
   return parts.join(" · ");
 }
 
