@@ -261,7 +261,6 @@
   font-size: 17px;
   line-height: 1;
 }
-/* Real vs BAU is a difference, not a verdict: up and down share one neutral tone */
 .scorecard-reading .scorecard-delta { margin-inline-start: auto; }
 .scorecard-delta.is-unavailable { font-weight: 400; }
 @container (max-width: 157px) {

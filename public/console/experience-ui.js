@@ -2,10 +2,8 @@
 "use strict";
 // KPI scorecard: measured values from the KPI module, asked through the Community API, which
 // checks who may see which community or house (GET /api/recs/{rec}/kpi-scorecard).
-// The period is the last N whole UTC days. Against the BAU (the simulated scenario without a
-// controller) the card shows the difference, only on the houses and quarter-hours both cover.
-// It is not shown as better or worse: without a controller of ours acting, a difference is not
-// a saving, nor only the simulator's error.
+// The period is the last N whole UTC days; the change is against the BAU (the simulated
+// scenario without a controller), only on the houses and hours that simulation covers.
 const kpiScorecards = new Map();
 const expandedScorecards = new Set();
 const KPI_EXPAND_LABEL = "All KPIs";
@@ -89,12 +87,14 @@ function kpiValue(value, unit) {
   return `${num(value, KPI_DECIMALS[unit] ?? 2)} <small>${esc(unit || "")}</small>`;
 }
 
-function kpiTrend(kpi) {
+function kpiTrend(kpi, direction) {
   const bau = kpi?.bau;
   if (!Number.isFinite(bau?.delta_pct)) return `<span class="kpi-trend is-neutral">No BAU comparison yet</span>`;
   const d = bau.delta_pct, still = Math.abs(d) < 0.05;
-  const meaning = still ? "Same as the BAU" : `Real ${d < 0 ? "below" : "above"} the BAU`;
-  return `<span class="kpi-trend is-neutral" title="${meaning}: difference between the real operation and the simulated scenario without a controller, on the same houses and quarter-hours. Not attributed to savings nor to the simulator."><span aria-hidden="true">${still ? "→" : d < 0 ? "↓" : "↑"}</span> ${still ? "" : d < 0 ? "−" : "+"}${num(Math.abs(d), 1)}% vs BAU<span class="chart-sr-only"> · ${meaning}</span></span>`;
+  const tone = "neutral";
+  const meaning = still ? "Same as the BAU" : d < 0 ? "Lower than the BAU" : "Higher than the BAU";
+  const sign = still ? "" : d < 0 ? "−" : "+";
+  return `<span class="kpi-trend is-${tone}" title="${meaning}: the real value against the simulated scenario without a controller, on the houses and hours it covers"><span aria-hidden="true">${still ? "→" : d < 0 ? "↓" : "↑"}</span> ${sign}${num(Math.abs(d), 1)}% vs BAU<span class="chart-sr-only"> · ${meaning}</span></span>`;
 }
 
 function scorecardDelta(kpi, showUnavailable = false) {
@@ -109,7 +109,7 @@ function scorecardDelta(kpi, showUnavailable = false) {
   const arrow = flat ? "→" : delta > 0 ? "↑" : "↓";
   const change = num(Math.abs(delta), 1) + "%";
   const summary = flat ? "No change" : `${delta > 0 ? "Up" : "Down"} ${change}`;
-  const comparison = `${summary} compared with BAU, the simulated scenario without a controller, on the same houses and quarter-hours. A difference, not attributed to savings nor to the simulator.`;
+  const comparison = `${summary} compared with BAU, the simulated scenario without a controller, for the houses and hours it covers.`;
   return `<span class="scorecard-delta is-${trend}" title="${esc(comparison)}"><span class="scorecard-delta-arrow" aria-hidden="true">${arrow}</span><span aria-hidden="true">${change}</span><span class="chart-sr-only">${esc(comparison)}</span></span>`;
 }
 
@@ -165,8 +165,8 @@ function energyIndicators(scope = "community", compact = false, site = null) {
     if (compact) return `<div title="${esc(help)}"><span>${label}</span><div class="scorecard-reading"><strong>${kpiValue(k?.value, k?.unit)}</strong>${scorecardDelta(k)}</div></div>`;
     const bau = k?.bau;
     const reference = bau && bau.bau != null && bau.real != null
-      ? `<small class="kpi-reference" title="Only the houses and quarter-hours the BAU simulates">Same houses and quarter-hours: real ${num(bau.real, KPI_DECIMALS[k.unit] ?? 2)} · BAU ${num(bau.bau, KPI_DECIMALS[k.unit] ?? 2)} ${esc(k.unit || "")}</small>` : "";
-    return `<div title="${esc(help)}"><span>${label}</span><strong>${kpiValue(k?.value, k?.unit)}</strong>${kpiTrend(k)}${reference}</div>`;
+      ? `<small class="kpi-reference" title="Only the houses and hours the BAU simulates">On the simulated houses: ${num(bau.real, KPI_DECIMALS[k.unit] ?? 2)} vs BAU ${num(bau.bau, KPI_DECIMALS[k.unit] ?? 2)} ${esc(k.unit || "")}</small>` : "";
+    return `<div title="${esc(help)}"><span>${label}</span><strong>${kpiValue(k?.value, k?.unit)}</strong>${kpiTrend(k, direction)}${reference}</div>`;
   }).join("");
   const supporting = kpiSupporting(kpis, scope === "community" && compact, compact);
   let details = supporting;

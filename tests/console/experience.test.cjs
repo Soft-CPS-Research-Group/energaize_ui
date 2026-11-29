@@ -400,7 +400,7 @@ test('the scorecard shows measured KPIs, the change against the BAU and how comp
  // A difference against the BAU, signed and never judged better or worse; no BAU: said so
  assert.match(html,/−11\.8% vs BAU/);assert.match(html,/\+4\.2% vs BAU/);assert.match(html,/No BAU comparison yet/);
  assert.doesNotMatch(html,/is-improved|is-worse/);
- assert.match(html,/Same houses and quarter-hours: real 30\.00 · BAU 34\.00/);
+ assert.match(html,/On the simulated houses: 30\.00 vs BAU 34\.00/);
  assert.match(html,/Fairness/);assert.match(html,/Benefit inequality/);
  // A KPI without a value in the period shows a dash; KPIs with no data source are not on the card
  assert.match(html,/Within target tolerance<\/dt><dd>—/);assert.match(html,/No value in this period/);
