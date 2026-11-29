@@ -101,7 +101,7 @@ const initial: Draft = {
   blockers: ["Final service contracts are pending."],
 };
 
-function setup(map = data, draft = initial, fail = false, language?: string) {
+function setup(map = data, draft = initial, fail = false) {
   const calls = vi.fn(async (url: string, init?: RequestInit) => {
     const path = new URL(url, "http://localhost").pathname;
     const empty = {
@@ -143,7 +143,6 @@ function setup(map = data, draft = initial, fail = false, language?: string) {
       siteId="house"
       siteName="RH01"
       communityName="LivingLab"
-      language={language}
       navigate={() => {}}
     />,
   );
@@ -237,11 +236,11 @@ it("edits the reserve and fail-safe independently and saves without launching se
       },
     ],
   };
-  const calls = setup(map, draft, false, "pt-PT");
+  const calls = setup(map, draft);
   const central = await screen.findByRole("region", { name: "SoftCPS server" });
   const local = screen.getByRole("region", { name: "Raspberry · Leça" });
-  expect(within(central).getByRole("button", { name: "Primary inference · A iniciar" })).toBeVisible();
-  const reserve = within(local).getByRole("button", { name: "Secondary inference · A aguardar algoritmo" });
+  expect(within(central).getByRole("button", { name: "Primary inference · Starting" })).toBeVisible();
+  const reserve = within(local).getByRole("button", { name: "Secondary inference · Awaiting algorithm" });
   expect(reserve).toHaveAttribute("data-service-tone", "warning");
   fireEvent.click(reserve);
   let dialog = screen.getByRole("dialog", { name: "Secondary inference" });
@@ -479,8 +478,21 @@ it("keeps the controls on their assigned machines and routes every placement ort
     const [primary, secondary, percepta, failSafe] = [
       find("controller"), find("controller_secondary"), find("percepta"), find("fail_safe"),
     ];
+    const [server, gateway] = layout.hosts;
+    expect(server.destination.id).toBe("cloud");
+    expect(gateway.destination.id).toBe("pi");
+    expect(server.x + server.width).toBeLessThan(gateway.x);
+    expect(server.y).toBe(gateway.y);
+    expect(gateway.width).toBeGreaterThan(500);
     expect(percepta.y).toBe(failSafe.y);
     expect(failSafe.destination).toBe(assigned.fail_safe === "local" ? "pi" : "cloud");
+    if (assigned.percepta === "local") {
+      const center = (n: { x: number; width: number }) => n.x + n.width / 2;
+      const [sensors, actuators] = layout.terminals;
+      expect((center(sensors) + center(actuators)) / 2).toBeCloseTo(center(percepta));
+      expect(center(percepta)).toBeGreaterThan(gateway.x + gateway.width * 0.4);
+      expect(center(find("broker"))).toBeGreaterThan(server.x + server.width * 0.7);
+    }
     if (primary.destination === secondary.destination) {
       expect(primary.x).toBe(secondary.x);
       expect(primary.y + primary.height).toBeLessThan(secondary.y);
@@ -522,7 +534,12 @@ it("shows the reserve's planned cycle and proposal alongside the infrastructure 
     services: { percepta: "cloud", controller: "cloud", forecasting: "cloud", controller_secondary: "cloud", fail_safe: "cloud" },
     included_services: ["percepta", "controller", "controller_secondary", "fail_safe", "forecasting"],
   };
-  const cloudMap = { ...data, destinations: [data.destinations[0]] };
+  const cloudMap = {
+    ...data, destinations: [data.destinations[0]],
+    components: [...data.components, {
+      ...data.components[1], id: "fail-safe", kind: "fail_safe", state: "awaiting_configuration",
+    }],
+  };
   const layout = graphLayout(cloudMap, draft, "telemetry", 1200);
   const secondary = layout.nodes.find(node => node.kind === "controller_secondary")!;
   const primary = layout.nodes.find(node => node.kind === "controller")!;
@@ -543,6 +560,7 @@ it("shows the reserve's planned cycle and proposal alongside the infrastructure 
 
   setup(cloudMap, draft);
   const reserveCycle = await screen.findByRole("button", { name: /Percepta → Secondary inference · 2.1 · Cycle/ });
+  expect(screen.getByRole("button", { name: "Fail-safe supervisor · Awaiting configuration" })).toBeVisible();
   expect(reserveCycle).toHaveAttribute("title", "Planned · no execution recorded");
   expect(screen.getByRole("button", { name: /Secondary inference → Percepta · 3.1 · Proposal/ })).toBeVisible();
   fireEvent.click(reserveCycle);

@@ -165,16 +165,7 @@ export const backendKinds = [
   "mongo",
 ];
 export const supportingKinds = ["access", "training", "runtime"];
-const portuguesePlanStates: Record<string, string> = {
-  awaiting_algorithm: "A aguardar algoritmo",
-  awaiting_configuration: "A aguardar configuração",
-  waiting_for_context: "A aguardar contexto",
-  starting: "A iniciar",
-  ready: "Pronto",
-  deployment_failed: "Falha no deployment",
-};
-export const stateName = (state: string, language?: string) =>
-  (language?.toLowerCase().split("-")[0] === "pt" && portuguesePlanStates[state]) ||
+export const stateName = (state: string) =>
   ({
     online: "Online at last check",
     unreachable: "Unreachable at last check",
@@ -241,6 +232,7 @@ export interface Edge {
   path: string;
   x: number;
   y: number;
+  stepOnly?: boolean;
 }
 const controlEdges = new Set([
   "observations", "request", "decision", "secondary-request", "secondary-decision",
@@ -283,26 +275,29 @@ export function graphLayout(
   draft: Draft,
   archiveOwner?: string | null,
   availableWidth = 920,
-  language?: string,
 ) {
   const destinations = map.destinations;
   const extended = supportsHousePlan(draft);
   const desired = placements(map, draft);
   const cloud = destinations.find((d) => d.placement === "cloud");
-  const ordered = [
-    ...destinations.filter((d) => d !== cloud),
-    ...(cloud ? [cloud] : []),
-  ];
-  const others = ordered.filter((d) => d !== cloud).length;
+  const gateways = destinations.filter(d => d !== cloud);
+  const servers = cloud ? [cloud] : [];
+  const ordered = extended ? [...servers, ...gateways] : [...gateways, ...servers];
+  const distributed = extended && !!cloud && gateways.length > 0;
   const gap = extended ? 26 : 18,
     inset = 3;
-  const mapWidth = extended ? Math.min(1160, Math.max(860, availableWidth)) : availableWidth;
+  const mapWidth = extended
+    ? Math.min(distributed ? 1300 : 1160, Math.max(860, availableWidth)) : availableWidth;
+  const minServerWidth = 550;
+  const gatewayBudget = distributed
+    ? Math.floor((mapWidth - minServerWidth - 2 * inset) / gateways.length - gap)
+    : mapWidth;
   const localWidth = extended
-    ? Math.max(398, Math.min(416, Math.floor(mapWidth * 0.38)))
+    ? Math.max(450, Math.min(595, gatewayBudget, Math.floor(mapWidth * 0.47)))
     : Math.max(225, Math.min(310, Math.floor(mapWidth * 0.23)));
   const cloudWidth = Math.max(
-    550,
-    Math.floor(mapWidth - 2 * inset - others * (localWidth + gap)),
+    minServerWidth,
+    Math.floor(mapWidth - 2 * inset - gateways.length * (localWidth + gap)),
   );
   let right = inset;
   const hosts: HostBox[] = ordered.map((destination) => {
@@ -355,7 +350,7 @@ export function graphLayout(
         ? "Not included in plan"
         : current
         ? current === planned || current.destination_id === host.id
-          ? stateName(current.state, language)
+          ? stateName(current.state)
           : "Move pending"
         : kind === "forecasting" && host === cloud
           ? "Shared predictor"
@@ -393,6 +388,13 @@ export function graphLayout(
     hosts.find((h) => h.destination.id === n.destination)!;
   const centerX = (n: GraphNode) => n.x + n.width / 2;
   const centerY = (n: GraphNode) => n.y + n.height / 2;
+  const collector = node("percepta");
+  const localCollector = collector && hostOf(collector) !== backendHost;
+  const brokerNearGateway = distributed && !!localCollector;
+  if (brokerNearGateway) {
+    // Keep the broker and its archive in the server column facing the gateway.
+    Object.assign(columns, { broker: 5, telemetry: 5, mongo: 5, flexibility: 3 });
+  }
   function place(
     n: GraphNode, h: HostBox, center: number, y: number, width: number, height: number,
   ) {
@@ -415,8 +417,6 @@ export function graphLayout(
     }
     nextY += Math.max(...members.map((n) => n.height)) + gap;
   }
-  const collector = node("percepta");
-  const localCollector = collector && hostOf(collector) !== backendHost;
   const supervisor = extended ? "fail_safe" : "supervisor";
   const safety = node(supervisor);
   const primary = node("controller");
@@ -426,36 +426,32 @@ export function graphLayout(
   const controlHeight = 64;
   const inferenceRow = 108;
   const runners = [primary, secondary].filter((n): n is GraphNode => !!n);
-  const safetyToCollectorLeft = collector && safety && !localCollector && safety.destination !== collector.destination;
-  const runnerOnCollectorHost = runners.some(n => n.destination === collector?.destination);
   if (extended) {
     for (const host of hosts) {
       const server = host === backendHost;
-      const controlWidth = server ? Math.min(216, Math.floor(host.width / 3) - 68) : 150;
+      const controlWidth = server
+        ? Math.min(216, Math.floor(host.width / 3) - (brokerNearGateway ? 18 : 68))
+        : Math.min(184, Math.round(host.width * 0.32 + 4));
       const onHost = (n?: GraphNode) => n?.destination === host.destination.id;
-      const left = server ? host.x + host.width / 6 : host.x + 104;
-      const right = server ? host.x + host.width * 5 / 6 : host.x + host.width - 90;
+      const gatewayCenter = host.x + host.width * 0.43;
+      const right = host.x + (server ? host.width * 5 / 6 : host.width - 87);
       if (collector && onHost(collector)) {
-        const center = server ? host.x + host.width / 2 : left;
+        const center = server ? host.x + host.width / 2 : gatewayCenter;
         place(collector, host, center, controlTop, controlWidth, controlHeight);
       }
       if (safety && onHost(safety)) {
-        place(safety, host, right, controlTop, controlWidth, controlHeight);
+        const safetyWidth = server ? controlWidth : Math.min(154, Math.round(host.width * 0.28));
+        place(safety, host, right, controlTop, safetyWidth, controlHeight);
       }
-      const start = server && onHost(collector) && !safetyToCollectorLeft ? 0 :
-        !onHost(collector) && safetyToCollectorLeft && runnerOnCollectorHost ? 2 : 1;
+      const runnerX = server
+        ? (brokerNearGateway ? right : host.x + host.width / 6)
+        : gatewayCenter;
+      const start = server && (!brokerNearGateway || !onHost(safety)) ? 0 : 1;
       runners.filter(onHost).forEach((n, index) => {
-        place(n, host, left, controlTop + (start + index) * inferenceRow, controlWidth, controlHeight);
+        place(n, host, runnerX, controlTop + (start + index) * inferenceRow, controlWidth, controlHeight);
       });
     }
-    nextY = Math.max(controlTop + controlHeight, ...runners.map(n => n.y + n.height)) + 100;
-    if (backendHost && localCollector && safety?.destination !== backendHost.destination.id) {
-      const firstServerCard = Math.min(nextY, ...runners
-        .filter(n => hostOf(n) === backendHost).map(n => n.y));
-      const top = firstServerCard - (controlTop - backendHost.y);
-      backendHost.height = Math.max(86, backendHost.height - (top - backendHost.y));
-      backendHost.y = top;
-    }
+    nextY = Math.max(controlTop + controlHeight, ...runners.map(n => n.y + n.height)) + (brokerNearGateway ? 80 : 100);
   } else if (localCollector) {
     row(["controller"], 80);
     row(["percepta"], 90);
@@ -465,6 +461,11 @@ export function graphLayout(
   row(["community", "telemetry", "flexibility"], extended ? 66 : 86);
   row(["mongo"], extended ? 20 : 32);
   row(supportingKinds, 12);
+  const broker = node("broker");
+  if (brokerNearGateway && collector && broker) {
+    const gateway = hostOf(collector);
+    gateway.height = Math.max(gateway.height, broker.y + 25 - gateway.y);
+  }
   const community = node("community"),
     runtime = node("runtime");
   const group =
@@ -515,6 +516,7 @@ export function graphLayout(
     at: Point,
     step?: number,
     planned = false,
+    stepOnly = false,
   ) {
     edges.push({
       id,
@@ -529,6 +531,7 @@ export function graphLayout(
       y: at[1],
       step,
       planned,
+      stepOnly,
     });
   }
   function vertical(
@@ -621,18 +624,20 @@ export function graphLayout(
   }
   function serviceRelationship(
     id: string, from: GraphNode, to: GraphNode, label: string, channel: Edge["channel"],
+    below = 22,
   ) {
-    const gap = to.x - (from.x + from.width);
-    const startX = from.x + from.width;
+    const side = Math.sign(centerX(to) - centerX(from));
+    const startX = centerX(from) + side * from.width / 2;
+    const endX = centerX(to) - side * to.width / 2;
     const y = centerY(from);
-    if (gap >= 108) {
-      connect(id, from, to, label, channel, [[startX, y], [to.x, y]], [(startX + to.x) / 2, y]);
+    if (Math.abs(endX - startX) >= 108) {
+      connect(id, from, to, label, channel, [[startX, y], [endX, y]], [(startX + endX) / 2, y]);
       return;
     }
     const bottom = from.y + from.height;
-    const sx = centerX(from) + from.width * 0.31;
-    const tx = centerX(to) - to.width * 0.31;
-    const track = bottom + 22;
+    const sx = centerX(from) + side * from.width * 0.31;
+    const tx = centerX(to) - side * to.width * 0.31;
+    const track = bottom + below;
     connect(id, from, to, label, channel,
       [[sx, bottom], [sx, track], [tx, track], [tx, bottom]], [(sx + tx) / 2, track]);
   }
@@ -652,20 +657,22 @@ export function graphLayout(
       const reserve = runner === secondary;
       let points: Point[];
       let label: Point;
+      let stepOnly = false;
       if (runner.y === collector.y) {
         const origin = centerX(collector) + side * collector.width / 2;
         points = [[origin, runnerY], [runnerX, runnerY]];
         label = [(origin + runnerX) / 2, runnerY];
+        stepOnly = Math.abs(runnerX - origin) < (response ? 84 : 66);
       } else if (runner === localStack[0]) {
         const x = centerX(collector) + (response ? 37 : -37);
         points = [[x, collectorBottom], [x, runner.y]];
         label = [x, (collectorBottom + runner.y) / 2];
       } else if (side === 0) {
         const edge = collector.x;
-        const lane = edge - (response ? 16 : 8);
+        const lane = edge - (response ? 86 : 40);
         const originY = collector.y + (response ? 26 : 50);
         points = [[edge, originY], [lane, originY], [lane, runnerY], [runner.x, runnerY]];
-        label = [lane + 34, runnerY];
+        label = response ? [(lane + runner.x) / 2, runnerY] : [lane, runner.y - 17];
       } else {
         // The upper route leaves from the outer port. Lower routes begin
         // further in, so the parallel corners can nest without crossing.
@@ -688,7 +695,7 @@ export function graphLayout(
         (reserve ? "secondary-" : "") + (response ? "decision" : "request"),
         response ? runner : collector, response ? collector : runner,
         response ? "Proposal" : "Cycle", "http", response ? points.reverse() : points, label,
-        response ? (reserve ? 3.1 : 3) : reserve ? 2.1 : 2, reserve,
+        response ? (reserve ? 3.1 : 3) : reserve ? 2.1 : 2, reserve, stepOnly,
       );
     }
   } else if (!extended) {
@@ -706,10 +713,9 @@ export function graphLayout(
       let points: Point[];
       let labelX: number;
       if (extended) {
-        const halfPortSpacing = Math.min(82, collector.width * 0.39);
-        const tx = localCollector
-          ? collector.x + collector.width - (input ? 40 : 12)
-          : centerX(collector) + (input ? -halfPortSpacing : halfPortSpacing);
+        const halfPortSpacing = localCollector && collector.width < 160
+          ? 60 : Math.min(82, collector.width / 2 - 8);
+        const tx = centerX(collector) + (input ? -halfPortSpacing : halfPortSpacing);
         points = sx === tx ? [[sx, sy], [tx, collector.y]] :
           [[sx, sy], [sx, railY], [tx, railY], [tx, collector.y]];
         labelX = (sx + tx) / 2;
@@ -743,11 +749,10 @@ export function graphLayout(
         verdict ? "verdict" : "safety", verdict ? safety : collector, verdict ? collector : safety,
         verdict ? "Verdict" : "Review", "http",
         verdict ? [[toX, y], [fromX, y]] : [[fromX, y], [toX, y]],
-        [(fromX + toX) / 2, y], verdict ? 5 : 4, true,
+        [(fromX + toX) / 2, y], verdict ? 5 : 4, true, Math.abs(fromX - toX) < 68,
       );
     }
   }
-  const broker = node("broker");
   if (extended && collector && broker) {
     for (const outgoing of [true, false]) {
       const offset = outgoing ? 51 : -29;
@@ -758,11 +763,12 @@ export function graphLayout(
       let points: Point[] = [[port, bottom], [target, broker.y]];
       let label: Point = [target, track];
       if (localCollector) {
-        // Leave below the Percepta card, then follow the left margin clear
-        // of the inference stack. Cross to the server below the control links.
-        const rail = hostOf(collector).x + (outgoing ? 7 : 20);
-        const turn = bottom + (outgoing ? 34 : 15);
-        const origin = collector.x + (outgoing ? 21 : 9);
+        // The AMQP pair exits to the right of the local inference stack
+        // and crosses to the broker below the control links.
+        const edge = collector.x + collector.width;
+        const rail = edge + (outgoing ? 29 : 15);
+        const turn = bottom + (outgoing ? 12 : 27);
+        const origin = edge - (outgoing ? 11 : 26);
         points = [[origin, bottom], [origin, turn], [rail, turn], [rail, track], [target, track], [target, broker.y]];
         label = [(rail + target) / 2, track];
       }
@@ -880,7 +886,7 @@ export function graphLayout(
   );
   const telemetry = node("telemetry"), flexibility = node("flexibility");
   if (extended && telemetry && flexibility) {
-    serviceRelationship("flex-history", telemetry, flexibility, "Charger history", "http");
+    serviceRelationship("flex-history", telemetry, flexibility, "Charger history", "http", brokerNearGateway ? 50 : 22);
   } else {
     parallelPorts("flex-history", "telemetry", "flexibility", "Charger history", false);
   }

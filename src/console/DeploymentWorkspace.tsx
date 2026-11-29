@@ -164,7 +164,6 @@ type Props = {
   siteId: string;
   siteName: string;
   communityName?: string;
-  language?: string;
   chargers?: Charger[];
   navigate: (path: string) => void;
   onCollectionChange?: () => void;
@@ -186,7 +185,6 @@ function SiteDeployment({
   siteId,
   siteName,
   communityName,
-  language,
   chargers = noChargers,
   navigate,
   onCollectionChange,
@@ -353,7 +351,7 @@ function SiteDeployment({
     60000,
   );
   const layout =
-    map && draft ? graphLayout(map, draft, archive?.value?.owner, width, language) : null;
+    map && draft ? graphLayout(map, draft, archive?.value?.owner, width) : null;
   const assigned = map && draft ? placements(map, draft) : undefined;
   const housePlan = !!draft && supportsHousePlan(draft);
   const movableServices = draft ? servicesForDraft(draft) : services;
@@ -751,13 +749,15 @@ function SiteDeployment({
     const observed = !e.planned && activeEdge(e.id);
     const relationship = edgeName(e);
     const technical = housePlan && !isControlEdge(e);
+    const stepOnly = e.stepOnly && !listed;
     return (
       <button
         type="button"
         key={e.id}
         data-planned-route={e.planned || undefined}
         data-infrastructure={technical || undefined}
-        title={e.planned ? "Planned · no execution recorded" : observed ? "Recent evidence for this house" : e.label}
+        data-step-only={stepOnly || undefined}
+        title={stepOnly ? e.label + (e.planned ? " · Planned" : "") : e.planned ? "Planned · no execution recorded" : observed ? "Recent evidence for this house" : e.label}
         className={"deployment-edge-label " + (observed ? "observed" : e.channel)}
         style={listed ? undefined : { left: e.x, top: e.y }}
         onClick={() => open("flow:" + e.id)}
@@ -765,7 +765,7 @@ function SiteDeployment({
       >
         {listed && <strong>{relationship}</strong>}
         {e.step && <b className="deployment-step">{e.step}</b>}
-        {e.label}
+        {!stepOnly && e.label}
       </button>
     );
   }
@@ -860,6 +860,7 @@ function SiteDeployment({
             className="deployment-map"
             data-compact={compact}
             data-house-plan={housePlan}
+            data-broker-at-boundary={housePlan && assigned?.percepta === "local" && layout.hosts.length > 1 || undefined}
             style={{ width: layout.width, height: layout.height }}
           >
             <div
