@@ -83,12 +83,13 @@ export interface Draft {
   } | null;
 }
 export const services: Service[] = ["percepta", "controller", "forecasting"];
+const firstHouseLaunch: Service[] = ["percepta", "controller", "fail_safe"];
 export const supportsHousePlan = (draft: Draft) =>
   !!(draft.services.controller_secondary || draft.services.fail_safe);
 export const servicesForDraft = (draft: Draft): Service[] =>
   supportsHousePlan(draft) ? [...services, "controller_secondary", "fail_safe"] : services;
 export const includedServices = (draft: Draft) => {
-  if (supportsHousePlan(draft) && !draft.revision && !draft.included_services?.length) return services;
+  if (supportsHousePlan(draft) && !draft.revision && !draft.included_services?.length) return firstHouseLaunch;
   return draft.included_services ?? services;
 };
 export const names: Record<string, string> = {

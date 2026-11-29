@@ -9,6 +9,7 @@ import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { DeploymentWorkspace } from "./DeploymentWorkspace";
 import {
   graphLayout,
+  includedServices,
   placements,
   services,
   type DeploymentMap,
@@ -17,7 +18,12 @@ import {
 } from "./deploymentModel";
 import { receivedForecasts, recent } from "./DeploymentFlow";
 vi.mock("./PerceptaSetup", () => ({
-  PerceptaSetup: () => <p>Configure collection inputs</p>,
+  PerceptaSetup: ({ launchPlan }: { launchPlan?: { services?: { name: string }[] } }) => (
+    <section aria-label="Collection setup">
+      <p>Configure collection inputs</p>
+      {launchPlan?.services?.map(({ name }) => <p key={name}>{name}</p>)}
+    </section>
+  ),
 }));
 vi.mock("./PerceptaMessages", () => ({
   PerceptaMessages: () => <p>House messages</p>,
@@ -215,6 +221,26 @@ it("saves a move with automatic connections and the current revisions", async ()
     expected_revision: null,
   });
 });
+it("reviews the primary inference and fail-safe by default for a new house", async () => {
+  const draft: Draft = {
+    ...initial,
+    services: { ...initial.services, controller_secondary: "cloud", fail_safe: "cloud" },
+    included_services: [],
+  };
+  const fetcher = setup(data, draft);
+  fireEvent.click(await screen.findByRole("button", { name: /^Percepta ·/ }));
+  const review = screen.getByRole("region", { name: "Collection setup" });
+  expect(within(review).getByText("Percepta")).toBeVisible();
+  expect(within(review).getByText("Primary inference")).toBeVisible();
+  expect(within(review).getByText("Fail-safe supervisor")).toBeVisible();
+  expect(within(review).queryByText("Secondary inference")).not.toBeInTheDocument();
+  expect(fetcher.mock.calls.every(([, init]) => !init?.method)).toBe(true);
+
+  const selected = ["percepta", "controller", "controller_secondary"] as const;
+  expect(includedServices({ ...draft, revision: "saved", included_services: [...selected] })).toEqual(selected);
+  expect(includedServices(initial)).toEqual(services);
+});
+
 it("edits the reserve and fail-safe independently and saves without launching services", async () => {
   const draft: Draft = {
     ...initial,
