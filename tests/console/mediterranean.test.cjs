@@ -67,7 +67,7 @@ test("architecture follows site type and exact equipment, with no invented devic
 function setupScene(run) {
  run(`state.personId='manager'; connection.loading=false; connection.error=null; state.loggedIn=true;
  var sceneSite={id:'s',name:'Site A',type:'residential',sourcePayload:{},assets:[
- {id:'solar',backendId:'solar',assetType:'pv_system',name:'Roof solar',channels:[],sourcePayload:{}},
+ {id:'solar',backendId:'solar',assetType:'pv_system',name:'Roof solar',channels:[{backendId:'solar-power',capability_type:'sensor',enabled:true}],sourcePayload:{}},
  {id:'battery',backendId:'battery',assetType:'battery',name:'Home battery',channels:[],sourcePayload:{}},
  {id:'charger',backendId:'charger',assetType:'ev_charger',name:'EV charger',channels:[],sourcePayload:{}},
  {id:'meter',backendId:'meter',assetType:'grid_meter',name:'Grid meter',channels:[{backendId:'grid-import',name:'active_power_import',capability_type:'sensor',enabled:true}],sourcePayload:{}}]};
@@ -79,13 +79,20 @@ test("equipment selection moves the marker, preserves the chart node and opens e
  const {dom,w,run}=workspace();
  try {
   setupScene(run);
-  w.document.querySelector('.ceramic-chart-toggle').click();
-  const chart=w.document.querySelector('[data-telemetry-panel]');
-  assert.ok(chart,'The existing real measurement panel is mounted on demand');
+  const siteEnergy=w.document.querySelector('[data-med-site-energy]');
+  const chart=siteEnergy.querySelector('[data-telemetry-panel]');
+  const scorecard=w.document.querySelector('[data-kpi-scorecard]');
+  assert.ok(chart,'House measurements are shown when the overview opens');
+  assert.equal(siteEnergy.hidden,false);
+  assert.equal(scorecard.nextElementSibling,siteEnergy);
+  w.document.querySelector('[data-med-site-energy-link]').click();
+  assert.equal(w.document.activeElement,siteEnergy.querySelector('h2'));
   w.document.querySelector('[data-med-select="solar"]').click();
   assert.equal(w.document.querySelector('.ceramic-hotspot').style.left,'52%');
   assert.equal(w.document.querySelector('.ceramic-inspector [data-asset]').dataset.asset,'solar');
-  assert.equal(w.document.querySelector('[data-telemetry-panel]'),chart);
+  assert.equal(w.document.querySelector('[data-med-readings] [data-telemetry-panel]').dataset.telemetryPanel,'asset:solar');
+  assert.equal(siteEnergy.hidden,true);
+  assert.equal(w.document.querySelector('[data-kpi-scorecard]'),scorecard);
   w.document.querySelector('[data-med-select="battery"]').click();
   assert.equal(w.document.querySelector('.ceramic-hotspot').style.left,'64.8%');
   w.document.querySelector('[data-med-select="charger"]').click();
@@ -94,8 +101,10 @@ test("equipment selection moves the marker, preserves the chart node and opens e
   assert.equal(w.document.querySelector('.ceramic-hotspot'),null);
   assert.match(w.document.querySelector('.ceramic-inspector').textContent,/specifications have not been added/);
   assert.equal(w.document.querySelector('[data-med-select="meter"]'),w.document.activeElement);
-  w.document.querySelector('.ceramic-chart-toggle').click();
-  assert.equal(w.document.querySelector('[data-telemetry-panel]'),null);
+  w.document.querySelector('[data-med-select=""]').click();
+  assert.equal(siteEnergy.hidden,false);
+  assert.equal(siteEnergy.querySelector('[data-telemetry-panel]'),chart);
+  assert.equal(w.document.querySelector('[data-med-readings]').textContent,'');
  } finally {dom.window.close();}
 });
 
@@ -146,11 +155,28 @@ test("equipment groups preserve individual navigation and show registered specif
  } finally {dom.window.close();}
 });
 
-test("mouse wheel moves the site strip and releases page scrolling at its boundaries", () => {
+test("a saved site topology opens as the selected view within Equipment", () => {
  const {dom,w,run}=workspace();
  try {
-  setupScene(run);run(`app.innerHTML='<div class="ceramic-sites-strip"><button>Site</button></div>'`);
-  const strip=w.document.querySelector('.ceramic-sites-strip');
+  const renderTabs = () => run("app.innerHTML=siteSections()");
+  run("state.tab='topology'");
+  renderTabs();
+  const nav = w.document.querySelector('[aria-label="Site sections"]');
+  assert.equal(nav.querySelector('[aria-current="page"]').textContent,'Equipment');
+  assert.equal(nav.querySelector('[data-tab="topology"]'),null);
+  const view = w.document.querySelector('[aria-label="Equipment views"]');
+  assert.equal(view.querySelector('[aria-pressed="true"]').dataset.tab,'topology');
+  run("state.tab='assets'");
+  renderTabs();
+  assert.equal(w.document.querySelector('[aria-label="Equipment views"] [aria-pressed="true"]').dataset.tab,'assets');
+ } finally {dom.window.close();}
+});
+
+test("mouse wheel moves the equipment dock and releases page scrolling at its boundaries", () => {
+ const {dom,w,run}=workspace();
+ try {
+  setupScene(run);run(`app.innerHTML='<div class="ceramic-equipment-dock"><button>Site</button></div>'`);
+  const strip=w.document.querySelector('.ceramic-equipment-dock');
   Object.defineProperties(strip,{scrollWidth:{value:1000},clientWidth:{value:300}});
   const wheel=delta=>{const e=new w.WheelEvent('wheel',{deltaY:delta,bubbles:true,cancelable:true});strip.firstChild.dispatchEvent(e);return e;};
   assert.equal(wheel(100).defaultPrevented,true);assert.equal(strip.scrollLeft,100);
@@ -195,9 +221,9 @@ test("topology export embeds Ceramic artwork and produces a self-contained SVG",
 
 test("clicking visible equipment in the image selects the same device without replacing charts", () => {
  const {dom,w,run}=workspace();
- try { setupScene(run);w.document.querySelector('.ceramic-chart-toggle').click();const chart=w.document.querySelector('[data-telemetry-panel]');
+ try { setupScene(run);const chart=w.document.querySelector('[data-med-site-energy] [data-telemetry-panel]');
  const target=w.document.querySelector('[data-med-from-image][data-med-select="solar"]');assert.ok(target);target.click();
- assert.equal(w.document.querySelector('.ceramic-hotspot').style.left,'52%');assert.ok(w.document.querySelector('.ceramic-inspector [data-asset="solar"]'));assert.equal(w.document.querySelector('[data-telemetry-panel]'),chart);
+ assert.equal(w.document.querySelector('.ceramic-hotspot').style.left,'52%');assert.ok(w.document.querySelector('.ceramic-inspector [data-asset="solar"]'));assert.equal(w.document.querySelector('[data-med-site-energy] [data-telemetry-panel]'),chart);
  run(`sceneSite.assets.push({...sceneSite.assets[2],id:'second-charger'});render();`);assert.equal(w.document.querySelectorAll('[data-med-from-image]').length,0,'No invented locations for duplicate devices');
  }finally{dom.window.close();}
 });

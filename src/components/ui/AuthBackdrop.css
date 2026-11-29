@@ -6,3 +6,39 @@
 .auth-motion-toggle:hover{background:#102b23c7}.auth-motion-toggle:focus-visible{outline:2px solid white;outline-offset:4px}
 .login-page>.auth-motion-toggle{bottom:calc(var(--institutional-dock-offset,76px) + 20px)}
 @media(prefers-reduced-motion:reduce){.auth-backdrop-image{transition:none}}
+
+/* Both photographs use the same cover crop throughout the dissolve. */
+.auth-scene-plane {
+  position: absolute;
+  inset: 0;
+}
+
+.auth-scene-plane img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+
+.auth-scene-night {
+  opacity: 0;
+  transition: opacity 1.6s ease-in-out;
+}
+
+.auth-backdrop[data-night="true"] .auth-scene-night { opacity: 1; }
+.auth-backdrop[data-night="true"] .auth-scene-plane[data-night-loaded="false"] .auth-scene-day {
+  visibility: hidden;
+}
+
+@media (max-width: 600px) and (orientation: portrait) {
+  .auth-backdrop .auth-scene-plane {
+    height: 76%;
+    mask-image: linear-gradient(#000 77%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-scene-night { transition: none; }
+}

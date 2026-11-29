@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { ChevronDown } from "lucide-react";
 
 type DockLogo = {
   id: string;
@@ -69,8 +70,8 @@ export function InstitutionalDock({ collapsible = false }: { collapsible?: boole
   const contentId = "institutional-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
   return (
     <footer className={`institutional-dock${collapsible ? " institutional-dock-collapsible" : ""}`} aria-label="Institutional partners">
-      {collapsible && <button className="institutional-toggle" aria-expanded={expanded} aria-controls={contentId} onClick={() => setExpanded(!expanded)}>
-        {expanded ? "Minimise footer" : "Show partners and funding"}
+      {collapsible && <button type="button" className="institutional-toggle" aria-expanded={expanded} aria-controls={contentId} aria-label={expanded ? "Minimise footer" : "Show partners and funding"} onClick={() => setExpanded(!expanded)}>
+        <ChevronDown size={17} aria-hidden="true" />
       </button>}
       <div className="institutional-inner" id={collapsible ? contentId : undefined} hidden={!expanded}>
         <div className="institutional-note-wrap">

@@ -6,6 +6,25 @@ export interface ObservedSession {
   vehicle: string; firstSeen: number; lastSeen: number; arrival: number | null; departure: number | null;
   generated: boolean; gap: boolean; peakCharge: number | null; peakDischarge: number | null;
 }
+
+export function vehicleStatePoints(samples: ChargerObservation[]) {
+  const points: MeasurementPoint[] = [];
+  let vehicle: string | null = null;
+  for (const sample of samples) {
+    const time = Date.parse(sample.timestamp);
+    if (!Number.isFinite(time)) continue;
+    const associated = sample.association_known ? sample.vehicle_id : null;
+    const value = sample.soc == null ? null : sample.soc_unit === 'ratio' ? sample.soc * 100 : sample.soc_unit === '%' ? sample.soc : null;
+    const valid = !!associated && value != null && Number.isFinite(value) && value >= 0 && value <= 100;
+    if (vehicle && (!valid || vehicle !== associated)) {
+      const before = time - (valid ? 1 : 0);
+      points.push({ id: `${sample.id}:gap`, timestamp: new Date(before).toISOString(), value: null });
+    }
+    if (valid) points.push({ id: sample.id, timestamp: sample.timestamp, value, generated: sample.soc_generated });
+    vehicle = valid ? associated : null;
+  }
+  return points;
+}
 /** A zero-power sample is never interpreted as an unplug. Gaps break evidence. */
 export function observedSessions(samples: ChargerObservation[], previous: ChargerObservation | null, expectedSeconds = 15) {
   const sessions: ObservedSession[] = []; let session: ObservedSession | null = null; let prev = previous;
@@ -33,3 +52,4 @@ export function observedSessions(samples: ChargerObservation[], previous: Charge
   if (session) sessions.push(session);
   return sessions;
 }
+import type { MeasurementPoint } from './measurementData';

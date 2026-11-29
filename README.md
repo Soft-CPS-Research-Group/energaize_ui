@@ -24,7 +24,7 @@ for proxy settings, build options and checks.
 | Area | Entry point | Guide |
 | --- | --- | --- |
 | REC Manager and consumer | `/communities`, `/app/community/*` | [Community Console](docs/COMMUNITY_CONSOLE.md) |
-| AI Manager | `/app/ai/jobs`, `/app/ai/datasets`, `/app/ai/configs`, `/app/ai/deploy` | [Training and deployment](docs/training.md) |
+| AI Manager | `/app/ai/jobs`, `/app/ai/datasets`, `/app/ai/configs` | [Training](docs/training.md) |
 | Predictor | `/app/predictor/*` | Views and API adapters under `src/pages/ai/predictor/` |
 | KPI Manager | `/app/kpi-manager/*` | Views under `src/pages/kpi-manager/` |
 | Account | `/app/account` | Shared profile, photo, password and account controls |

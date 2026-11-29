@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { expect, it, vi } from 'vitest';
 import { MeasurementWorkspace } from './MeasurementWorkspace';
 vi.mock('../components/charts/TimeseriesPlot', () => ({ TimeseriesPlot: ({ children }: {children: ReactNode}) => <div data-testid="unit-plot">{children}</div> }));
-vi.mock('recharts', () => ({ Line: ({ name }: {name: string}) => <div data-testid="line">{name}</div>, ReferenceArea: () => null, ReferenceLine: () => null, Tooltip: () => null, XAxis: () => null, YAxis: () => null }));
+vi.mock('recharts', () => ({ Line: ({ name }: {name: string}) => <div data-testid="line">{name}</div>, ReferenceArea: () => null, ReferenceLine: () => null, Tooltip: () => null, XAxis: () => null, YAxis: ({domain}: {domain: unknown}) => <div data-testid="y-domain">{JSON.stringify(domain)}</div> }));
 it('toggles real series together, preserves the chosen period and separates incompatible units', async () => {
   const request = vi.fn(async (path: string) => path.endsWith('/latest') ? { points: [], point: { id: 'latest', timestamp: '2026-09-30T08:00:00Z', value: 1 } } : { points: [{ id: 'same', timestamp: '2026-09-30T07:59:00Z', value: path.startsWith('/b') ? 60 : 100 }] });
   render(<MeasurementWorkspace title="Site" request={request} channels={[
@@ -49,6 +49,38 @@ it('keeps identically named sensors with their equipment and separates collectio
   fireEvent.click(first.getByRole('button', { name: 'Link readings Battery A · State of charge' }));
   expect(link).toHaveBeenCalledWith('soc-a');
   expect(request).not.toHaveBeenCalled();
+});
+
+it('keeps a unit scale and the fetched window when hiding a larger series', async () => {
+  const timestamp = '2026-09-30T07:59:00Z';
+  const request = vi.fn(async (path: string) => path.endsWith('/latest')
+    ? {points:[],point:{id:'latest',timestamp:'2026-09-30T08:00:00Z',value:1}}
+    : {points:[{id:'sample',timestamp,value:path.startsWith('/import') ? 22 : 1.2}]});
+  render(<MeasurementWorkspace title="Community" request={request} channels={[
+    {id:'import',title:'Grid import',unit:'kW',endpoint:'/import/series',latestEndpoint:'/import/latest',defaultVisible:true},
+    {id:'export',title:'Grid export',unit:'kW',endpoint:'/export/series',latestEndpoint:'/export/latest',defaultVisible:true},
+  ]}/>);
+  await waitFor(() => expect(screen.getAllByTestId('line')).toHaveLength(2));
+  const before = screen.getByTestId('y-domain').textContent;
+  const initialCalls = request.mock.calls.length;
+  fireEvent.click(screen.getByRole('button',{name:/^Grid import/}));
+  await waitFor(() => expect(screen.getAllByTestId('line')).toHaveLength(1));
+  expect(screen.getByTestId('y-domain')).toHaveTextContent(before!);
+  expect(request.mock.calls).toHaveLength(initialCalls);
+  fireEvent.click(screen.getByRole('button',{name:'6h'}));
+  await waitFor(() => expect(screen.getByTestId('y-domain').textContent).not.toBe(before));
+  expect(request.mock.calls.length).toBeGreaterThan(initialCalls);
+});
+
+it('treats a fixed-price tariff as a contract schedule rather than a live source', async () => {
+  const request = vi.fn(async (_path: string) => ({points:[]}));
+  render(<MeasurementWorkspace title="Electricity price" request={request} channels={[
+    {id:'tariff',title:'Community tariff',unit:'EUR/kWh',endpoint:'/tariff/series',contractSchedule:true},
+  ]}/>);
+  expect(screen.getByRole('button',{name:'Live'})).toBeDisabled();
+  expect(screen.getByRole('button',{name:'Latest stored window'})).toBeDisabled();
+  expect(await screen.findByText('Calculated from the saved tariff')).toBeInTheDocument();
+  expect(request.mock.calls.some(([path]) => String(path).endsWith('/latest'))).toBe(false);
 });
 
 it('identifies simulation separately from channel names and shows a shared device with distinct fields', async () => {

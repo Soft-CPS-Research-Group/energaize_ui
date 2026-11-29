@@ -4,7 +4,22 @@ function communityChannels(){return scoped().flatMap(s=>s.assets.flatMap(a=>a.ch
 function cChart(title,channels,key,note=''){CommunityCharts.panels.set(key,{title,channels});return `<section class="surface chart-section" data-community-chart="${esc(key)}">${note?`<p class="subtitle">${esc(note)}</p>`:''}<div data-c-chart></div></section>`;}
 function channelForChart(c){return {id:c.backendId,title:c.label||c.name,assetId:c.assetId,assetName:c.siteName?c.siteName+' · '+c.assetName:c.assetName,name:c.name,unit:c.canonical_unit||c.unit,expectedSeconds:c.sampling_interval_seconds,endpoint:c.mongo_binding||c.simulation_binding?'/capabilities/'+c.backendId+'/series':undefined,latestEndpoint:c.mongo_binding||c.simulation_binding?'/capabilities/'+c.backendId+'/latest':undefined,sourceKind:c.source_kind,simulated:!!c.simulation_binding,note:c.simulation_binding?'Simulated signal.':c.mongo_binding?.note};}
 function totalChannels(){return (comm().sourcePayload.measurement_groups||[]).map(g=>({id:'total:'+g.key,title:g.name,unit:'kW',expectedSeconds:Math.max(...g.capability_ids.map(id=>communityChannels().find(c=>c.backendId===id)?.sampling_interval_seconds||15)),name:g.key,sourceKind:'derived',simulated:g.capability_ids.some(id=>communityChannels().some(c=>c.backendId===id&&!!c.simulation_binding)),incremental:false,endpoint:'/totals/series?capability_ids='+g.capability_ids.join(','),latestEndpoint:'/totals/latest?capability_ids='+g.capability_ids.join(','),note:'Sum of configured power channels. Missing contributors leave gaps; overlapping meters must not be selected together.'}));}
-function priceChannels(){const c=comm(),versions=c.sourcePayload.community_contracts||[];return versions.flatMap(v=>v.components.map(component=>{const id=v.id+':'+component.code;CommunityCharts.priceChannels.set(id,{version:v,component,community:c});return {id,title:DomainForm.label(component.code)+(component.period!=='all'?' · '+DomainForm.label(component.period):'')+(versions.length>1?' · v'+v.version:''),unit:component.unit,expectedSeconds:connection.raw.profiles.flatMap(p=>p.capabilities).find(c=>c.capability_id===comm().sourcePayload.price_sources?.[PriceRules.chain(v,component.code).source])?.sampling_interval_seconds||900,sourceKind:'derived',simulated:!!connection.raw.profiles.flatMap(p=>p.capabilities).find(c=>c.capability_id===comm().sourcePayload.price_sources?.[PriceRules.chain(v,component.code).source])?.simulation_binding,incremental:false,endpoint:'/contract-prices/'+encodeURIComponent(id)+'/series',latestEndpoint:'/contract-prices/'+encodeURIComponent(id)+'/latest',note:'Contract component curve; not a bill. Time-of-use components are shown separately; selecting a tariff calendar is not inferred.'};}));}
+function priceChannels(){
+ const community=comm(), versions=community.sourcePayload.community_contracts||[];
+ const capabilities=connection.raw.profiles.flatMap(profile=>profile.capabilities);
+ return versions.flatMap(version=>version.components.map(component=>{
+  const id=version.id+':'+component.code, source=PriceRules.chain(version,component.code).source;
+  const capability=capabilities.find(c=>c.capability_id===community.sourcePayload.price_sources?.[source]);
+  const endpoint='/contract-prices/'+encodeURIComponent(id);
+  CommunityCharts.priceChannels.set(id,{version,component,community});
+  return {
+   id,title:DomainForm.label(component.code)+(component.period!=='all'?' · '+DomainForm.label(component.period):'')+(versions.length>1?' · v'+version.version:''),
+   unit:component.unit,expectedSeconds:capability?.sampling_interval_seconds||900,sourceKind:'derived',simulated:!!capability?.simulation_binding,
+   contractSchedule:!source,incremental:false,curve:'stepAfter',endpoint:endpoint+'/series',latestEndpoint:source ? endpoint+'/latest' : undefined,
+   note:'Contract tariff component. Time-of-use components are shown separately.',
+  };
+ }));
+}
 async function communityChartRequest(path,signal){
  if(!path.startsWith('/contract-prices/'))return tRequest(path,signal);
  const url=new URL(path,'http://console.local'),parts=url.pathname.split('/'),{version,component,community}=CommunityCharts.priceChannels.get(decodeURIComponent(parts[2])),rule=PriceRules.chain(version,component.code),timezone=community.sourcePayload.timezone||'Europe/Lisbon';
@@ -25,9 +40,29 @@ async function chartSettings(){const c=comm(),defs=await operationSchemas('commu
  drawer('Chart settings',`<p class="subtitle">Choose one non-overlapping set of meters per power total. Do not combine a site meter with its downstream equipment. Unknown units and energy counters are excluded. Price source names must match the indexed contract rules.</p><div id="chart-settings"></div>`,save(),()=>saveRemote(async()=>{await checkPermission('rec',c.recId);const next=editor.read();for(const group of next.measurement_groups)if(group.capability_ids.some(id=>!power.some(c=>c.backendId===id)))throw Error('Select power channels from this community.');await B.request('community','/api/recs/'+c.recId,'PUT',next);}));
  editor=DomainForm.build(schema,{measurement_groups:c.sourcePayload.measurement_groups||[],price_sources:c.sourcePayload.price_sources||{}},defs,{choices:{'Capability ids 1':power.map(c=>[c.backendId,c.siteName+' · '+c.assetName+' · '+c.label]),value:prices.map(c=>[c.backendId,c.label])},arrayChoices:{capability_ids:power.map(c=>[c.backendId,c.siteName+' · '+c.assetName+' · '+c.label])}},'',true);document.getElementById('chart-settings').append(editor.node);
 }
-function communityMeasurementViews(){const view=state.communityChartView==='prices'?'prices':'totals',channels=communityChannels();const tabs=[['totals','Community'],['prices','Prices']];let items;
- if(view==='totals')items=totalChannels();else if(view==='prices')items=priceChannels();else if(view==='ev')items=vehicleChannels().map(channelForChart);else{const ids=new Set(connection.raw.assets.filter(a=>a.asset_type===view).map(a=>a.id));items=channels.filter(c=>ids.has(c.assetId)).map(channelForChart);}
- return `<nav class="tabs" aria-label="Community measurements">${tabs.map(([key,label])=>`<button class="${view===key?'active':''}" data-community-chart-view="${key}">${label}</button>`).join('')}</nav>`+(items.length?cChart(tabs.find(t=>t[0]===view)[1],items,'community:'+comm().recId+':'+view):`<section class="measurement-empty"><h2>${view==='totals'?'Choose the channels for your totals':view==='prices'?'No community contract yet':'No measurement channels configured'}</h2><p>${view==='totals'?'Totals use explicitly selected power channels; measurements are never invented.':view==='prices'?'Add contract terms and link each indexed price source to a Telemetry channel.':'Add equipment and configure its channels to see these measurements.'}</p><button class="btn" data-action="${view==='prices'?'contracts':'chart-settings'}">${view==='prices'?'Edit contracts':'Chart settings'}</button></section>`);
+// DEMFLEX uses RH01’s verified OMIE archive for its market-reference view.
+const demflexCommunity = '51ddd34d-99d0-5bf4-b4df-0e851292c167';
+const demflexMarketSite = 'ab7a6c88-f6fb-50a9-8c87-332ba47f6d2a';
+function communityMeasurementViews() {
+ const community=comm(), energyCoverage=community.recId===demflexCommunity;
+ const marketSite=energyCoverage?scoped().find(site=>site.id===demflexMarketSite):undefined;
+ const totals=totalChannels();
+ const tabs=[['totals','Community'],['prices','Prices']];
+ if(energyCoverage)tabs.push(['sensors','Sensors']);
+ if(energyCoverage && totals.length)tabs.push(['power','Power totals']);
+ const view=tabs.some(([key])=>key===state.communityChartView)?state.communityChartView:'totals';
+ const nav=`<nav class="tabs" aria-label="Community measurements" data-community-measurements-scope="${esc(community.recId)}">${tabs.map(([key,label])=>`<button type="button" aria-pressed="${view===key}" class="${view===key?'active':''}" data-community-chart-view="${key}">${label}</button>`).join('')}</nav>`;
+ if(view==='totals' && energyCoverage)return nav+`<div data-community-energy="${esc(community.recId)}"></div>`;
+ if(view==='sensors' && energyCoverage)return nav+`<div data-community-sensors="${esc(community.recId)}" data-community-sensor-sites="${esc(JSON.stringify(Object.fromEntries(scoped().map(site=>[site.id,site.name]))))}"></div>`;
+ if(view==='prices' && marketSite){
+  const source=perceptaHouseArchive(marketSite,marketSite.assets);
+  const archive=source?esc(JSON.stringify({database:source.database,collection:source.collection})):'';
+  return nav+`<div data-community-market-site="${esc(marketSite.id)}" data-community-market-name="${esc(marketSite.name)}" data-community-market-archive="${archive}"></div>`;
+ }
+ const pricing=view==='prices';
+ const items=pricing?priceChannels():totals;
+ if(items.length)return nav+cChart(tabs.find(([key])=>key===view)[1],items,'community:'+community.recId+':'+view);
+ return nav+`<section class="measurement-empty"><h2>${pricing?'No community contract yet':'Choose the channels for your totals'}</h2><p>${pricing?'Add contract terms and link each indexed price source to a Telemetry channel.':'Select the power channels to include in community totals.'}</p><button class="btn" data-action="${pricing?'contracts':'chart-settings'}">${pricing?'Edit contracts':'Chart settings'}</button></section>`;
 }
 const chartsOverview=overview;
 overview=function(){const channels=communityChannels(),list=scoped(),old=chartsOverview().replace('Workbook inventory · data service not connected','Community inventory and connected measurements').replace(/<div class="overview-metrics">[\s\S]*?<\/div><\/div>/,`<div class="overview-metrics"><div><span>Sites</span><strong>${list.length}</strong><small>Registered sites</small></div><div><span>Equipment</span><strong>${list.reduce((n,s)=>n+s.assets.length,0)+ownedCommunityVehicles().length}</strong><small>Installed assets and owned vehicles</small></div><div><span>Linked channels</span><strong>${channels.filter(c=>c.mongo_binding||c.simulation_binding).length}</strong><small>Historical or live sources</small></div><div><span>Power totals</span><strong>${comm().sourcePayload.measurement_groups?.length||0}</strong><small>Explicit channel selections</small></div></div>`).replace('Inventory configuration · measurements not connected','Configuration review · measurement freshness is shown in each chart');return old.replace(/<section class="measurement-empty community-waiting">[\s\S]*?<\/section>/,`<div class="sectionhead"><h2>Community energy</h2>${button('Chart settings','chart-settings','settings')}</div>${communityMeasurementViews()}`);};

@@ -20,7 +20,7 @@ export function ResidentServices({siteId}: {siteId: string}) {
       const Icon = kind === 'controller' ? Cpu : Radio;
       return <div className="resident-service" key={kind}>
         <span className="resident-service-icon"><Icon size={22}/></span>
-        <div><h2>{kind === 'controller' ? 'Energy algorithm' : 'Percepta'}</h2>
+        <div><h2>{kind === 'controller' ? 'Energy control' : 'Data collection'}</h2>
           <p>{failed ? 'Service information is unavailable.' : !items ? 'Checking your home’s services…' : !assigned?.length ? 'No service assigned to this home.' : assigned.map(item => item.name).join(' · ')}</p>
           {!!assigned?.length && <small>Assigned to your home{assigned.every(item => item.mode === 'simulation') ? ' · Simulation' : ''}</small>}
         </div>
