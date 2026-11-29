@@ -2,8 +2,10 @@
 "use strict";
 // KPI scorecard: measured values from the KPI module, asked through the Community API, which
 // checks who may see which community or house (GET /api/recs/{rec}/kpi-scorecard).
-// The period is the last N whole UTC days; the change is against the BAU (the simulated
-// scenario without a controller), only on the houses and hours that simulation covers.
+// The period is the last N whole UTC days. Against the BAU (the simulated scenario without a
+// controller) the card shows the difference, only on the houses and quarter-hours both cover.
+// It is not shown as better or worse: without a controller of ours acting, a difference is not
+// a saving, nor only the simulator's error.
 const kpiScorecards = new Map();
 const KPI_SCORECARD_TTL = 10 * 60 * 1000;
 // While the KPI module completes missing days in the background, ask again this often
@@ -68,14 +70,12 @@ function kpiValue(value, unit) {
   return `${num(value, KPI_DECIMALS[unit] ?? 2)} <small>${esc(unit || "")}</small>`;
 }
 
-function kpiTrend(kpi, direction) {
+function kpiTrend(kpi) {
   const bau = kpi?.bau;
   if (!bau || bau.delta_pct == null) return `<span class="kpi-trend is-neutral">No BAU comparison yet</span>`;
   const d = bau.delta_pct, still = Math.abs(d) < 0.05;
-  const better = direction === "lower" ? d < 0 : d > 0;
-  const tone = still ? "neutral" : better ? "improved" : "worse";
-  const meaning = still ? "Same as the BAU" : better ? "Better than the BAU" : "Worse than the BAU";
-  return `<span class="kpi-trend is-${tone}" title="${meaning}: the real value against the simulated scenario without a controller, on the houses and hours it covers"><span aria-hidden="true">${still ? "→" : d < 0 ? "↓" : "↑"}</span> ${num(Math.abs(d), 1)}% vs BAU<span class="chart-sr-only"> · ${meaning}</span></span>`;
+  const meaning = still ? "Same as the BAU" : `Real ${d < 0 ? "below" : "above"} the BAU`;
+  return `<span class="kpi-trend is-neutral" title="${meaning}: difference between the real operation and the simulated scenario without a controller, on the same houses and quarter-hours. Not attributed to savings nor to the simulator."><span aria-hidden="true">${still ? "→" : d < 0 ? "↓" : "↑"}</span> ${still ? "" : d < 0 ? "−" : "+"}${num(Math.abs(d), 1)}% vs BAU<span class="chart-sr-only"> · ${meaning}</span></span>`;
 }
 
 function kpiPeriod(card) {
@@ -88,6 +88,8 @@ function kpiPeriod(card) {
   parts.push(!bau ? "no BAU comparison yet"
     : site ? `BAU for ${bau.days_with_bau} of ${bau.days_expected} days`
       : `BAU on ${bau.houses_simulated} houses, ${bau.days_with_bau} of ${bau.days_expected} days`);
+  const asked = card.bau_recovery?.pending_days || 0;
+  if (asked) parts.push(`BAU requested for ${asked} more day${asked === 1 ? "" : "s"}`);
   return parts.join(" · ");
 }
 
@@ -122,8 +124,8 @@ function energyIndicators(scope = "community", compact = false, site = null) {
   const cards = KPI_CARDS.map(([keyName, label, direction, help]) => {
     const k = kpis[keyName], bau = k?.bau;
     const reference = bau && bau.bau != null && bau.real != null
-      ? `<small class="kpi-reference" title="Only the houses and hours the BAU simulates">On the simulated houses: ${num(bau.real, KPI_DECIMALS[k.unit] ?? 2)} vs BAU ${num(bau.bau, KPI_DECIMALS[k.unit] ?? 2)} ${esc(k.unit || "")}</small>` : "";
-    return `<div title="${esc(help)}"><span>${label}</span><strong>${kpiValue(k?.value, k?.unit)}</strong>${kpiTrend(k, direction)}${reference}</div>`;
+      ? `<small class="kpi-reference" title="Only the houses and quarter-hours the BAU simulates">Same houses and quarter-hours: real ${num(bau.real, KPI_DECIMALS[k.unit] ?? 2)} · BAU ${num(bau.bau, KPI_DECIMALS[k.unit] ?? 2)} ${esc(k.unit || "")}</small>` : "";
+    return `<div title="${esc(help)}"><span>${label}</span><strong>${kpiValue(k?.value, k?.unit)}</strong>${kpiTrend(k)}${reference}</div>`;
   }).join("");
   const supporting = kpiSupporting(kpis);
   const body = head(kpiPeriod(card) + updated) + `<div class="energy-indicator-row">${cards}</div>` +

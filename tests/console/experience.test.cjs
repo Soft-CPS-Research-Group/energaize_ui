@@ -397,9 +397,10 @@ test('the scorecard shows measured KPIs, the change against the BAU and how comp
  assert.deepEqual(JSON.parse(run('JSON.stringify(asked)')),['community /api/recs/rec-1/kpi-scorecard?days=7']);
  assert.match(html,/data-values="measured"/);assert.match(html,/107\.20/);
  assert.match(html,/24 of 35 houses reporting/);assert.match(html,/data for 160 of 168 hours/);assert.match(html,/BAU on 7 houses, 5 of 7 days/);
- // Cost went down against the BAU: an improvement; peak went up: worse; no BAU: said so
- assert.match(html,/is-improved[^]*11\.8% vs BAU/);assert.match(html,/is-worse[^]*4\.2% vs BAU/);assert.match(html,/No BAU comparison yet/);
- assert.match(html,/On the simulated houses: 30\.00 vs BAU 34\.00/);
+ // A difference against the BAU, signed and never judged better or worse; no BAU: said so
+ assert.match(html,/−11\.8% vs BAU/);assert.match(html,/\+4\.2% vs BAU/);assert.match(html,/No BAU comparison yet/);
+ assert.doesNotMatch(html,/is-improved|is-worse/);
+ assert.match(html,/Same houses and quarter-hours: real 30\.00 · BAU 34\.00/);
  assert.match(html,/Fairness/);assert.match(html,/Benefit inequality/);
  // A KPI without a value in the period shows a dash; KPIs with no data source are not on the card
  assert.match(html,/Within target tolerance<\/dt><dd>—/);assert.match(html,/No value in this period/);
