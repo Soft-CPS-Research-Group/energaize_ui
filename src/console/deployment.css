@@ -673,6 +673,11 @@ span.deployment-edge-label, span.deployment-edge-label:hover { cursor: default; 
 .deployment-map[data-house-plan="true"] {margin-inline:auto}
 .deployment-map[data-house-plan="true"] .deployment-host > header {height:64px;padding-block:11px}
 .deployment-map[data-house-plan="true"] .deployment-host-status {min-width:78px;white-space:nowrap}
+.deployment-map[data-compact="false"] .deployment-host[data-placement="local"][data-device-lines] .deployment-host-identity {
+  max-width: 92px;
+  margin-right: auto;
+}
+.deployment-map[data-house-plan="true"][data-compact="false"] .deployment-backends-footer {inset-inline: auto 10px}
 .deployment-heading {margin-bottom:12px}
 .deployment-map .deployment-node {padding:7px 11px;gap:9px;justify-content:flex-start}
 .deployment-map .deployment-node strong {font-size:14px;font-weight:600}
@@ -809,33 +814,5 @@ span.deployment-edge-label, span.deployment-edge-label:hover { cursor: default; 
 .deployment-map[data-house-plan="true"] .deployment-edge-label[data-planned-route] {
   border-style: dashed;
 }
-.deployment-infrastructure-routes {
-  max-width: 1160px;
-  margin: 0 auto;
-  border-top: 1px solid var(--line);
-  padding: 10px 0 0;
-}
-.deployment-infrastructure-routes summary {
-  width: fit-content;
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-}
-.deployment-infrastructure-routes > div {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr));
-  gap: 6px;
-  margin-top: 10px;
-}
-.deployment-infrastructure-routes .deployment-edge-label {
-  position: static;
-  transform: none;
-  padding: 8px;
-  text-align: left;
-  white-space: normal;
-}
-.deployment-infrastructure-routes .deployment-edge-label strong {
-  display: block;
-  margin-bottom: 3px;
-}
+.deployment-wire.infrastructure { stroke: var(--muted); }
+.deployment-edge-label[data-infrastructure]:not(.observed) { color: var(--muted); }

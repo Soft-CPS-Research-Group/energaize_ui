@@ -296,9 +296,9 @@ export function graphLayout(
   const others = ordered.filter((d) => d !== cloud).length;
   const gap = extended ? 26 : 18,
     inset = 3;
-  const mapWidth = extended ? Math.min(1160, availableWidth) : availableWidth;
+  const mapWidth = extended ? Math.min(1160, Math.max(860, availableWidth)) : availableWidth;
   const localWidth = extended
-    ? Math.max(356, Math.min(416, Math.floor(mapWidth * 0.38)))
+    ? Math.max(398, Math.min(416, Math.floor(mapWidth * 0.38)))
     : Math.max(225, Math.min(310, Math.floor(mapWidth * 0.23)));
   const cloudWidth = Math.max(
     550,
@@ -309,7 +309,7 @@ export function graphLayout(
     const width = destination === cloud ? cloudWidth : localWidth;
     const host = {
       destination, x: right, width,
-      y: extended ? 110 : 120,
+      y: extended ? 125 : 120,
       height: extended ? 86 : 168,
     };
     right += width + gap;
@@ -422,41 +422,48 @@ export function graphLayout(
   const primary = node("controller");
   const secondary = node("controller_secondary");
   const forecast = node("forecasting");
-  const earlyBroker =
-    extended && localCollector &&
-    (!safety || hostOf(safety) !== backendHost) &&
-    (!forecast || hostOf(forecast) === backendHost);
+  const controlTop = 213;
+  const controlHeight = 64;
+  const inferenceRow = 108;
+  const runners = [primary, secondary].filter((n): n is GraphNode => !!n);
+  const safetyToCollectorLeft = collector && safety && !localCollector && safety.destination !== collector.destination;
+  const runnerOnCollectorHost = runners.some(n => n.destination === collector?.destination);
   if (extended) {
-    // Both hosts share the inference and control rows. When both runners
-    // share a host, the reserve moves to the next column in that same row.
-    const launchRows = [
-      { offset: 84, members: [primary, secondary] },
-      { offset: 238, members: [collector, safety] },
-    ];
-    for (const { offset, members } of launchRows) {
-      for (const n of members) {
-        if (!n) continue;
-        const host = hostOf(n);
-        const slots = host === backendHost ? 3 : 2;
-        const sharesPrimaryHost = n === secondary && primary?.destination === n.destination;
-        const col = n === safety ? slots - 1 : sharesPrimaryHost ? 1 : 0;
-        const slotWidth = host.width / slots;
-        const width = Math.min(216, Math.floor(slotWidth) - 25);
-        const betweenRunners = n === collector && host === backendHost &&
-          primary?.destination === n.destination && secondary?.destination === n.destination;
-        const center = host.x + (betweenRunners ? slotWidth : (col + 0.5) * slotWidth);
-        place(n, host, center, host.y + offset, width, 76);
+    for (const host of hosts) {
+      const server = host === backendHost;
+      const controlWidth = server ? Math.min(216, Math.floor(host.width / 3) - 68) : 150;
+      const onHost = (n?: GraphNode) => n?.destination === host.destination.id;
+      const left = server ? host.x + host.width / 6 : host.x + 104;
+      const right = server ? host.x + host.width * 5 / 6 : host.x + host.width - 90;
+      if (collector && onHost(collector)) {
+        const center = server ? host.x + host.width / 2 : left;
+        place(collector, host, center, controlTop, controlWidth, controlHeight);
       }
+      if (safety && onHost(safety)) {
+        place(safety, host, right, controlTop, controlWidth, controlHeight);
+      }
+      const start = server && onHost(collector) && !safetyToCollectorLeft ? 0 :
+        !onHost(collector) && safetyToCollectorLeft && runnerOnCollectorHost ? 2 : 1;
+      runners.filter(onHost).forEach((n, index) => {
+        place(n, host, left, controlTop + (start + index) * inferenceRow, controlWidth, controlHeight);
+      });
     }
-    nextY = earlyBroker ? collector.y : 538;
+    nextY = Math.max(controlTop + controlHeight, ...runners.map(n => n.y + n.height)) + 100;
+    if (backendHost && localCollector && safety?.destination !== backendHost.destination.id) {
+      const firstServerCard = Math.min(nextY, ...runners
+        .filter(n => hostOf(n) === backendHost).map(n => n.y));
+      const top = firstServerCard - (controlTop - backendHost.y);
+      backendHost.height = Math.max(86, backendHost.height - (top - backendHost.y));
+      backendHost.y = top;
+    }
   } else if (localCollector) {
     row(["controller"], 80);
     row(["percepta"], 90);
     row(["supervisor"], 60);
   } else row(["controller", "percepta", "supervisor"], 128);
-  row(["forecasting", "broker"], extended ? 52 : 112);
-  row(["community", "telemetry", "flexibility"], extended ? 28 : 86);
-  row(["mongo"], extended ? 22 : 32);
+  row(["forecasting", "broker"], extended ? 100 : 112);
+  row(["community", "telemetry", "flexibility"], extended ? 66 : 86);
+  row(["mongo"], extended ? 20 : 32);
   row(supportingKinds, 12);
   const community = node("community"),
     runtime = node("runtime");
@@ -472,24 +479,25 @@ export function graphLayout(
       : undefined;
   const width = Math.max(0, right - gap + inset);
   const terminals: GraphNode[] = [];
-  const localDispatch = extended && localCollector;
   if (collector) {
     const host = hostOf(collector);
-    const terminalWidth = Math.min(176, (host.width - 32) / 2);
+    const terminalWidth = extended ? 148 : Math.min(176, (host.width - 32) / 2);
+    const sensorsCenter = Math.max(host.x + 78, centerX(collector) - 82);
     for (const [kind, fraction, state] of [
       ["sensors", 0.25, "Provider readings"],
       ["actuators", 0.75, "Command destination"],
     ] as const) {
-      const belowHost = localDispatch && kind === "actuators";
-      const controlBottom = collector.y + collector.height + (included.includes("fail_safe") ? 67 : 0);
+      const center = extended
+        ? sensorsCenter + (kind === "actuators" ? 164 : 0)
+        : host.x + host.width * fraction;
       terminals.push({
         id: kind,
         kind,
         name: names[kind],
         state,
         destination: "external",
-        x: (belowHost ? centerX(collector) : host.x + host.width * fraction) - terminalWidth / 2,
-        y: belowHost ? Math.max(host.y + host.height, controlBottom) + 62 : extended ? 20 : 27,
+        x: center - terminalWidth / 2,
+        y: extended ? 20 : 27,
         width: terminalWidth,
         height: extended ? 62 : 50,
       });
@@ -611,138 +619,167 @@ export function graphLayout(
       planned,
     );
   }
-  // A common vertical band and ordered ports keep the four runner
-  // paths in the same left-to-right order at both ends.
+  function serviceRelationship(
+    id: string, from: GraphNode, to: GraphNode, label: string, channel: Edge["channel"],
+  ) {
+    const gap = to.x - (from.x + from.width);
+    const startX = from.x + from.width;
+    const y = centerY(from);
+    if (gap >= 108) {
+      connect(id, from, to, label, channel, [[startX, y], [to.x, y]], [(startX + to.x) / 2, y]);
+      return;
+    }
+    const bottom = from.y + from.height;
+    const sx = centerX(from) + from.width * 0.31;
+    const tx = centerX(to) - to.width * 0.31;
+    const track = bottom + 22;
+    connect(id, from, to, label, channel,
+      [[sx, bottom], [sx, track], [tx, track], [tx, bottom]], [(sx + tx) / 2, track]);
+  }
   if (extended && collector) {
-    const runners = [primary, secondary]
-      .filter((runner): runner is GraphNode => !!runner &&
-        included.includes(runner === primary ? "controller" : "controller_secondary"))
-      .sort((a, b) => centerX(a) - centerX(b));
-    const ports = runners.length === 2 ? [-0.37, -0.12, 0.12, 0.37] : [-0.23, 0.23];
-    runners.forEach((runner, index) => {
+    const routes = runners
+      .filter(n => included.includes(n.kind as InferenceService))
+      .flatMap(runner => [false, true].map(response => ({ runner, response })));
+    const sideRoutes = routes
+      .filter(({ runner }) => runner.y !== collector.y && centerX(runner) !== centerX(collector))
+      .sort((a, b) => a.runner.y - b.runner.y);
+    const localStack = runners.filter(n => centerX(n) === centerX(collector));
+    const collectorBottom = collector.y + collector.height;
+    for (const { runner, response } of routes) {
+      const side = Math.sign(centerX(runner) - centerX(collector));
+      const runnerY = runner.y + (response ? 46 : 18);
+      const runnerX = centerX(runner) - side * runner.width / 2;
       const reserve = runner === secondary;
-      const top = runner.y + runner.height;
-      const bottom = collector.y;
-      const mid = (top + bottom) / 2;
-      for (const response of [false, true]) {
-        const topX = centerX(runner) + (response ? 0.23 : -0.23) * runner.width;
-        const bottomX = centerX(collector) + ports[2 * index + Number(response)] * collector.width;
-        const step = response ? (reserve ? 3.1 : 3) : reserve ? 2.1 : 2;
-        const t = response ? 0.72 : 0.27;
-        const horizontal = t * t * (3 - 2 * t);
-        const vertical = t * t * t + 1.5 * t * (1 - t);
-        edges.push({
-          id: (reserve ? "secondary-" : "") + (response ? "decision" : "request"),
-          source: response ? runner.id : collector.id,
-          target: response ? collector.id : runner.id,
-          label: response ? "Proposal" : "Cycle",
-          channel: "http",
-          planned: reserve,
-          step,
-          path: response
-            ? `M ${topX} ${top} C ${topX} ${mid} ${bottomX} ${mid} ${bottomX} ${bottom}`
-            : `M ${bottomX} ${bottom} C ${bottomX} ${mid} ${topX} ${mid} ${topX} ${top}`,
-          x: topX + (bottomX - topX) * horizontal,
-          y: top + (bottom - top) * vertical,
-        });
+      let points: Point[];
+      let label: Point;
+      if (runner.y === collector.y) {
+        const origin = centerX(collector) + side * collector.width / 2;
+        points = [[origin, runnerY], [runnerX, runnerY]];
+        label = [(origin + runnerX) / 2, runnerY];
+      } else if (runner === localStack[0]) {
+        const x = centerX(collector) + (response ? 37 : -37);
+        points = [[x, collectorBottom], [x, runner.y]];
+        label = [x, (collectorBottom + runner.y) / 2];
+      } else if (side === 0) {
+        const edge = collector.x;
+        const lane = edge - (response ? 16 : 8);
+        const originY = collector.y + (response ? 26 : 50);
+        points = [[edge, originY], [lane, originY], [lane, runnerY], [runner.x, runnerY]];
+        label = [lane + 34, runnerY];
+      } else {
+        // The upper route leaves from the outer port. Lower routes begin
+        // further in, so the parallel corners can nest without crossing.
+        const siblings = sideRoutes.filter(({ runner: n }) =>
+          Math.sign(centerX(n) - centerX(collector)) === side,
+        );
+        const index = siblings.findIndex(route => route.runner === runner && route.response === response);
+        const port = centerX(collector) + side * (collector.width / 2 - 12 - index * 16);
+        const needsBypass = localStack.length > 0;
+        const lane = needsBypass
+          ? centerX(collector) + side * (collector.width / 2 + (response ? 12 : 22))
+          : port;
+        const bend = collectorBottom + (response ? 24 : 11);
+        points = needsBypass
+          ? [[port, collectorBottom], [port, bend], [lane, bend], [lane, runnerY], [runnerX, runnerY]]
+          : [[port, collectorBottom], [lane, runnerY], [runnerX, runnerY]];
+        label = [(lane + runnerX) / 2, runnerY];
       }
-    });
+      connect(
+        (reserve ? "secondary-" : "") + (response ? "decision" : "request"),
+        response ? runner : collector, response ? collector : runner,
+        response ? "Proposal" : "Cycle", "http", response ? points.reverse() : points, label,
+        response ? (reserve ? 3.1 : 3) : reserve ? 2.1 : 2, reserve,
+      );
+    }
+  } else if (!extended) {
+    parallelPorts("request", "percepta", "controller", "Cycle", true, 2);
+    parallelPorts("decision", "controller", "percepta", "Proposal", false, 3);
   }
   const [sensors, actuators] = terminals;
   if (collector && sensors && actuators) {
     const host = hostOf(collector);
     for (const input of [true, false]) {
       const terminal = input ? sensors : actuators;
-      if (!input && localDispatch) {
-        // Keep the output below the house so its wire stays clear of the
-        // inference links that run between the house and the central server.
-        const port = centerX(collector) - collector.width * 0.4;
-        const track = terminal.y - 25;
-        const end = centerX(terminal);
-        connect("dispatch", collector, terminal, "Command", "http", [
-          [port, collector.y + collector.height], [port, track], [end, track], [end, terminal.y],
-        ], [(port + end) / 2, track], 6, true);
-        continue;
-      }
-      const sx = centerX(terminal),
-        sy = terminal.y + terminal.height,
-        railY = 96;
-      const sideRail = extended || localCollector;
-      const railInset = extended ? 6 : 12;
-      const tx = sideRail
-        ? (input ? host.x + railInset : host.x + host.width - railInset)
-        : centerX(collector) + (input ? -17 : 17);
-      const targetY = extended && !input
-        ? collector.y + collector.height + 81
-        : sideRail ? centerY(collector) : collector.y;
-      const points: Point[] = [
-        [sx, sy],
-        [sx, railY],
-        [tx, railY],
-        [tx, targetY],
-      ];
-      if (extended && !input) {
-        const awayFromSafety = safety && centerX(safety) < centerX(collector) ? 1 : -1;
-        const port = centerX(collector) + awayFromSafety * collector.width * 0.4;
-        host.height = Math.max(host.height, targetY - host.y + 14);
-        points.push([port, targetY], [port, collector.y + collector.height]);
-      } else if (sideRail) {
-        points.push([input ? collector.x : collector.x + collector.width, targetY]);
+      const sx = centerX(terminal);
+      const sy = terminal.y + terminal.height;
+      const railY = extended ? 102 : 96;
+      let points: Point[];
+      let labelX: number;
+      if (extended) {
+        const halfPortSpacing = Math.min(82, collector.width * 0.39);
+        const tx = localCollector
+          ? collector.x + collector.width - (input ? 40 : 12)
+          : centerX(collector) + (input ? -halfPortSpacing : halfPortSpacing);
+        points = sx === tx ? [[sx, sy], [tx, collector.y]] :
+          [[sx, sy], [sx, railY], [tx, railY], [tx, collector.y]];
+        labelX = (sx + tx) / 2;
+      } else {
+        const inset = 12;
+        const tx = localCollector
+          ? (input ? host.x + inset : host.x + host.width - inset)
+          : centerX(collector) + (input ? -17 : 17);
+        const targetY = localCollector ? centerY(collector) : collector.y;
+        points = [[sx, sy], [sx, railY], [tx, railY], [tx, targetY]];
+        if (localCollector) points.push([input ? collector.x : collector.x + collector.width, targetY]);
+        labelX = (sx + tx) / 2;
       }
       connect(
-        input ? "observations" : "dispatch",
-        input ? terminal : collector,
-        input ? collector : terminal,
-        input ? "Readings" : "Command",
-        "http",
-        input ? points : points.reverse(),
-        [(sx + tx) / 2, railY],
-        input ? 1 : 6,
-        !input,
+        input ? "observations" : "dispatch", input ? terminal : collector, input ? collector : terminal,
+        input ? "Readings" : "Command", "http", input ? points : points.reverse(),
+        [labelX, railY], input ? 1 : 6, !input,
       );
     }
-  }
-  if (!extended) {
-    parallelPorts("request", "percepta", "controller", "Cycle", true, 2);
-    parallelPorts("decision", "controller", "percepta", "Proposal", false, 3);
   }
   if (!extended) {
     parallelPorts("safety", "percepta", supervisor, "Review", true, 4, true);
     parallelPorts("verdict", supervisor, "percepta", "Verdict", false, 5, true);
   } else if (collector && safety && included.includes("fail_safe")) {
-    const direction = centerX(safety) > centerX(collector) ? 1 : -1;
-    const bottom = collector.y + collector.height;
+    const direction = Math.sign(centerX(safety) - centerX(collector));
+    const fromX = centerX(collector) + direction * collector.width / 2;
+    const toX = centerX(safety) - direction * safety.width / 2;
     for (const verdict of [false, true]) {
-      const inset = verdict ? 0.15 : 0.33;
-      const start = centerX(collector) + direction * collector.width * inset;
-      const end = centerX(safety) - direction * safety.width * inset;
-      const track = bottom + (verdict ? 52 : 23);
-      const points: Point[] = [[start, bottom], [start, track], [end, track], [end, bottom]];
+      const y = collector.y + (verdict ? 46 : 18);
       connect(
         verdict ? "verdict" : "safety", verdict ? safety : collector, verdict ? collector : safety,
-        verdict ? "Verdict" : "Review", "http", verdict ? points.reverse() : points,
-        [(start + end) / 2, track], verdict ? 5 : 4, true,
+        verdict ? "Verdict" : "Review", "http",
+        verdict ? [[toX, y], [fromX, y]] : [[fromX, y], [toX, y]],
+        [(fromX + toX) / 2, y], verdict ? 5 : 4, true,
       );
-      const host = hostOf(safety);
-      host.height = Math.max(host.height, track - host.y + 15);
     }
   }
   const broker = node("broker");
-  if (localCollector && collector && broker) {
+  if (extended && collector && broker) {
+    for (const outgoing of [true, false]) {
+      const offset = outgoing ? 51 : -29;
+      const port = centerX(collector) + offset;
+      const target = centerX(broker) + offset;
+      const bottom = collector.y + collector.height;
+      const track = broker.y - (outgoing ? 25 : 52);
+      let points: Point[] = [[port, bottom], [target, broker.y]];
+      let label: Point = [target, track];
+      if (localCollector) {
+        // Leave below the Percepta card, then follow the left margin clear
+        // of the inference stack. Cross to the server below the control links.
+        const rail = hostOf(collector).x + (outgoing ? 7 : 20);
+        const turn = bottom + (outgoing ? 34 : 15);
+        const origin = collector.x + (outgoing ? 21 : 9);
+        points = [[origin, bottom], [origin, turn], [rail, turn], [rail, track], [target, track], [target, broker.y]];
+        label = [(rail + target) / 2, track];
+      }
+      connect(
+        outgoing ? "cycles" : "delivery", outgoing ? collector : broker, outgoing ? broker : collector,
+        outgoing ? "AMQP · cycles" : "AMQP · forecasts", "amqp",
+        outgoing ? points : points.reverse(), label,
+      );
+    }
+  } else if (localCollector && collector && broker) {
     for (const outgoing of [true, false]) {
       const tx = centerX(broker) + (outgoing ? 28 : -28),
         sy = centerY(collector) + (outgoing ? 12 : -12);
       const lane =
           hostOf(collector).x + hostOf(collector).width + (outgoing ? 12 : 4),
         y = broker.y - (outgoing ? 37 : 74);
-      const port = centerX(collector) + (outgoing ? 6 : 32);
-      const brokerPort = earlyBroker ? broker.y + broker.height : broker.y;
-      const track = earlyBroker
-        ? collector.y + collector.height + (outgoing ? 56 : 21)
-        : extended ? broker.y - (outgoing ? 16 : 43) : y;
-      const points: Point[] = extended
-        ? [[port, collector.y + collector.height], [port, track], [tx, track], [tx, brokerPort]]
-        : [[collector.x + collector.width, sy], [lane, sy], [lane, y], [tx, y], [tx, broker.y]];
+      const points: Point[] = [[collector.x + collector.width, sy], [lane, sy], [lane, y], [tx, y], [tx, broker.y]];
       connect(
         outgoing ? "cycles" : "delivery",
         outgoing ? collector : broker,
@@ -750,7 +787,7 @@ export function graphLayout(
         outgoing ? "AMQP · cycles" : "AMQP · forecasts",
         "amqp",
         outgoing ? points : points.reverse(),
-        [((extended ? port : lane) + tx) / 2, track],
+        [(lane + tx) / 2, y],
         outgoing ? undefined : 1,
       );
     }
@@ -777,7 +814,9 @@ export function graphLayout(
       1,
     );
   }
-  if (forecast && broker) {
+  if (extended && forecast && broker) {
+    serviceRelationship("publish", forecast, broker, "Publish forecasts", "amqp");
+  } else if (forecast && broker) {
     const sx = centerX(forecast) + forecast.width * 0.24,
       tx = centerX(broker) - broker.width * 0.32,
       track = forecast.y + forecast.height + 23;
@@ -796,14 +835,14 @@ export function graphLayout(
       [(sx + tx) / 2, track],
     );
   }
-  vertical("sites", "community", "forecasting", "Sites", "http", 0.53, 0, -27);
+  vertical("sites", "community", "forecasting", "Sites", "http", 0.53, extended ? -27 : 0, -27);
   vertical(
     "history",
     "telemetry",
     "forecasting",
     "Energy history",
     "http",
-    0.65,
+    extended ? 0.51 : 0.65,
     -36,
     15,
   );
@@ -816,7 +855,7 @@ export function graphLayout(
       "amqp",
       0.41,
       20,
-      0,
+      extended ? 20 : 0,
     );
     vertical(
       "write",
@@ -839,13 +878,12 @@ export function graphLayout(
     32,
     32,
   );
-  parallelPorts(
-    "flex-history",
-    "telemetry",
-    "flexibility",
-    "Charger history",
-    false,
-  );
+  const telemetry = node("telemetry"), flexibility = node("flexibility");
+  if (extended && telemetry && flexibility) {
+    serviceRelationship("flex-history", telemetry, flexibility, "Charger history", "http");
+  } else {
+    parallelPorts("flex-history", "telemetry", "flexibility", "Charger history", false);
+  }
   // Keep the numbered control path in reading order for keyboard and compact layouts.
   edges.sort((a, b) => (a.step ?? 99) - (b.step ?? 99));
   return {

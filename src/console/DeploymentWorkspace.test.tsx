@@ -462,7 +462,7 @@ it("previews the control sequence for a house without inference and sends no ope
   expect(calls.mock.calls.filter(([,init])=>init?.method && init.method!=="GET")).toHaveLength(0);
 });
 
-it("aligns both inference roles and fits the controls on their assigned machines", () => {
+it("keeps the controls on their assigned machines and routes every placement orthogonally", () => {
   const controls = ["percepta", "controller", "controller_secondary", "fail_safe"] as const;
   for (let mask = 0; mask < 16; mask++) {
     const assigned: Draft["services"] = {
@@ -471,30 +471,40 @@ it("aligns both inference roles and fits the controls on their assigned machines
     controls.forEach((kind, index) => {
       assigned[kind] = mask & (1 << index) ? "local" : "cloud";
     });
-    const layout = graphLayout(data, { ...initial, revision: "saved", services: assigned }, "telemetry", 1370);
+    const layout = graphLayout(data, {
+      ...initial, revision: "saved", services: assigned,
+      included_services: [...controls, "forecasting"],
+    }, "telemetry", 1370);
     const find = (kind: string) => layout.nodes.find((node) => node.kind === kind)!;
     const [primary, secondary, percepta, failSafe] = [
       find("controller"), find("controller_secondary"), find("percepta"), find("fail_safe"),
     ];
-    expect(primary.y).toBe(secondary.y);
     expect(percepta.y).toBe(failSafe.y);
     expect(failSafe.destination).toBe(assigned.fail_safe === "local" ? "pi" : "cloud");
     if (primary.destination === secondary.destination) {
-      expect(primary.x + primary.width).toBeLessThan(secondary.x);
+      expect(primary.x).toBe(secondary.x);
+      expect(primary.y + primary.height).toBeLessThan(secondary.y);
     }
     if (percepta.destination === failSafe.destination) {
       expect(percepta.x + percepta.width).toBeLessThan(failSafe.x);
     }
-    if (assigned.percepta === "local" && assigned.fail_safe === "local") {
-      expect(find("broker").y).toBe(percepta.y);
+    for (const terminal of layout.terminals) {
+      expect(terminal.y + terminal.height).toBeLessThan(percepta.y);
     }
-    if (assigned.percepta === "local") {
-      const host = layout.hosts.find(({ destination }) => destination.id === percepta.destination)!;
-      const actuators = layout.terminals.find(({ kind }) => kind === "actuators")!;
-      const dispatch = layout.edges.find(({ id }) => id === "dispatch")!;
-      expect(actuators.y).toBeGreaterThan(host.y + host.height);
-      expect(dispatch.y).toBeGreaterThan(percepta.y + percepta.height);
-      expect(layout.height).toBeGreaterThan(actuators.y + actuators.height);
+    for (const edge of layout.edges) {
+      const points = edge.path.slice(2).split(" L ").map(point => point.split(" ").map(Number));
+      expect(points.length).toBeGreaterThanOrEqual(2);
+      points.slice(1).forEach(([x, y], i) => {
+        const [px, py] = points[i];
+        expect(x === px || y === py, edge.id).toBe(true);
+        if (!edge.step) return;
+        for (const n of layout.nodes) {
+          const crosses = x === px
+            ? x > n.x && x < n.x + n.width && Math.min(y, py) < n.y + n.height && Math.max(y, py) > n.y
+            : y > n.y && y < n.y + n.height && Math.min(x, px) < n.x + n.width && Math.max(x, px) > n.x;
+          expect(crosses, `${mask} ${edge.id} goes through ${n.kind}`).toBe(false);
+        }
+      });
     }
     for (const node of layout.nodes) {
       const host = layout.hosts.find(({ destination }) => destination.id === node.destination)!;
@@ -505,7 +515,7 @@ it("aligns both inference roles and fits the controls on their assigned machines
   }
 });
 
-it("shows the reserve's planned cycle and proposal while moving archive details out of the map", async () => {
+it("shows the reserve's planned cycle and proposal alongside the infrastructure connections", async () => {
   const draft: Draft = {
     ...initial,
     revision: "reviewed",
@@ -518,8 +528,10 @@ it("shows the reserve's planned cycle and proposal while moving archive details 
   const primary = layout.nodes.find(node => node.kind === "controller")!;
   const collector = layout.nodes.find(node => node.kind === "percepta")!;
   const failSafe = layout.nodes.find(node => node.kind === "fail_safe")!;
-  expect(primary.y).toBe(secondary.y);
-  expect(failSafe.x).toBeGreaterThan(secondary.x);
+  expect(primary.x).toBe(secondary.x);
+  expect(primary.y + primary.height).toBeLessThan(secondary.y);
+  expect(primary.x + primary.width).toBeLessThan(collector.x);
+  expect(collector.x + collector.width).toBeLessThan(failSafe.x);
   expect(layout.edges.filter(edge => edge.step === 2.1 || edge.step === 3.1)).toMatchObject([
     { source: collector.id, target: secondary.id, planned: true, step: 2.1 },
     { source: secondary.id, target: collector.id, planned: true, step: 3.1 },
@@ -537,9 +549,8 @@ it("shows the reserve's planned cycle and proposal while moving archive details 
   expect(screen.getByRole("dialog")).toHaveTextContent("Planned connection");
   expect(screen.queryByText("No recorded inference response in the latest cycles.")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
-  const infrastructure = screen.getByText("Infrastructure connections").closest("details")!;
-  expect(infrastructure.open).toBe(false);
-  expect(within(infrastructure).getByRole("button", { name: /RabbitMQ → Percepta/, hidden: true })).toBeInTheDocument();
-  expect(screen.getByRole("region", { name: "Deployment" }).querySelector(".deployment-map"))
-    .not.toContainElement(infrastructure);
+  const mapView = screen.getByRole("region", { name: "Deployment" });
+  expect(within(mapView).getByRole("button", { name: /RabbitMQ → Percepta/ })).toBeVisible();
+  expect(mapView.querySelector('svg path[data-route="delivery"]')).toBeInTheDocument();
+  expect(mapView.querySelector('svg path[data-route="archive"]')).toBeInTheDocument();
 });

@@ -738,8 +738,6 @@ function SiteDeployment({
   const flow = layout?.edges.find((e) => "flow:" + e.id === selected);
   const compact = !!layout && layout.width > width + 2;
   const edges = layout?.edges || [];
-  const mapEdges = housePlan ? edges.filter(isControlEdge) : edges;
-  const infrastructureEdges = housePlan ? edges.filter(edge => !isControlEdge(edge)) : [];
   const secondaryFlow = flow && isSecondaryInferenceEdge(flow);
   const graphNodes = layout ? [...layout.nodes, ...layout.terminals] : [];
   function edgeName(e: NonNullable<typeof layout>["edges"][number]) {
@@ -752,11 +750,13 @@ function SiteDeployment({
   function edgeButton(e: (typeof edges)[number], listed = false) {
     const observed = !e.planned && activeEdge(e.id);
     const relationship = edgeName(e);
+    const technical = housePlan && !isControlEdge(e);
     return (
       <button
         type="button"
         key={e.id}
         data-planned-route={e.planned || undefined}
+        data-infrastructure={technical || undefined}
         title={e.planned ? "Planned · no execution recorded" : observed ? "Recent evidence for this house" : e.label}
         className={"deployment-edge-label " + (observed ? "observed" : e.channel)}
         style={listed ? undefined : { left: e.x, top: e.y }}
@@ -881,6 +881,7 @@ function SiteDeployment({
                 aria-label={h.destination.name}
                 data-deployment-host={h.destination.id}
                 data-placement={h.destination.placement}
+                data-device-lines={housePlan && h.destination.placement === (assigned?.percepta || "cloud") || undefined}
                 className={
                   "deployment-host" +
                   (hover === h.destination.placement ? " is-drop-target" : "")
@@ -977,7 +978,7 @@ function SiteDeployment({
               aria-hidden="true"
             >
               <defs>
-                {["http", "amqp", "storage", "observed"].map((c) => (
+                {["http", "amqp", "storage", "observed", "infrastructure"].map((c) => (
                   <marker
                     key={c}
                     id={marker + c}
@@ -997,39 +998,32 @@ function SiteDeployment({
                   </marker>
                 ))}
               </defs>
-              {mapEdges.map((e) => (
-                <path
-                  key={e.id}
-                  className={
-                    "deployment-wire " +
-                    (activeEdge(e.id) ? "observed" : e.channel)
-                  }
-                  d={e.path}
-                  fill="none"
-                  strokeWidth="1.6"
-                  strokeDasharray={e.planned ? "4 4" : undefined}
-                  strokeLinejoin="round"
-                  markerEnd={`url(#${marker}${activeEdge(e.id) ? "observed" : e.channel})`}
-                  markerStart={
-                    e.twoWay
-                      ? `url(#${marker}${activeEdge(e.id) ? "observed" : e.channel})`
-                      : undefined
-                  }
-                />
-              ))}
+              {edges.map((e) => {
+                const observed = !e.planned && activeEdge(e.id);
+                const technical = housePlan && !isControlEdge(e);
+                const type = observed ? "observed" : technical ? "infrastructure" : e.channel;
+                const arrow = `url(#${marker}${type})`;
+                return (
+                  <path
+                    key={e.id}
+                    data-route={e.id}
+                    className={"deployment-wire " + type}
+                    d={e.path}
+                    fill="none"
+                    strokeWidth={technical ? 1.25 : 1.6}
+                    strokeDasharray={e.planned ? "4 4" : undefined}
+                    markerEnd={arrow}
+                    markerStart={e.twoWay ? arrow : undefined}
+                  />
+                );
+              })}
             </svg>
             <div className="deployment-routes">
               {compact && <h3>Connections</h3>}
-              {mapEdges.map(e => edgeButton(e, compact))}
+              {edges.map(e => edgeButton(e, compact))}
             </div>
           </div>
         </div>
-      )}
-      {infrastructureEdges.length > 0 && (
-        <details className="deployment-infrastructure-routes">
-          <summary>Infrastructure connections</summary>
-          <div>{infrastructureEdges.map(e => edgeButton(e, true))}</div>
-        </details>
       )}
       {selected === "percepta" && launch && (
         <PerceptaSetup
