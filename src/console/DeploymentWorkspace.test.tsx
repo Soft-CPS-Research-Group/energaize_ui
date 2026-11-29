@@ -279,7 +279,7 @@ it("edits the reserve and fail-safe independently and saves without launching se
   await waitFor(() => expect(screen.queryByText("Saving house plan…")).not.toBeInTheDocument());
   fireEvent.click(within(central).getByRole("button", { name: "Fail-safe supervisor · Not included in plan" }));
   dialog = screen.getByRole("dialog", { name: "Fail-safe supervisor" });
-  fireEvent.click(within(dialog).getByLabelText("Include in house launch"));
+  fireEvent.click(within(dialog).getByLabelText("Include in house deployment"));
   fireEvent.change(within(dialog).getByLabelText("Machine"), { target: { value: "local" } });
   fireEvent.click(within(dialog).getByRole("button", { name: "Save to plan" }));
   await waitFor(() => expect(within(local).getByRole("button", { name: /^Fail-safe supervisor ·/ })).toBeVisible());

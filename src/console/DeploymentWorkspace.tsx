@@ -164,6 +164,7 @@ type Props = {
   siteId: string;
   siteName: string;
   communityName?: string;
+  deployActionLabel?: string;
   chargers?: Charger[];
   navigate: (path: string) => void;
   onCollectionChange?: () => void;
@@ -185,6 +186,7 @@ function SiteDeployment({
   siteId,
   siteName,
   communityName,
+  deployActionLabel,
   chargers = noChargers,
   navigate,
   onCollectionChange,
@@ -650,6 +652,7 @@ function SiteDeployment({
         hostId: host.id,
         revision: draft.revision || "",
         replace: replacement,
+        deployActionLabel,
         services: housePlan ? launchServices.filter(service => service !== "forecasting").map(service => ({
           name: serviceName(service, true),
           destination: map.destinations.find(d => d.placement === assigned[service])?.name,
@@ -848,7 +851,7 @@ function SiteDeployment({
         </div>
       )}
       {map && draft && !error && (housePlan
-        ? <p className="deployment-start">Open Percepta on the map to review and launch the house plan.</p>
+        ? <p className="deployment-start">Open Percepta on the map to review the house deployment.</p>
         : !collector && <p className="deployment-start">Open Percepta on the map to configure inputs and start collection.</p>)}
       {busy && <p role="status">{busy}</p>}
       {!layout || !map || !draft ? (
@@ -1132,7 +1135,7 @@ function SiteDeployment({
                   {selectedNode.component?.status_message && <span>{selectedNode.component.status_message}</span>}
                 </p>}
                 <label className="deployment-plan-inclusion"><input type="checkbox" checked={includeInPlan}
-                  onChange={event => setIncludeInPlan(event.target.checked)} />Include in house launch</label>
+                  onChange={event => setIncludeInPlan(event.target.checked)} />Include in house deployment</label>
                 <label className="deployment-field">Machine <select value={planTarget}
                   onChange={event => setPlanTarget(event.target.value as Placement)}>{placementOptions}</select></label>
               </> : <p>
@@ -1228,7 +1231,7 @@ function SiteDeployment({
                 {selectedNode.component?.status_message && <span>{selectedNode.component.status_message}</span>}
               </p>}
               <label className="deployment-plan-inclusion"><input type="checkbox" checked={includeInPlan}
-                onChange={event => setIncludeInPlan(event.target.checked)} />Include in house launch</label>
+                onChange={event => setIncludeInPlan(event.target.checked)} />Include in house deployment</label>
               <label className="deployment-field">Machine <select value={planTarget}
                 onChange={event => setPlanTarget(event.target.value as Placement)}>{placementOptions}</select></label>
               <button className="btn primary" disabled={!!busy}>Save to plan</button>
@@ -1238,7 +1241,7 @@ function SiteDeployment({
             flow?.id === "verdict" ? (
             <p>
               {housePlan
-                ? "Review and verdict routes are planned. The house launch can prepare the fail-safe supervisor."
+                ? "Review and verdict routes are planned. Deploying the house can start the fail-safe supervisor."
                 : "The fail-safe supervisor is planned to check proposed actions before dispatch. Deployment is not available for this service yet."}
             </p>
           ) : selected === "community" || flow?.id === "sites" ? (
