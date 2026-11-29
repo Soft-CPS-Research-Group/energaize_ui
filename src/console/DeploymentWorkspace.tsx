@@ -833,6 +833,7 @@ function SiteDeployment({
             ref={canvas}
             className="deployment-map"
             data-compact={compact}
+            data-house-plan={housePlan}
             style={{ width: layout.width, height: layout.height }}
           >
             <div

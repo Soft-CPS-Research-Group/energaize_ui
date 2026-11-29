@@ -278,26 +278,32 @@ export function graphLayout(
   language?: string,
 ) {
   const destinations = map.destinations;
+  const extended = supportsHousePlan(draft);
+  const desired = placements(map, draft);
   const cloud = destinations.find((d) => d.placement === "cloud");
   const ordered = [
     ...destinations.filter((d) => d !== cloud),
     ...(cloud ? [cloud] : []),
   ];
   const others = ordered.filter((d) => d !== cloud).length;
-  const gap = 18,
+  const gap = extended ? 26 : 18,
     inset = 3;
-  const localWidth = Math.max(
-    225,
-    Math.min(310, Math.floor(availableWidth * 0.23)),
-  );
+  const mapWidth = extended ? Math.min(1160, availableWidth) : availableWidth;
+  const localWidth = extended
+    ? Math.max(356, Math.min(416, Math.floor(mapWidth * 0.38)))
+    : Math.max(225, Math.min(310, Math.floor(mapWidth * 0.23)));
   const cloudWidth = Math.max(
     550,
-    Math.floor(availableWidth - 2 * inset - others * (localWidth + gap)),
+    Math.floor(mapWidth - 2 * inset - others * (localWidth + gap)),
   );
   let right = inset;
   const hosts: HostBox[] = ordered.map((destination) => {
     const width = destination === cloud ? cloudWidth : localWidth;
-    const host = { destination, x: right, y: 120, width, height: 168 };
+    const host = {
+      destination, x: right, width,
+      y: extended ? 110 : 120,
+      height: extended ? 86 : 168,
+    };
     right += width + gap;
     return host;
   });
@@ -322,8 +328,6 @@ export function graphLayout(
       height: 52,
     });
   }
-  const desired = placements(map, draft);
-  const extended = supportsHousePlan(draft);
   const included = includedServices(draft);
   for (const kind of servicesForDraft(draft)) {
     const host = destinations.find((d) => d.placement === desired[kind]);
@@ -364,7 +368,6 @@ export function graphLayout(
   const backendHost = hosts.find((h) => h.destination === cloud);
   const columns: Record<string, number> = {
     controller: 1,
-    controller_secondary: 1,
     forecasting: 1,
     community: 1,
     access: 1,
@@ -374,7 +377,6 @@ export function graphLayout(
     mongo: 3,
     training: 3,
     supervisor: 5,
-    fail_safe: 5,
     flexibility: 5,
     runtime: 5,
   };
@@ -383,6 +385,12 @@ export function graphLayout(
     hosts.find((h) => h.destination.id === n.destination)!;
   const centerX = (n: GraphNode) => n.x + n.width / 2;
   const centerY = (n: GraphNode) => n.y + n.height / 2;
+  function place(
+    n: GraphNode, h: HostBox, center: number, y: number, width: number, height: number,
+  ) {
+    Object.assign(n, { x: center - width / 2, y, width, height });
+    h.height = Math.max(h.height, y + height - h.y + 25);
+  }
   let nextY = 272;
   function row(kinds: string[], gap: number) {
     const members = nodes.filter((n) => kinds.includes(n.kind));
@@ -392,34 +400,51 @@ export function graphLayout(
         local = h !== backendHost,
         chip = supportingKinds.includes(n.kind);
       const column = local ? h.width / 2 : (h.width * columns[n.kind]) / 6;
-      n.width = chip
+      const width = chip
         ? Math.min(124, h.width / 3 - 30)
         : Math.min(224, local ? h.width - 70 : Math.floor(h.width / 3) - 30);
-      const launchService = extended && (n.kind === "controller" || n.kind === "controller_secondary" || n.kind === "fail_safe");
-      n.height = chip ? 30 : launchService ? 76 : 58;
-      n.x = h.x + column - n.width / 2;
-      n.y = nextY;
-      h.height = Math.max(h.height, n.y + n.height - h.y + 25);
+      place(n, h, h.x + column, nextY, width, chip ? 30 : 58);
     }
     nextY += Math.max(...members.map((n) => n.height)) + gap;
   }
   const collector = node("percepta");
   const localCollector = collector && hostOf(collector) !== backendHost;
+  const supervisor = extended ? "fail_safe" : "supervisor";
+  const safety = node(supervisor);
+  const forecast = node("forecasting");
+  const earlyBroker =
+    extended && localCollector &&
+    (!safety || hostOf(safety) !== backendHost) &&
+    (!forecast || hostOf(forecast) === backendHost);
   if (extended) {
-    if (localCollector && node("controller")?.destination === collector.destination) {
-      row(["controller"], 80);
-      row(["percepta"], 90);
-    } else row(["controller", "percepta"], 86);
-    row(["fail_safe"], 40);
-    row(["controller_secondary"], 72);
+    const primary = node("controller"), secondary = node("controller_secondary");
+    // Both hosts share the inference and control rows. When both runners
+    // share a host, the reserve moves to the next column in that same row.
+    const launchRows = [
+      { offset: 84, members: [primary, secondary] },
+      { offset: 218, members: [collector, safety] },
+    ];
+    for (const { offset, members } of launchRows) {
+      for (const n of members) {
+        if (!n) continue;
+        const host = hostOf(n);
+        const slots = host === backendHost ? 3 : 2;
+        const sharesPrimaryHost = n === secondary && primary?.destination === n.destination;
+        const col = n === safety ? slots - 1 : sharesPrimaryHost ? 1 : 0;
+        const slotWidth = host.width / slots;
+        const width = Math.min(216, Math.floor(slotWidth) - 25);
+        place(n, host, host.x + (col + 0.5) * slotWidth, host.y + offset, width, 76);
+      }
+    }
+    nextY = earlyBroker ? collector.y : 498;
   } else if (localCollector) {
     row(["controller"], 80);
     row(["percepta"], 90);
     row(["supervisor"], 60);
   } else row(["controller", "percepta", "supervisor"], 128);
-  row(["forecasting", "broker"], 112);
-  row(["community", "telemetry", "flexibility"], 86);
-  row(["mongo"], 32);
+  row(["forecasting", "broker"], earlyBroker ? 128 : extended ? 78 : 112);
+  row(["community", "telemetry", "flexibility"], extended ? 64 : 86);
+  row(["mongo"], extended ? 22 : 32);
   row(supportingKinds, 12);
   const community = node("community"),
     runtime = node("runtime");
@@ -449,9 +474,9 @@ export function graphLayout(
         state,
         destination: "external",
         x: host.x + host.width * fraction - terminalWidth / 2,
-        y: 27,
+        y: extended ? 20 : 27,
         width: terminalWidth,
-        height: 50,
+        height: extended ? 62 : 50,
       });
     }
   }
@@ -549,11 +574,12 @@ export function graphLayout(
       );
       return;
     }
+    const review = extended && id === "safety";
     const sign = a.x < b.x ? 1 : -1,
       sx = centerX(a) + sign * a.width * 0.31,
       tx = centerX(b) - sign * b.width * 0.31;
     const anchor = a.y + (above ? 0 : a.height),
-      y = anchor + (above ? -28 : 31);
+      y = anchor + (above ? (review ? -21 : -28) : 31);
     connect(
       id,
       a,
@@ -566,7 +592,7 @@ export function graphLayout(
         [tx, y],
         [tx, anchor],
       ],
-      [(sx + tx) / 2, y],
+      [review ? sx + (tx - sx) * 0.73 : (sx + tx) / 2, y],
       step,
       planned,
     );
@@ -579,23 +605,26 @@ export function graphLayout(
       const sx = centerX(terminal),
         sy = terminal.y + terminal.height,
         railY = 96;
-      const tx = localCollector
-        ? input
-          ? host.x + 12
-          : host.x + host.width - 12
+      const sideRail = extended || localCollector;
+      const railInset = extended ? 6 : 12;
+      const tx = sideRail
+        ? (input ? host.x + railInset : host.x + host.width - railInset)
         : centerX(collector) + (input ? -17 : 17);
-      const targetY = localCollector ? centerY(collector) : collector.y;
+      const targetY = extended && !input
+        ? collector.y + collector.height + 42
+        : sideRail ? centerY(collector) : collector.y;
       const points: Point[] = [
         [sx, sy],
         [sx, railY],
         [tx, railY],
         [tx, targetY],
       ];
-      if (localCollector)
-        points.push([
-          input ? collector.x : collector.x + collector.width,
-          targetY,
-        ]);
+      if (extended && !input) {
+        const port = centerX(collector) - 37;
+        points.push([port, targetY], [port, collector.y + collector.height]);
+      } else if (sideRail) {
+        points.push([input ? collector.x : collector.x + collector.width, targetY]);
+      }
       connect(
         input ? "observations" : "dispatch",
         input ? terminal : collector,
@@ -613,13 +642,11 @@ export function graphLayout(
     parallelPorts("request", "percepta", "controller", "Cycle", true, 2);
     parallelPorts("decision", "controller", "percepta", "Proposal", false, 3);
   }
-  const supervisor = extended ? "fail_safe" : "supervisor";
   if (!extended || included.includes("fail_safe")) {
     parallelPorts("safety", "percepta", supervisor, "Review", true, 4, true);
     parallelPorts("verdict", supervisor, "percepta", "Verdict", false, 5, true);
   }
-  const broker = node("broker"),
-    forecast = node("forecasting");
+  const broker = node("broker");
   if (localCollector && collector && broker) {
     for (const outgoing of [true, false]) {
       const tx = centerX(broker) + (outgoing ? 28 : -28),
@@ -627,13 +654,14 @@ export function graphLayout(
       const lane =
           hostOf(collector).x + hostOf(collector).width + (outgoing ? 12 : 4),
         y = broker.y - (outgoing ? 37 : 74);
-      const points: Point[] = [
-        [collector.x + collector.width, sy],
-        [lane, sy],
-        [lane, y],
-        [tx, y],
-        [tx, broker.y],
-      ];
+      const port = centerX(collector) + (outgoing ? 6 : 32);
+      const brokerPort = earlyBroker ? broker.y + broker.height : broker.y;
+      const track = earlyBroker
+        ? collector.y + collector.height + (outgoing ? 56 : 21)
+        : extended ? broker.y - (outgoing ? 16 : 43) : y;
+      const points: Point[] = extended
+        ? [[port, collector.y + collector.height], [port, track], [tx, track], [tx, brokerPort]]
+        : [[collector.x + collector.width, sy], [lane, sy], [lane, y], [tx, y], [tx, broker.y]];
       connect(
         outgoing ? "cycles" : "delivery",
         outgoing ? collector : broker,
@@ -641,7 +669,7 @@ export function graphLayout(
         outgoing ? "AMQP · cycles" : "AMQP · forecasts",
         "amqp",
         outgoing ? points : points.reverse(),
-        [(lane + tx) / 2, y],
+        [((extended ? port : lane) + tx) / 2, track],
         outgoing ? undefined : 1,
       );
     }

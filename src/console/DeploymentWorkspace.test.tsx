@@ -461,3 +461,38 @@ it("previews the control sequence for a house without inference and sends no ope
   expect(within(preview).getByText("Simulated only")).toBeVisible();
   expect(calls.mock.calls.filter(([,init])=>init?.method && init.method!=="GET")).toHaveLength(0);
 });
+
+it("aligns both inference roles and fits the controls on their assigned machines", () => {
+  const controls = ["percepta", "controller", "controller_secondary", "fail_safe"] as const;
+  for (let mask = 0; mask < 16; mask++) {
+    const assigned: Draft["services"] = {
+      ...initial.services, controller_secondary: "cloud", fail_safe: "cloud",
+    };
+    controls.forEach((kind, index) => {
+      assigned[kind] = mask & (1 << index) ? "local" : "cloud";
+    });
+    const layout = graphLayout(data, { ...initial, revision: "saved", services: assigned }, "telemetry", 1370);
+    const find = (kind: string) => layout.nodes.find((node) => node.kind === kind)!;
+    const [primary, secondary, percepta, failSafe] = [
+      find("controller"), find("controller_secondary"), find("percepta"), find("fail_safe"),
+    ];
+    expect(primary.y).toBe(secondary.y);
+    expect(percepta.y).toBe(failSafe.y);
+    expect(failSafe.destination).toBe(assigned.fail_safe === "local" ? "pi" : "cloud");
+    if (primary.destination === secondary.destination) {
+      expect(primary.x + primary.width).toBeLessThan(secondary.x);
+    }
+    if (percepta.destination === failSafe.destination) {
+      expect(percepta.x + percepta.width).toBeLessThan(failSafe.x);
+    }
+    if (assigned.percepta === "local" && assigned.fail_safe === "local") {
+      expect(find("broker").y).toBe(percepta.y);
+    }
+    for (const node of layout.nodes) {
+      const host = layout.hosts.find(({ destination }) => destination.id === node.destination)!;
+      expect(node.x).toBeGreaterThan(host.x);
+      expect(node.x + node.width).toBeLessThan(host.x + host.width);
+      expect(node.y + node.height).toBeLessThan(host.y + host.height);
+    }
+  }
+});

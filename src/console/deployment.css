@@ -670,9 +670,13 @@ span.deployment-edge-label, span.deployment-edge-label:hover { cursor: default; 
 .deployment-workspace {max-width:none;min-width:0}
 .deployment-scroll {padding:3px 0 12px;max-width:100%}
 .deployment-map {margin:0}
+.deployment-map[data-house-plan="true"] {margin-inline:auto}
+.deployment-map[data-house-plan="true"] .deployment-host > header {height:64px;padding-block:11px}
+.deployment-map[data-house-plan="true"] .deployment-host-status {min-width:78px;white-space:nowrap}
 .deployment-heading {margin-bottom:12px}
 .deployment-map .deployment-node {padding:7px 11px;gap:9px;justify-content:flex-start}
 .deployment-map .deployment-node strong {font-size:14px;font-weight:600}
+.deployment-map[data-house-plan="true"] :is(.deployment-external, .deployment-host[data-placement="local"]) .deployment-node strong {font-size:13px;line-height:1.18}
 .deployment-map .deployment-node small {font-size:11px;line-height:1.25}
 .deployment-node .deployment-service-icon {width:33px;height:34px;flex:0 0 33px}
 .deployment-node .deployment-service-icon svg {width:21px;height:21px}
