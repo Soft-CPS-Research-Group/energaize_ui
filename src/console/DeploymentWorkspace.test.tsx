@@ -463,13 +463,14 @@ it("previews the control sequence for a house without inference and sends no ope
 
 it("keeps the controls on their assigned machines and routes every placement orthogonally", () => {
   const controls = ["percepta", "controller", "controller_secondary", "fail_safe"] as const;
-  for (let mask = 0; mask < 16; mask++) {
+  for (let mask = 0; mask < 32; mask++) {
     const assigned: Draft["services"] = {
       ...initial.services, controller_secondary: "cloud", fail_safe: "cloud",
     };
     controls.forEach((kind, index) => {
       assigned[kind] = mask & (1 << index) ? "local" : "cloud";
     });
+    assigned.forecasting = mask & 16 ? "local" : "cloud";
     const layout = graphLayout(data, {
       ...initial, revision: "saved", services: assigned,
       included_services: [...controls, "forecasting"],
@@ -490,8 +491,23 @@ it("keeps the controls on their assigned machines and routes every placement ort
       const center = (n: { x: number; width: number }) => n.x + n.width / 2;
       const [sensors, actuators] = layout.terminals;
       expect((center(sensors) + center(actuators)) / 2).toBeCloseTo(center(percepta));
-      expect(center(percepta)).toBeGreaterThan(gateway.x + gateway.width * 0.4);
-      expect(center(find("broker"))).toBeGreaterThan(server.x + server.width * 0.7);
+      expect(center(percepta)).toBeCloseTo(center(gateway));
+      const broker = find("broker");
+      for (const id of ["delivery", "cycles"]) {
+        const edge = layout.edges.find(e => e.id === id)!;
+        const points = edge.path.slice(2).split(" L ").map(point => point.split(" ").map(Number));
+        expect(points).toHaveLength(3);
+        const [x, y] = id === "delivery" ? points[0] : points[2];
+        expect(x).toBeCloseTo(broker.x + broker.width);
+        expect(y).toBeGreaterThan(broker.y);
+        expect(y).toBeLessThan(broker.y + broker.height);
+      }
+      if (failSafe.destination === gateway.destination.id) {
+        if (assigned.forecasting === "cloud") expect(broker.y - percepta.y).toBeLessThan(percepta.height);
+        const localRunners = [primary, secondary].filter(n => n.destination === gateway.destination.id);
+        if (localRunners.length) expect(localRunners[0].y).toBe(percepta.y);
+        for (const n of localRunners) expect(n.x + n.width).toBeLessThan(percepta.x);
+      }
     }
     if (primary.destination === secondary.destination) {
       expect(primary.x).toBe(secondary.x);
@@ -509,7 +525,7 @@ it("keeps the controls on their assigned machines and routes every placement ort
       points.slice(1).forEach(([x, y], i) => {
         const [px, py] = points[i];
         expect(x === px || y === py, edge.id).toBe(true);
-        if (!edge.step) return;
+        if (!edge.step && edge.id !== "cycles" && edge.id !== "delivery") return;
         for (const n of layout.nodes) {
           const crosses = x === px
             ? x > n.x && x < n.x + n.width && Math.min(y, py) < n.y + n.height && Math.max(y, py) > n.y

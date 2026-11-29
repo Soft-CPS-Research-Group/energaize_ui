@@ -293,7 +293,7 @@ export function graphLayout(
     ? Math.floor((mapWidth - minServerWidth - 2 * inset) / gateways.length - gap)
     : mapWidth;
   const localWidth = extended
-    ? Math.max(450, Math.min(595, gatewayBudget, Math.floor(mapWidth * 0.47)))
+    ? Math.max(510, Math.min(645, gatewayBudget, Math.floor(mapWidth * 0.51)))
     : Math.max(225, Math.min(310, Math.floor(mapWidth * 0.23)));
   const cloudWidth = Math.max(
     minServerWidth,
@@ -390,11 +390,7 @@ export function graphLayout(
   const centerY = (n: GraphNode) => n.y + n.height / 2;
   const collector = node("percepta");
   const localCollector = collector && hostOf(collector) !== backendHost;
-  const brokerNearGateway = distributed && !!localCollector;
-  if (brokerNearGateway) {
-    // Keep the broker and its archive in the server column facing the gateway.
-    Object.assign(columns, { broker: 5, telemetry: 5, mongo: 5, flexibility: 3 });
-  }
+  const crossHostPercepta = distributed && !!localCollector;
   function place(
     n: GraphNode, h: HostBox, center: number, y: number, width: number, height: number,
   ) {
@@ -409,10 +405,11 @@ export function graphLayout(
       const h = hostOf(n),
         local = h !== backendHost,
         chip = supportingKinds.includes(n.kind);
-      const column = local ? h.width / 2 : (h.width * columns[n.kind]) / 6;
+      const gatewayForecast = crossHostPercepta && local && n.kind === "forecasting";
+      const column = local ? (gatewayForecast ? h.width - 112 : h.width / 2) : (h.width * columns[n.kind]) / 6;
       const width = chip
         ? Math.min(124, h.width / 3 - 30)
-        : Math.min(224, local ? h.width - 70 : Math.floor(h.width / 3) - 30);
+        : Math.min(gatewayForecast ? 184 : 224, local ? h.width - 70 : Math.floor(h.width / 3) - 30);
       place(n, h, h.x + column, nextY, width, chip ? 30 : 58);
     }
     nextY += Math.max(...members.map((n) => n.height)) + gap;
@@ -426,45 +423,60 @@ export function graphLayout(
   const controlHeight = 64;
   const inferenceRow = 108;
   const runners = [primary, secondary].filter((n): n is GraphNode => !!n);
+  const hasLocalRunner = !!collector && runners.some(n => n.destination === collector.destination);
+  const safetyOnServer = crossHostPercepta && safety?.destination === backendHost?.destination.id;
   if (extended) {
     for (const host of hosts) {
       const server = host === backendHost;
       const controlWidth = server
-        ? Math.min(216, Math.floor(host.width / 3) - (brokerNearGateway ? 18 : 68))
-        : Math.min(184, Math.round(host.width * 0.32 + 4));
+        ? Math.min(216, Math.floor(host.width / 3) - (crossHostPercepta ? 18 : 68))
+        : Math.min(178, Math.floor((host.width - 84) / 3));
       const onHost = (n?: GraphNode) => n?.destination === host.destination.id;
-      const gatewayCenter = host.x + host.width * 0.43;
-      const right = host.x + (server ? host.width * 5 / 6 : host.width - 87);
       if (collector && onHost(collector)) {
-        const center = server ? host.x + host.width / 2 : gatewayCenter;
-        place(collector, host, center, controlTop, controlWidth, controlHeight);
+        place(collector, host, host.x + host.width / 2, controlTop, controlWidth, controlHeight);
       }
       if (safety && onHost(safety)) {
         const safetyWidth = server ? controlWidth : Math.min(154, Math.round(host.width * 0.28));
+        const right = host.x + (server ? host.width * 5 / 6 : host.width - safetyWidth / 2 - 12);
         place(safety, host, right, controlTop, safetyWidth, controlHeight);
       }
       const runnerX = server
-        ? (brokerNearGateway ? right : host.x + host.width / 6)
-        : gatewayCenter;
-      const start = server && (!brokerNearGateway || !onHost(safety)) ? 0 : 1;
+        ? host.x + host.width * (crossHostPercepta ? 5 / 6 : 1 / 6)
+        : host.x + controlWidth / 2 + 14;
+      let start = server ? 0 : 1;
+      if (crossHostPercepta) {
+        // A local inference gets the slot beside Percepta. A remote one
+        // uses the next row so its arrows can pass below that local card.
+        start = server ? Number(hasLocalRunner) + Number(safetyOnServer) : Number(safetyOnServer);
+      } else if (localCollector && onHost(collector)) {
+        start = 0;
+      }
       runners.filter(onHost).forEach((n, index) => {
         place(n, host, runnerX, controlTop + (start + index) * inferenceRow, controlWidth, controlHeight);
       });
     }
-    nextY = Math.max(controlTop + controlHeight, ...runners.map(n => n.y + n.height)) + (brokerNearGateway ? 80 : 100);
+    nextY = Math.max(controlTop + controlHeight, ...runners.map(n => n.y + n.height)) + 100;
   } else if (localCollector) {
     row(["controller"], 80);
     row(["percepta"], 90);
     row(["supervisor"], 60);
   } else row(["controller", "percepta", "supervisor"], 128);
-  row(["forecasting", "broker"], extended ? 100 : 112);
+  if (crossHostPercepta && !safetyOnServer && forecast?.destination === backendHost?.destination.id) {
+    nextY = controlTop + 63;
+  }
+  row(["forecasting", "broker"], crossHostPercepta ? 94 : extended ? 100 : 112);
+  if (crossHostPercepta) {
+    nextY = Math.max(nextY, ...runners.filter(n => hostOf(n) === backendHost).map(n => n.y + n.height + 50));
+  }
   row(["community", "telemetry", "flexibility"], extended ? 66 : 86);
   row(["mongo"], extended ? 20 : 32);
   row(supportingKinds, 12);
   const broker = node("broker");
-  if (brokerNearGateway && collector && broker) {
+  if (crossHostPercepta && collector && broker) {
     const gateway = hostOf(collector);
-    gateway.height = Math.max(gateway.height, broker.y + 25 - gateway.y);
+    const crossHostBottom = Math.max(broker.y + broker.height,
+      ...runners.filter(n => n.destination !== gateway.destination.id).map(n => n.y + 46));
+    gateway.height = Math.max(gateway.height, crossHostBottom + 25 - gateway.y);
   }
   const community = node("community"),
     runtime = node("runtime");
@@ -624,27 +636,36 @@ export function graphLayout(
   }
   function serviceRelationship(
     id: string, from: GraphNode, to: GraphNode, label: string, channel: Edge["channel"],
-    below = 22,
   ) {
     const side = Math.sign(centerX(to) - centerX(from));
     const startX = centerX(from) + side * from.width / 2;
     const endX = centerX(to) - side * to.width / 2;
     const y = centerY(from);
-    if (Math.abs(endX - startX) >= 108) {
+    if (from.destination === to.destination && Math.abs(endX - startX) >= 108) {
       connect(id, from, to, label, channel, [[startX, y], [endX, y]], [(startX + endX) / 2, y]);
       return;
     }
     const bottom = from.y + from.height;
     const sx = centerX(from) + side * from.width * 0.31;
     const tx = centerX(to) - side * to.width * 0.31;
-    const track = bottom + below;
+    const track = bottom + 22;
     connect(id, from, to, label, channel,
       [[sx, bottom], [sx, track], [tx, track], [tx, bottom]], [(sx + tx) / 2, track]);
   }
+  const activeRunners = runners.filter(n => included.includes(n.kind as InferenceService));
+  const brokerPortY = (n: GraphNode, cycle: boolean) => n.y + (cycle ? 34 : 15);
+  const leftTracks = crossHostPercepta && collector && broker ? [
+    brokerPortY(broker, false), brokerPortY(broker, true),
+    ...activeRunners.filter(n => n.y > collector.y).flatMap(n => [n.y + 18, n.y + 46]),
+  ].sort((a, b) => a - b) : [];
+  function leftFromPercepta(n: GraphNode, target: Point): Point[] {
+    // Order the bottom ports from left to right by the height of their
+    // destination. Each lower horizontal span clears the preceding legs.
+    const x = n.x + 12 + 18 * leftTracks.indexOf(target[1]);
+    return [[x, n.y + n.height], [x, target[1]], target];
+  }
   if (extended && collector) {
-    const routes = runners
-      .filter(n => included.includes(n.kind as InferenceService))
-      .flatMap(runner => [false, true].map(response => ({ runner, response })));
+    const routes = activeRunners.flatMap(runner => [false, true].map(response => ({ runner, response })));
     const sideRoutes = routes
       .filter(({ runner }) => runner.y !== collector.y && centerX(runner) !== centerX(collector))
       .sort((a, b) => a.runner.y - b.runner.y);
@@ -663,6 +684,11 @@ export function graphLayout(
         points = [[origin, runnerY], [runnerX, runnerY]];
         label = [(origin + runnerX) / 2, runnerY];
         stepOnly = Math.abs(runnerX - origin) < (response ? 84 : 66);
+      } else if (leftTracks.length && side < 0) {
+        points = leftFromPercepta(collector, [runnerX, runnerY]);
+        const fromX = points[0][0];
+        label = [(fromX + runnerX) / 2, runnerY];
+        stepOnly = fromX - runnerX < (response ? 84 : 66);
       } else if (runner === localStack[0]) {
         const x = centerX(collector) + (response ? 37 : -37);
         points = [[x, collectorBottom], [x, runner.y]];
@@ -762,15 +788,11 @@ export function graphLayout(
       const track = broker.y - (outgoing ? 25 : 52);
       let points: Point[] = [[port, bottom], [target, broker.y]];
       let label: Point = [target, track];
-      if (localCollector) {
-        // The AMQP pair exits to the right of the local inference stack
-        // and crosses to the broker below the control links.
-        const edge = collector.x + collector.width;
-        const rail = edge + (outgoing ? 29 : 15);
-        const turn = bottom + (outgoing ? 12 : 27);
-        const origin = edge - (outgoing ? 11 : 26);
-        points = [[origin, bottom], [origin, turn], [rail, turn], [rail, track], [target, track], [target, broker.y]];
-        label = [(rail + target) / 2, track];
+      if (crossHostPercepta) {
+        const x = broker.x + broker.width;
+        const y = brokerPortY(broker, outgoing);
+        points = leftFromPercepta(collector, [x, y]);
+        label = [(points[0][0] + x) / 2, y];
       }
       connect(
         outgoing ? "cycles" : "delivery", outgoing ? collector : broker, outgoing ? broker : collector,
@@ -886,7 +908,7 @@ export function graphLayout(
   );
   const telemetry = node("telemetry"), flexibility = node("flexibility");
   if (extended && telemetry && flexibility) {
-    serviceRelationship("flex-history", telemetry, flexibility, "Charger history", "http", brokerNearGateway ? 50 : 22);
+    serviceRelationship("flex-history", telemetry, flexibility, "Charger history", "http");
   } else {
     parallelPorts("flex-history", "telemetry", "flexibility", "Charger history", false);
   }

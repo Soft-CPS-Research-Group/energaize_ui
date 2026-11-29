@@ -860,7 +860,6 @@ function SiteDeployment({
             className="deployment-map"
             data-compact={compact}
             data-house-plan={housePlan}
-            data-broker-at-boundary={housePlan && assigned?.percepta === "local" && layout.hosts.length > 1 || undefined}
             style={{ width: layout.width, height: layout.height }}
           >
             <div

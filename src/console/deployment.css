@@ -678,10 +678,6 @@ span.deployment-edge-label, span.deployment-edge-label:hover { cursor: default; 
   margin-right: auto;
 }
 .deployment-map[data-house-plan="true"][data-compact="false"] .deployment-backends-footer {inset-inline: auto 10px}
-.deployment-map[data-broker-at-boundary][data-compact="false"] .deployment-backends-footer {
-  inset-inline: 50% auto;
-  transform: translateX(-50%);
-}
 .deployment-heading {margin-bottom:12px}
 .deployment-map .deployment-node {padding:7px 11px;gap:9px;justify-content:flex-start}
 .deployment-map .deployment-node strong {font-size:14px;font-weight:600}
