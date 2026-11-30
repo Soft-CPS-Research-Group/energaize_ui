@@ -711,17 +711,27 @@ function SiteDeployment({
     (d) => d.placement === assigned?.controller,
   );
   const catalogDevice=selectedHost?.selectable_inference_device ? device : undefined;
-  const [catalog,setCatalog]=useState<{key:string;models:string[]}>();
-  const catalogKey=selected==="controller" && assigned ? base+"/model-catalog?"+new URLSearchParams({placement:assigned.controller,...(catalogDevice?{device:catalogDevice}:{})}) : "";
-  useEffect(()=>{
-    if(!catalogKey)return;
-    const abort=new AbortController();
-    void runtimeRequest<string[]>(catalogKey,{signal:abort.signal}).then(models=>{
-      if(!abort.signal.aborted)setCatalog({key:catalogKey,models});
-    }).catch(()=>{if(!abort.signal.aborted)setCatalog(undefined);});
-    return ()=>abort.abort();
-  },[catalogKey]);
-  const inputs=useModelInputs(siteId, assigned?.controller, selected==="controller" ? model : "", selectedHost?.selectable_inference_device ? device : undefined);
+  const [catalog, setCatalog] = useState<{ key: string; models: string[]; error?: string }>();
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
+  const catalogKey = selected === "controller" && assigned
+    ? base + "/model-catalog?" + new URLSearchParams({
+        placement: assigned.controller, ...(catalogDevice ? { device: catalogDevice } : {}),
+      })
+    : "";
+  useEffect(() => {
+    if (!catalogKey) return;
+    const abort = new AbortController();
+    setCatalog(undefined);
+    runtimeRequest<string[]>(catalogKey, { signal: abort.signal }).then(models => {
+      if (!abort.signal.aborted) setCatalog({ key: catalogKey, models });
+    }).catch((err: Error) => {
+      if (!abort.signal.aborted) setCatalog({ key: catalogKey, models: [], error: err.message });
+    });
+    return () => abort.abort();
+  }, [catalogKey, catalogAttempt]);
+  const destinationCatalog = catalog?.key === catalogKey ? catalog : undefined;
+  const selectedBundle = destinationCatalog?.models.includes(model) ? model : "";
+  const inputs = useModelInputs(siteId, assigned?.controller, selectedBundle, catalogDevice);
   const close = () => {
     if (!busy) {
       select(null);
@@ -1068,10 +1078,10 @@ function SiteDeployment({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (assigned && inputs?.report?.ready)
+                if (assigned && selectedBundle && inputs?.report?.ready)
                   void run("Deploying and connecting inference…", async () => {
                     const saved = await persist(assigned, device);
-                    const bound = await bindModel(siteId, saved, model);
+                    const bound = await bindModel(siteId, saved, selectedBundle);
                     if (live.current) setDraft(bound);
                     if (collector)
                       await applyCollector(siteId, bound, collector);
@@ -1086,19 +1096,19 @@ function SiteDeployment({
                   : "Private HTTPS route"}
               </p>
               <label className="deployment-field">
-                Algorithm
-                <input
-                  required
-                  maxLength={40}
-                  pattern="[a-z][a-z0-9\-]{0,39}"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  list={marker + "models"}
-                />
+                Inference bundle
+                <select required value={selectedBundle} disabled={!destinationCatalog?.models.length}
+                  onChange={e => setModel(e.target.value)}>
+                  <option value="">Select a bundle</option>
+                  {destinationCatalog?.models.map(name => <option key={name} value={name}>{name}</option>)}
+                </select>
               </label>
-              <datalist id={marker + "models"}>
-                {[...new Set([...(catalog?.key===catalogKey?catalog.models:[]),...(map?.components.flatMap(c=>c.inference_model?[c.inference_model]:[]) || [])])].map(name=><option key={name} value={name}/>)}
-              </datalist>
+              {!destinationCatalog && <p role="status">Loading bundles for this house…</p>}
+              {destinationCatalog?.error
+                ? <p role="alert">{destinationCatalog.error} <button type="button" className="btn"
+                    onClick={() => setCatalogAttempt(n => n + 1)}>Retry</button></p>
+                : destinationCatalog && !destinationCatalog.models.length &&
+                  <p role="status">No bundles are installed for this house at this destination.</p>}
               {selectedHost?.selectable_inference_device && (
                 <label className="deployment-field">
                   Execution
@@ -1111,8 +1121,8 @@ function SiteDeployment({
                   </select>
                 </label>
               )}
-              {model && <ModelInputReport report={inputs?.report} error={inputs?.error} onReview={()=>open("percepta")}/>}
-              <button className="btn primary" disabled={!!busy || !inputs?.report?.ready}>
+              {selectedBundle && <ModelInputReport report={inputs?.report} error={inputs?.error} onReview={()=>open("percepta")}/>}
+              <button className="btn primary" disabled={!!busy || !selectedBundle || !inputs?.report?.ready}>
                 Deploy and connect
               </button>
             </form>

@@ -101,7 +101,7 @@ const initial: Draft = {
   blockers: ["Final service contracts are pending."],
 };
 
-function setup(map = data, draft = initial, fail = false) {
+function setup(map = data, draft = initial, fail = false, bundles = ["community", "smart"]) {
   const calls = vi.fn(async (url: string, init?: RequestInit) => {
     const path = new URL(url, "http://localhost").pathname;
     const empty = {
@@ -115,6 +115,10 @@ function setup(map = data, draft = initial, fail = false) {
     };
     if (path === "/access-api/api/health" || path === "/ai-training-api/health")
       return Response.json({ status: "ok" });
+    if (path.endsWith("/model-catalog")) return Response.json(bundles);
+    if (path.endsWith("/model-inputs")) return Response.json({
+      bundle: "smart", revision: "1", ready: true, inputs: [],
+    });
     if (path.endsWith("/deployment-draft") && init?.method === "PUT") {
       if (fail)
         return new Response(
@@ -245,9 +249,15 @@ it("only checks the machine whose refresh button was pressed", async () => {
   );
 });
 it("exposes model selection, forecast settings and collection setup from the map", async () => {
-  setup();
+  const calls = setup();
   fireEvent.click(await screen.findByRole("button", { name: /^Inference ·/ }));
-  expect(screen.getByLabelText("Algorithm")).toBeVisible();
+  const picker = screen.getByRole("combobox", { name: "Inference bundle" });
+  expect(await within(picker).findByRole("option", { name: "smart" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Deploy and connect" })).toBeDisabled();
+  fireEvent.change(picker, { target: { value: "smart" } });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Deploy and connect" })).toBeEnabled());
+  expect(calls.mock.calls.some(([url]) => url.includes("/sites/house/model-inputs?") && url.includes("model_id=smart"))).toBe(true);
+  expect(calls.mock.calls.some(([, init]) => ["PUT", "POST"].includes(init?.method || "GET"))).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   fireEvent.click(screen.getByRole("button", { name: /^Forecasting ·/ }));
   expect(
@@ -405,4 +415,12 @@ it("previews the control sequence for a house without inference and sends no ope
   }
   expect(within(preview).getByText("Simulated only")).toBeVisible();
   expect(calls.mock.calls.filter(([,init])=>init?.method && init.method!=="GET")).toHaveLength(0);
+});
+
+it("disables deployment when the house destination has no bundles", async () => {
+  setup(data, initial, false, []);
+  fireEvent.click(await screen.findByRole("button", { name: /^Inference ·/ }));
+  expect(await screen.findByText("No bundles are installed for this house at this destination.")).toBeVisible();
+  expect(screen.getByRole("combobox", { name: "Inference bundle" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Deploy and connect" })).toBeDisabled();
 });
