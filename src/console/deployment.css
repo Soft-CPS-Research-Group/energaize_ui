@@ -643,6 +643,17 @@ span.deployment-edge-label, span.deployment-edge-label:hover { cursor: default; 
 .deployment-node .deployment-service-icon {position:relative}
 .deployment-signal {position:absolute;width:7px;height:7px;right:-2px;top:-2px;border-radius:50%;background:var(--line);outline:2px solid var(--surface)}
 .deployment-signal.active {background:#29945c}
+.deployment-node[data-service-tone="warning"] small, .deployment-service-status[data-service-tone="warning"] {color:light-dark(#855d19,#f1c670)}
+.deployment-node[data-service-tone="warning"] .deployment-signal {background:light-dark(#c28a28,#f1c670)}
+.deployment-node[data-service-tone="error"] small, .deployment-service-status[data-service-tone="error"] {color:light-dark(#9c3936,#f3a39c)}
+.deployment-node[data-service-tone="error"] .deployment-signal {background:light-dark(#c75046,#f3a39c)}
+.deployment-service-status {display:grid;gap:4px}
+.deployment-plan-inclusion {display:flex;align-items:center;gap:8px;margin:12px 0}
+.percepta-launch-services {margin:16px 0}
+.percepta-launch-services h4 {margin:0}
+.percepta-launch-services ul {margin:6px 0 0;padding:0;list-style:none}
+.percepta-launch-services li {display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 14px;padding:7px 0;border-bottom:1px solid var(--line)}
+.percepta-launch-services li span {color:var(--muted)}
 .deployment-node[data-arrived] .deployment-signal.active {animation:deployment-pulse .85s ease-out 2}
 @keyframes deployment-pulse {0%,55%{box-shadow:0 0 0 0 #29945c55}100%{box-shadow:0 0 0 5px #29945c00}}
 @media(prefers-reduced-motion:reduce){.deployment-node[data-arrived] .deployment-signal.active{animation:none}}
@@ -659,9 +670,18 @@ span.deployment-edge-label, span.deployment-edge-label:hover { cursor: default; 
 .deployment-workspace {max-width:none;min-width:0}
 .deployment-scroll {padding:3px 0 12px;max-width:100%}
 .deployment-map {margin:0}
+.deployment-map[data-house-plan="true"] {margin-inline:auto}
+.deployment-map[data-house-plan="true"] .deployment-host > header {height:64px;padding-block:11px}
+.deployment-map[data-house-plan="true"] .deployment-host-status {min-width:78px;white-space:nowrap}
+.deployment-map[data-compact="false"] .deployment-host[data-placement="local"][data-device-lines] .deployment-host-identity {
+  max-width: 92px;
+  margin-right: auto;
+}
+.deployment-map[data-house-plan="true"][data-compact="false"] .deployment-backends-footer {inset-inline: auto 10px}
 .deployment-heading {margin-bottom:12px}
 .deployment-map .deployment-node {padding:7px 11px;gap:9px;justify-content:flex-start}
 .deployment-map .deployment-node strong {font-size:14px;font-weight:600}
+.deployment-map[data-house-plan="true"] :is(.deployment-external, .deployment-host[data-placement="local"]) .deployment-node strong {font-size:13px;line-height:1.18}
 .deployment-map .deployment-node small {font-size:11px;line-height:1.25}
 .deployment-node .deployment-service-icon {width:33px;height:34px;flex:0 0 33px}
 .deployment-node .deployment-service-icon svg {width:21px;height:21px}
@@ -754,9 +774,6 @@ span.deployment-edge-label, span.deployment-edge-label:hover { cursor: default; 
 .energy-latest-values small i {display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
 .energy-latest-values strong {font-variant-numeric:tabular-nums}
 .house-energy .telemetry-series-legend {margin:14px 0}
-.house-energy .telemetry-series-legend i { width:14px;height:2px;border-radius:1px }
-.house-energy[data-house-energy-view="energy"] .telemetry-series-legend i { width:7px;height:10px }
-.house-chart-context { display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 8px;font-size:11px;color:var(--muted) }
 .equipment-loading,.sites-path>div {display:flex;align-items:center;gap:12px}
 .evidence-group>header img,.equipment-loading img,.sites-path img {width:36px;height:36px;object-fit:contain}
 .sites-path {display:flex;flex-wrap:wrap;gap:20px 40px;border-block:1px solid var(--line);padding:16px 0}
@@ -787,3 +804,16 @@ span.deployment-edge-label, span.deployment-edge-label:hover { cursor: default; 
 .equipment-source-list .equipment-source-reference {font-family:var(--font-mono,monospace);font-size:11px}
 .equipment-source-output {text-align:right}
 .equipment-source-output code {font-size:12px}
+
+.deployment-map[data-house-plan="true"] .deployment-step {
+  width: auto;
+  min-width: 16px;
+  padding-inline: 4px;
+  box-sizing: border-box;
+}
+.deployment-map[data-house-plan="true"] .deployment-edge-label[data-planned-route] {
+  border-style: dashed;
+}
+.deployment-edge-label[data-step-only] .deployment-step {margin-right: 0}
+.deployment-wire.infrastructure { stroke: var(--muted); }
+.deployment-edge-label[data-infrastructure]:not(.observed) { color: var(--muted); }

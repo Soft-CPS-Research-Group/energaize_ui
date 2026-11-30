@@ -1,5 +1,8 @@
-export type Service = "percepta" | "controller" | "forecasting";
+export type InferenceService = "controller" | "controller_secondary";
+export type Service = "percepta" | InferenceService | "forecasting" | "fail_safe";
 export type Placement = "cloud" | "local";
+export type ServicePlacements = Record<"percepta" | "controller" | "forecasting", Placement> &
+  Partial<Record<"controller_secondary" | "fail_safe", Placement>>;
 export type ConnectionId = "inference" | "forecasting" | "broker" | "mongo";
 export interface Check {
   state: string;
@@ -23,6 +26,7 @@ export interface Component {
   destination_id: string;
   planned_destination_id: string;
   state: string;
+  status_message?: string | null;
   health?: string | null;
   instance_id?: string | null;
   container_id?: string | null;
@@ -62,13 +66,15 @@ export interface Draft {
   current_base_revision: string | null;
   updated_at: string | null;
   stale: boolean;
-  services: Record<Service, Placement>;
+  services: ServicePlacements;
   included_services?: Service[];
   connections: Partial<Record<ConnectionId, Connection>>;
   launch_available: boolean;
   percepta_host_id?: string | null;
   blockers: string[];
   inference_device?: "cpu" | "gpu" | null;
+  secondary_inference_device?: "cpu" | "gpu" | null;
+  inference_models?: Partial<Record<InferenceService, string>> | null;
   inference_binding?: {
     model_id: string;
     instance_id: string;
@@ -77,12 +83,21 @@ export interface Draft {
   } | null;
 }
 export const services: Service[] = ["percepta", "controller", "forecasting"];
-export const includedServices = (draft: Draft) =>
-  draft.included_services ?? services;
+const firstHouseLaunch: Service[] = ["percepta", "controller", "fail_safe"];
+export const supportsHousePlan = (draft: Draft) =>
+  !!(draft.services.controller_secondary || draft.services.fail_safe);
+export const servicesForDraft = (draft: Draft): Service[] =>
+  supportsHousePlan(draft) ? [...services, "controller_secondary", "fail_safe"] : services;
+export const includedServices = (draft: Draft) => {
+  if (supportsHousePlan(draft) && !draft.revision && !draft.included_services?.length) return firstHouseLaunch;
+  return draft.included_services ?? services;
+};
 export const names: Record<string, string> = {
   supervisor: "Fail-safe supervisor",
+  fail_safe: "Fail-safe supervisor",
   percepta: "Percepta",
   controller: "Inference",
+  controller_secondary: "Secondary inference",
   forecasting: "Forecasting",
   backend: "Platform backends",
   broker: "RabbitMQ",
@@ -96,6 +111,8 @@ export const names: Record<string, string> = {
   sensors: "Sensors & meters",
   actuators: "Actuators",
 };
+export const serviceName = (kind: Service, extended: boolean) =>
+  kind === "controller" && extended ? "Primary inference" : names[kind];
 export const sharedServices: Record<
   string,
   { role: string; description: string }
@@ -163,7 +180,16 @@ export const stateName = (state: string) =>
     missing: "Container missing",
     simulation: "Simulation",
     unknown: "Unknown",
+    awaiting_algorithm: "Awaiting algorithm",
+    awaiting_configuration: "Awaiting configuration",
+    waiting_for_context: "Waiting for context",
+    starting: "Starting",
+    ready: "Ready",
+    deployment_failed: "Deployment failed",
   })[state] || state.replaceAll("_", " ");
+export const serviceTone = (state?: string) =>
+  state === "deployment_failed" ? "error" :
+  state === "awaiting_algorithm" || state === "awaiting_configuration" || state === "waiting_for_context" ? "warning" : undefined;
 export const stamp = (s?: string | null) =>
   s
     ? new Date(s).toLocaleString("en-GB", {
@@ -179,6 +205,7 @@ export interface GraphNode {
   name: string;
   destination: string;
   state: string;
+  tone?: ReturnType<typeof serviceTone>;
   component?: Component;
   instances?: Component[];
   x: number;
@@ -206,26 +233,39 @@ export interface Edge {
   path: string;
   x: number;
   y: number;
+  stepOnly?: boolean;
 }
+const controlEdges = new Set([
+  "observations", "request", "decision", "secondary-request", "secondary-decision",
+  "safety", "verdict", "dispatch",
+]);
+export const isControlEdge = (edge: Edge) => controlEdges.has(edge.id);
+export const isSecondaryInferenceEdge = (edge: Edge) =>
+  edge.id === "secondary-request" || edge.id === "secondary-decision";
+
 export function placements(
   map: DeploymentMap,
   draft: Draft,
-): Record<Service, Placement> {
+): ServicePlacements {
   const local = map.destinations.find((d) => d.placement === "local");
-  const result: Record<Service, Placement> = {
+  const result: ServicePlacements = {
     percepta: local ? "local" : "cloud",
     controller: local ? "local" : "cloud",
     forecasting: "cloud",
   };
-  for (const kind of services) {
+  const extended = supportsHousePlan(draft);
+  for (const kind of servicesForDraft(draft)) {
     const actual = map.components.find((c) => c.kind === kind && !c.planned);
     const location = map.destinations.find(
       (d) => d.id === actual?.destination_id,
     )?.placement;
-    if (draft.revision && includedServices(draft).includes(kind))
-      result[kind] = draft.services[kind];
+    const saved = draft.services[kind];
+    if (saved && (extended || draft.revision && includedServices(draft).includes(kind)))
+      result[kind] = saved;
     else if (location === "local" || location === "cloud")
       result[kind] = location;
+    else if (kind === "controller_secondary" || kind === "fail_safe")
+      result[kind] = result.percepta;
     if (!local) result[kind] = "cloud";
   }
   return result;
@@ -238,26 +278,36 @@ export function graphLayout(
   availableWidth = 920,
 ) {
   const destinations = map.destinations;
+  const extended = supportsHousePlan(draft);
+  const desired = placements(map, draft);
   const cloud = destinations.find((d) => d.placement === "cloud");
-  const ordered = [
-    ...destinations.filter((d) => d !== cloud),
-    ...(cloud ? [cloud] : []),
-  ];
-  const others = ordered.filter((d) => d !== cloud).length;
-  const gap = 18,
+  const gateways = destinations.filter(d => d !== cloud);
+  const servers = cloud ? [cloud] : [];
+  const ordered = extended ? [...servers, ...gateways] : [...gateways, ...servers];
+  const distributed = extended && !!cloud && gateways.length > 0;
+  const gap = extended ? 26 : 18,
     inset = 3;
-  const localWidth = Math.max(
-    225,
-    Math.min(310, Math.floor(availableWidth * 0.23)),
-  );
+  const mapWidth = extended
+    ? Math.min(distributed ? 1300 : 1160, Math.max(860, availableWidth)) : availableWidth;
+  const minServerWidth = 550;
+  const gatewayBudget = distributed
+    ? Math.floor((mapWidth - minServerWidth - 2 * inset) / gateways.length - gap)
+    : mapWidth;
+  const localWidth = extended
+    ? Math.max(510, Math.min(645, gatewayBudget, Math.floor(mapWidth * 0.51)))
+    : Math.max(225, Math.min(310, Math.floor(mapWidth * 0.23)));
   const cloudWidth = Math.max(
-    550,
-    Math.floor(availableWidth - 2 * inset - others * (localWidth + gap)),
+    minServerWidth,
+    Math.floor(mapWidth - 2 * inset - gateways.length * (localWidth + gap)),
   );
   let right = inset;
   const hosts: HostBox[] = ordered.map((destination) => {
     const width = destination === cloud ? cloudWidth : localWidth;
-    const host = { destination, x: right, y: 120, width, height: 168 };
+    const host = {
+      destination, x: right, width,
+      y: extended ? 125 : 120,
+      height: extended ? 86 : 168,
+    };
     right += width + gap;
     return host;
   });
@@ -272,7 +322,7 @@ export function graphLayout(
     nodes.push({
       id: component?.id ?? kind,
       kind,
-      name: kind === "controller" ? names.controller : component?.name || names[kind] || kind,
+      name: component?.name || names[kind] || kind,
       destination,
       state,
       component,
@@ -282,27 +332,37 @@ export function graphLayout(
       height: 52,
     });
   }
-  const desired = placements(map, draft);
-  for (const kind of services) {
+  const included = includedServices(draft);
+  for (const kind of servicesForDraft(draft)) {
     const host = destinations.find((d) => d.placement === desired[kind]);
     const instances = map.components.filter(
       (c) => c.kind === kind && !c.planned,
     );
+    const planned = extended ? map.components.find((c) => c.kind === kind && c.planned &&
+      (c.planned_destination_id || c.destination_id) === host?.id) : undefined;
     const current =
-      instances.find((c) => c.id === draft.inference_binding?.instance_id) ||
+      (kind === "controller" ? instances.find((c) => c.id === draft.inference_binding?.instance_id && (!extended || c.destination_id === host?.id)) : undefined) ||
       instances.find((c) => c.destination_id === host?.id) ||
+      planned ||
       instances[0];
     if (host) {
-      const state = current
-        ? current.destination_id === host.id
+      const omitted = extended && !included.includes(kind) && (!current || current.planned);
+      const state = omitted
+        ? "Not included in plan"
+        : current
+        ? current === planned || current.destination_id === host.id
           ? stateName(current.state)
           : "Move pending"
         : kind === "forecasting" && host === cloud
           ? "Shared predictor"
           : "Awaiting deployment";
       add(kind, host.id, state, current);
-      nodes[nodes.length - 1].instances = instances;
-      if (kind === "percepta") add("supervisor", host.id, "Not deployed");
+      const added = nodes[nodes.length - 1];
+      added.instances = instances;
+      if (!omitted && (current === planned || current?.destination_id === host.id))
+        added.tone = serviceTone(current?.state);
+      if (extended) added.name = serviceName(kind, true);
+      if (!extended && kind === "percepta") add("supervisor", host.id, "Not deployed");
     }
   }
   if (cloud) {
@@ -329,6 +389,15 @@ export function graphLayout(
     hosts.find((h) => h.destination.id === n.destination)!;
   const centerX = (n: GraphNode) => n.x + n.width / 2;
   const centerY = (n: GraphNode) => n.y + n.height / 2;
+  const collector = node("percepta");
+  const localCollector = collector && hostOf(collector) !== backendHost;
+  const crossHostPercepta = distributed && !!localCollector;
+  function place(
+    n: GraphNode, h: HostBox, center: number, y: number, width: number, height: number,
+  ) {
+    Object.assign(n, { x: center - width / 2, y, width, height });
+    h.height = Math.max(h.height, y + height - h.y + 25);
+  }
   let nextY = 272;
   function row(kinds: string[], gap: number) {
     const members = nodes.filter((n) => kinds.includes(n.kind));
@@ -337,28 +406,79 @@ export function graphLayout(
       const h = hostOf(n),
         local = h !== backendHost,
         chip = supportingKinds.includes(n.kind);
-      const column = local ? h.width / 2 : (h.width * columns[n.kind]) / 6;
-      n.width = chip
+      const gatewayForecast = crossHostPercepta && local && n.kind === "forecasting";
+      const column = local ? (gatewayForecast ? h.width - 112 : h.width / 2) : (h.width * columns[n.kind]) / 6;
+      const width = chip
         ? Math.min(124, h.width / 3 - 30)
-        : Math.min(224, local ? h.width - 70 : Math.floor(h.width / 3) - 30);
-      n.height = chip ? 30 : 58;
-      n.x = h.x + column - n.width / 2;
-      n.y = nextY;
-      h.height = Math.max(h.height, n.y + n.height - h.y + 25);
+        : Math.min(gatewayForecast ? 184 : 224, local ? h.width - 70 : Math.floor(h.width / 3) - 30);
+      place(n, h, h.x + column, nextY, width, chip ? 30 : 58);
     }
     nextY += Math.max(...members.map((n) => n.height)) + gap;
   }
-  const collector = node("percepta");
-  const localCollector = collector && hostOf(collector) !== backendHost;
-  if (localCollector) {
+  const supervisor = extended ? "fail_safe" : "supervisor";
+  const safety = node(supervisor);
+  const primary = node("controller");
+  const secondary = node("controller_secondary");
+  const forecast = node("forecasting");
+  const controlTop = 213;
+  const controlHeight = 64;
+  const inferenceRow = 108;
+  const runners = [primary, secondary].filter((n): n is GraphNode => !!n);
+  const hasLocalRunner = !!collector && runners.some(n => n.destination === collector.destination);
+  const safetyOnServer = crossHostPercepta && safety?.destination === backendHost?.destination.id;
+  if (extended) {
+    for (const host of hosts) {
+      const server = host === backendHost;
+      const controlWidth = server
+        ? Math.min(216, Math.floor(host.width / 3) - (crossHostPercepta ? 18 : 68))
+        : Math.min(178, Math.floor((host.width - 84) / 3));
+      const onHost = (n?: GraphNode) => n?.destination === host.destination.id;
+      if (collector && onHost(collector)) {
+        place(collector, host, host.x + host.width / 2, controlTop, controlWidth, controlHeight);
+      }
+      if (safety && onHost(safety)) {
+        const safetyWidth = server ? controlWidth : Math.min(154, Math.round(host.width * 0.28));
+        const right = host.x + (server ? host.width * 5 / 6 : host.width - safetyWidth / 2 - 12);
+        place(safety, host, right, controlTop, safetyWidth, controlHeight);
+      }
+      const runnerX = server
+        ? host.x + host.width * (crossHostPercepta ? 5 / 6 : 1 / 6)
+        : host.x + controlWidth / 2 + 14;
+      let start = server ? 0 : 1;
+      if (crossHostPercepta) {
+        // A local inference gets the slot beside Percepta. A remote one
+        // uses the next row so its arrows can pass below that local card.
+        start = server ? Number(hasLocalRunner) + Number(safetyOnServer) : Number(safetyOnServer);
+      } else if (localCollector && onHost(collector)) {
+        start = 0;
+      }
+      runners.filter(onHost).forEach((n, index) => {
+        place(n, host, runnerX, controlTop + (start + index) * inferenceRow, controlWidth, controlHeight);
+      });
+    }
+    nextY = Math.max(controlTop + controlHeight, ...runners.map(n => n.y + n.height)) + 100;
+  } else if (localCollector) {
     row(["controller"], 80);
     row(["percepta"], 90);
     row(["supervisor"], 60);
   } else row(["controller", "percepta", "supervisor"], 128);
-  row(["forecasting", "broker"], 112);
-  row(["community", "telemetry", "flexibility"], 86);
-  row(["mongo"], 32);
+  if (crossHostPercepta && !safetyOnServer && forecast?.destination === backendHost?.destination.id) {
+    nextY = controlTop + 63;
+  }
+  row(["forecasting", "broker"], crossHostPercepta ? 94 : extended ? 100 : 112);
+  if (crossHostPercepta) {
+    nextY = Math.max(nextY, ...runners.filter(n => hostOf(n) === backendHost).map(n => n.y + n.height + 50));
+  }
+  row(["community", "telemetry", "flexibility"], extended ? 66 : 86);
+  row(["mongo"], extended ? 20 : 32);
   row(supportingKinds, 12);
+  const broker = node("broker");
+  if (crossHostPercepta && collector && broker) {
+    const gateway = hostOf(collector);
+    const crossHostBottom = Math.max(broker.y + broker.height,
+      ...runners.filter(n => n.destination !== gateway.destination.id).map(n => n.y + 46));
+    gateway.height = Math.max(gateway.height, crossHostBottom + 25 - gateway.y);
+  }
   const community = node("community"),
     runtime = node("runtime");
   const group =
@@ -375,21 +495,25 @@ export function graphLayout(
   const terminals: GraphNode[] = [];
   if (collector) {
     const host = hostOf(collector);
-    const terminalWidth = Math.min(176, (host.width - 32) / 2);
+    const terminalWidth = extended ? 148 : Math.min(176, (host.width - 32) / 2);
+    const sensorsCenter = Math.max(host.x + 78, centerX(collector) - 82);
     for (const [kind, fraction, state] of [
       ["sensors", 0.25, "Provider readings"],
       ["actuators", 0.75, "Command destination"],
     ] as const) {
+      const center = extended
+        ? sensorsCenter + (kind === "actuators" ? 164 : 0)
+        : host.x + host.width * fraction;
       terminals.push({
         id: kind,
         kind,
         name: names[kind],
         state,
         destination: "external",
-        x: host.x + host.width * fraction - terminalWidth / 2,
-        y: 27,
+        x: center - terminalWidth / 2,
+        y: extended ? 20 : 27,
         width: terminalWidth,
-        height: 50,
+        height: extended ? 62 : 50,
       });
     }
   }
@@ -405,6 +529,7 @@ export function graphLayout(
     at: Point,
     step?: number,
     planned = false,
+    stepOnly = false,
   ) {
     edges.push({
       id,
@@ -419,6 +544,7 @@ export function graphLayout(
       y: at[1],
       step,
       planned,
+      stepOnly,
     });
   }
   function vertical(
@@ -509,64 +635,180 @@ export function graphLayout(
       planned,
     );
   }
+  function serviceRelationship(
+    id: string, from: GraphNode, to: GraphNode, label: string, channel: Edge["channel"],
+  ) {
+    const side = Math.sign(centerX(to) - centerX(from));
+    const startX = centerX(from) + side * from.width / 2;
+    const endX = centerX(to) - side * to.width / 2;
+    const y = centerY(from);
+    if (from.destination === to.destination && Math.abs(endX - startX) >= 108) {
+      connect(id, from, to, label, channel, [[startX, y], [endX, y]], [(startX + endX) / 2, y]);
+      return;
+    }
+    const bottom = from.y + from.height;
+    const sx = centerX(from) + side * from.width * 0.31;
+    const tx = centerX(to) - side * to.width * 0.31;
+    const track = bottom + 22;
+    connect(id, from, to, label, channel,
+      [[sx, bottom], [sx, track], [tx, track], [tx, bottom]], [(sx + tx) / 2, track]);
+  }
+  const activeRunners = runners.filter(n => included.includes(n.kind as InferenceService));
+  const brokerPortY = (n: GraphNode, cycle: boolean) => n.y + (cycle ? 34 : 15);
+  const leftTracks = crossHostPercepta && collector && broker ? [
+    brokerPortY(broker, false), brokerPortY(broker, true),
+    ...activeRunners.filter(n => n.y > collector.y).flatMap(n => [n.y + 18, n.y + 46]),
+  ].sort((a, b) => a - b) : [];
+  function leftFromPercepta(n: GraphNode, target: Point): Point[] {
+    // Order the bottom ports from left to right by the height of their
+    // destination. Each lower horizontal span clears the preceding legs.
+    const x = n.x + 12 + 18 * leftTracks.indexOf(target[1]);
+    return [[x, n.y + n.height], [x, target[1]], target];
+  }
+  if (extended && collector) {
+    const routes = activeRunners.flatMap(runner => [false, true].map(response => ({ runner, response })));
+    const sideRoutes = routes
+      .filter(({ runner }) => runner.y !== collector.y && centerX(runner) !== centerX(collector))
+      .sort((a, b) => a.runner.y - b.runner.y);
+    const localStack = runners.filter(n => centerX(n) === centerX(collector));
+    const collectorBottom = collector.y + collector.height;
+    for (const { runner, response } of routes) {
+      const side = Math.sign(centerX(runner) - centerX(collector));
+      const runnerY = runner.y + (response ? 46 : 18);
+      const runnerX = centerX(runner) - side * runner.width / 2;
+      const reserve = runner === secondary;
+      let points: Point[];
+      let label: Point;
+      let stepOnly = false;
+      if (runner.y === collector.y) {
+        const origin = centerX(collector) + side * collector.width / 2;
+        points = [[origin, runnerY], [runnerX, runnerY]];
+        label = [(origin + runnerX) / 2, runnerY];
+        stepOnly = Math.abs(runnerX - origin) < (response ? 84 : 66);
+      } else if (leftTracks.length && side < 0) {
+        points = leftFromPercepta(collector, [runnerX, runnerY]);
+        const fromX = points[0][0];
+        label = [(fromX + runnerX) / 2, runnerY];
+        stepOnly = fromX - runnerX < (response ? 84 : 66);
+      } else if (runner === localStack[0]) {
+        const x = centerX(collector) + (response ? 37 : -37);
+        points = [[x, collectorBottom], [x, runner.y]];
+        label = [x, (collectorBottom + runner.y) / 2];
+      } else if (side === 0) {
+        const edge = collector.x;
+        const lane = edge - (response ? 86 : 40);
+        const originY = collector.y + (response ? 26 : 50);
+        points = [[edge, originY], [lane, originY], [lane, runnerY], [runner.x, runnerY]];
+        label = response ? [(lane + runner.x) / 2, runnerY] : [lane, runner.y - 17];
+      } else {
+        // The upper route leaves from the outer port. Lower routes begin
+        // further in, so the parallel corners can nest without crossing.
+        const siblings = sideRoutes.filter(({ runner: n }) =>
+          Math.sign(centerX(n) - centerX(collector)) === side,
+        );
+        const index = siblings.findIndex(route => route.runner === runner && route.response === response);
+        const port = centerX(collector) + side * (collector.width / 2 - 12 - index * 16);
+        const needsBypass = localStack.length > 0;
+        const lane = needsBypass
+          ? centerX(collector) + side * (collector.width / 2 + (response ? 12 : 22))
+          : port;
+        const bend = collectorBottom + (response ? 24 : 11);
+        points = needsBypass
+          ? [[port, collectorBottom], [port, bend], [lane, bend], [lane, runnerY], [runnerX, runnerY]]
+          : [[port, collectorBottom], [lane, runnerY], [runnerX, runnerY]];
+        label = [(lane + runnerX) / 2, runnerY];
+      }
+      connect(
+        (reserve ? "secondary-" : "") + (response ? "decision" : "request"),
+        response ? runner : collector, response ? collector : runner,
+        response ? "Proposal" : "Cycle", "http", response ? points.reverse() : points, label,
+        response ? (reserve ? 3.1 : 3) : reserve ? 2.1 : 2, reserve, stepOnly,
+      );
+    }
+  } else if (!extended) {
+    parallelPorts("request", "percepta", "controller", "Cycle", true, 2);
+    parallelPorts("decision", "controller", "percepta", "Proposal", false, 3);
+  }
   const [sensors, actuators] = terminals;
   if (collector && sensors && actuators) {
     const host = hostOf(collector);
     for (const input of [true, false]) {
       const terminal = input ? sensors : actuators;
-      const sx = centerX(terminal),
-        sy = terminal.y + terminal.height,
-        railY = 96;
-      const tx = localCollector
-        ? input
-          ? host.x + 12
-          : host.x + host.width - 12
-        : centerX(collector) + (input ? -17 : 17);
-      const targetY = localCollector ? centerY(collector) : collector.y;
-      const points: Point[] = [
-        [sx, sy],
-        [sx, railY],
-        [tx, railY],
-        [tx, targetY],
-      ];
-      if (localCollector)
-        points.push([
-          input ? collector.x : collector.x + collector.width,
-          targetY,
-        ]);
+      const sx = centerX(terminal);
+      const sy = terminal.y + terminal.height;
+      const railY = extended ? 102 : 96;
+      let points: Point[];
+      let labelX: number;
+      if (extended) {
+        const halfPortSpacing = localCollector && collector.width < 160
+          ? 60 : Math.min(82, collector.width / 2 - 8);
+        const tx = centerX(collector) + (input ? -halfPortSpacing : halfPortSpacing);
+        points = sx === tx ? [[sx, sy], [tx, collector.y]] :
+          [[sx, sy], [sx, railY], [tx, railY], [tx, collector.y]];
+        labelX = (sx + tx) / 2;
+      } else {
+        const inset = 12;
+        const tx = localCollector
+          ? (input ? host.x + inset : host.x + host.width - inset)
+          : centerX(collector) + (input ? -17 : 17);
+        const targetY = localCollector ? centerY(collector) : collector.y;
+        points = [[sx, sy], [sx, railY], [tx, railY], [tx, targetY]];
+        if (localCollector) points.push([input ? collector.x : collector.x + collector.width, targetY]);
+        labelX = (sx + tx) / 2;
+      }
       connect(
-        input ? "observations" : "dispatch",
-        input ? terminal : collector,
-        input ? collector : terminal,
-        input ? "Readings" : "Command",
-        "http",
-        input ? points : points.reverse(),
-        [(sx + tx) / 2, railY],
-        input ? 1 : 6,
-        !input,
+        input ? "observations" : "dispatch", input ? terminal : collector, input ? collector : terminal,
+        input ? "Readings" : "Command", "http", input ? points : points.reverse(),
+        [labelX, railY], input ? 1 : 6, !input,
       );
     }
   }
-  parallelPorts("request", "percepta", "controller", "Cycle", true, 2);
-  parallelPorts("decision", "controller", "percepta", "Proposal", false, 3);
-  parallelPorts("safety", "percepta", "supervisor", "Review", true, 4, true);
-  parallelPorts("verdict", "supervisor", "percepta", "Verdict", false, 5, true);
-  const broker = node("broker"),
-    forecast = node("forecasting");
-  if (localCollector && collector && broker) {
+  if (!extended) {
+    parallelPorts("safety", "percepta", supervisor, "Review", true, 4, true);
+    parallelPorts("verdict", supervisor, "percepta", "Verdict", false, 5, true);
+  } else if (collector && safety && included.includes("fail_safe")) {
+    const direction = Math.sign(centerX(safety) - centerX(collector));
+    const fromX = centerX(collector) + direction * collector.width / 2;
+    const toX = centerX(safety) - direction * safety.width / 2;
+    for (const verdict of [false, true]) {
+      const y = collector.y + (verdict ? 46 : 18);
+      connect(
+        verdict ? "verdict" : "safety", verdict ? safety : collector, verdict ? collector : safety,
+        verdict ? "Verdict" : "Review", "http",
+        verdict ? [[toX, y], [fromX, y]] : [[fromX, y], [toX, y]],
+        [(fromX + toX) / 2, y], verdict ? 5 : 4, true, Math.abs(fromX - toX) < 68,
+      );
+    }
+  }
+  if (extended && collector && broker) {
+    for (const outgoing of [true, false]) {
+      const offset = outgoing ? 51 : -29;
+      const port = centerX(collector) + offset;
+      const target = centerX(broker) + offset;
+      const bottom = collector.y + collector.height;
+      const track = broker.y - (outgoing ? 25 : 52);
+      let points: Point[] = [[port, bottom], [target, broker.y]];
+      let label: Point = [target, track];
+      if (crossHostPercepta) {
+        const x = broker.x + broker.width;
+        const y = brokerPortY(broker, outgoing);
+        points = leftFromPercepta(collector, [x, y]);
+        label = [(points[0][0] + x) / 2, y];
+      }
+      connect(
+        outgoing ? "cycles" : "delivery", outgoing ? collector : broker, outgoing ? broker : collector,
+        outgoing ? "AMQP · cycles" : "AMQP · forecasts", "amqp",
+        outgoing ? points : points.reverse(), label,
+      );
+    }
+  } else if (localCollector && collector && broker) {
     for (const outgoing of [true, false]) {
       const tx = centerX(broker) + (outgoing ? 28 : -28),
         sy = centerY(collector) + (outgoing ? 12 : -12);
       const lane =
           hostOf(collector).x + hostOf(collector).width + (outgoing ? 12 : 4),
         y = broker.y - (outgoing ? 37 : 74);
-      const points: Point[] = [
-        [collector.x + collector.width, sy],
-        [lane, sy],
-        [lane, y],
-        [tx, y],
-        [tx, broker.y],
-      ];
+      const points: Point[] = [[collector.x + collector.width, sy], [lane, sy], [lane, y], [tx, y], [tx, broker.y]];
       connect(
         outgoing ? "cycles" : "delivery",
         outgoing ? collector : broker,
@@ -601,7 +843,9 @@ export function graphLayout(
       1,
     );
   }
-  if (forecast && broker) {
+  if (extended && forecast && broker) {
+    serviceRelationship("publish", forecast, broker, "Publish forecasts", "amqp");
+  } else if (forecast && broker) {
     const sx = centerX(forecast) + forecast.width * 0.24,
       tx = centerX(broker) - broker.width * 0.32,
       track = forecast.y + forecast.height + 23;
@@ -620,14 +864,14 @@ export function graphLayout(
       [(sx + tx) / 2, track],
     );
   }
-  vertical("sites", "community", "forecasting", "Sites", "http", 0.53, 0, -27);
+  vertical("sites", "community", "forecasting", "Sites", "http", 0.53, extended ? -27 : 0, -27);
   vertical(
     "history",
     "telemetry",
     "forecasting",
     "Energy history",
     "http",
-    0.65,
+    extended ? 0.51 : 0.65,
     -36,
     15,
   );
@@ -640,7 +884,7 @@ export function graphLayout(
       "amqp",
       0.41,
       20,
-      0,
+      extended ? 20 : 0,
     );
     vertical(
       "write",
@@ -663,13 +907,12 @@ export function graphLayout(
     32,
     32,
   );
-  parallelPorts(
-    "flex-history",
-    "telemetry",
-    "flexibility",
-    "Charger history",
-    false,
-  );
+  const telemetry = node("telemetry"), flexibility = node("flexibility");
+  if (extended && telemetry && flexibility) {
+    serviceRelationship("flex-history", telemetry, flexibility, "Charger history", "http");
+  } else {
+    parallelPorts("flex-history", "telemetry", "flexibility", "Charger history", false);
+  }
   // Keep the numbered control path in reading order for keyboard and compact layouts.
   edges.sort((a, b) => (a.step ?? 99) - (b.step ?? 99));
   return {
@@ -679,6 +922,8 @@ export function graphLayout(
     edges,
     group,
     width,
-    height: Math.max(190, ...hosts.map((h) => h.y + h.height + 8)),
+    height: Math.max(
+      190, ...hosts.map((h) => h.y + h.height + 8), ...terminals.map((n) => n.y + n.height + 8),
+    ),
   };
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTrainingWorkspace } from '../../contexts/TrainingWorkspaceContext';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TRAINING_ENABLED, trainingRequest, trainingScopeUrl, type TrainingFolder, type TrainingResource } from '../../api/trainingContext';
@@ -10,8 +10,17 @@ export function useResourceFolders(kind: 'dataset' | 'config') {
     const all: TrainingResource[] = [];
     for (let offset = 0; ; offset += 500) { const page = await trainingRequest<TrainingResource[]>(trainingScopeUrl(`/resources?kind=${kind}&limit=500&offset=${offset}`)); all.push(...page); if (page.length < 500) return all; }
   }, enabled: TRAINING_ENABLED, refetchInterval: 10000 });
-  return { kind, selected, setSelected, folders: folders.data || [], resources: resources.data || [], error: folders.error?.message || resources.error?.message,
-    visible: (name: string) => !TRAINING_ENABLED || selected === 'all' || (resources.data || []).some(r => r.name === name && (selected === 'general' ? !r.folder_id : r.folder_id === selected)) };
+  const resourcesByName = useMemo(() => new Map(resources.data?.map(resource => [resource.name, resource])), [resources.data]);
+  const filtered = TRAINING_ENABLED && selected !== 'all';
+  return { kind, selected, setSelected, folders: folders.data || [], resourcesByName, error: folders.error?.message || resources.error?.message,
+    filterPending: filtered && resources.isPending,
+    filterError: filtered && resources.isLoadingError,
+    retryFilter: () => resources.refetch({ cancelRefetch: false }),
+    visible: (name: string) => {
+      if (!filtered) return true;
+      const resource = resourcesByName.get(name);
+      return !!resource && (selected === 'general' ? !resource.folder_id : resource.folder_id === selected);
+    } };
 }
 type FolderState = ReturnType<typeof useResourceFolders>;
 export function ResourceFolders({ state }: { state: FolderState }) {
@@ -33,7 +42,7 @@ export function ResourceFolders({ state }: { state: FolderState }) {
 }
 export function ResourceFolderSelect({ name, state }: { name: string; state: FolderState }) {
   const canManage = useTrainingWorkspace().workspace?.actions.includes('manage');
-  const client = useQueryClient(); const row = state.resources.find(r => r.name === name);
+  const client = useQueryClient(); const row = state.resourcesByName.get(name);
   const mutation = useMutation({ mutationFn: (folder: string) => trainingRequest(trainingScopeUrl(`/resources/${row?.id}/folder`), { method: 'PUT', body: JSON.stringify({ folder_id: folder || null }) }), onSuccess: () => client.invalidateQueries({ queryKey: ['training-resources', state.kind] }) });
   if (!TRAINING_ENABLED || !row) return null;
   return <span className="training-folder-assignment"><select aria-label={`Folder for ${name}`} value={row.folder_id || ''} disabled={!canManage || mutation.isPending} onChange={e => mutation.mutate(e.target.value)}><option value="">General</option>{state.folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select>{mutation.error && <small role="alert">{mutation.error.message}</small>}</span>;

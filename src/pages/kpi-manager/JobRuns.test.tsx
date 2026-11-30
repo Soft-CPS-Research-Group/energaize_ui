@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { server } from "../../test/server";
@@ -35,12 +35,13 @@ describe("JobRuns", () => {
     renderPanel("daily_bau_demflex");
 
     const panel = await screen.findByRole("region", { name: "Runs of daily_bau_demflex" });
-    expect(await within(panel).findByText(/168 KPI windows stored · 4 of 7 buildings with data/)).toBeInTheDocument();
+    expect(await within(panel).findByText(/4 of 7 buildings with data · 168 KPI windows stored/)).toBeInTheDocument();
     expect(within(panel).getByText("BAU stored")).toBeInTheDocument();
-    expect(within(panel).getByText(/of 2 houses simulated/)).toBeInTheDocument();
+    expect(within(panel).getByText(/of 2 houses the BAU simulated/)).toBeInTheDocument();
+    expect(within(panel).getByText(/1 house left out, and why/)).toBeInTheDocument();
     expect(within(panel).getByText(/1 × Missing or ambiguous main grid import channel/)).toBeInTheDocument();
-    // The cost was lower than in the BAU: an improvement
-    expect(within(panel).getByTitle("improvement")).toHaveTextContent("-0.180");
+    // The cost was lower than in the BAU: a difference, not judged a saving
+    expect(within(panel).getByTitle("lower")).toHaveTextContent("-0.180");
   });
 
   it("says when nothing has been recorded yet", async () => {
@@ -84,5 +85,44 @@ describe("JobRunsPanel with unexpected data", () => {
     const panel = await screen.findByRole("region", { name: "Runs of daily_bau_demflex" });
     expect(await within(panel).findByText("BAU stored")).toBeInTheDocument();
     expect(within(panel).queryByText(/could not be shown/)).not.toBeInTheDocument();
+  });
+
+  it("shows only the job's KPIs in the comparison, also for runs that carry every BAU KPI", async () => {
+    const all = { ...RUN, bau: { demflex: { ...RUN.bau.demflex, report: { comparison: {
+      community: { EnergyCostKPI: { real: 1.74, bau: 1.92, unit: "€" }, RampingKPI: { real: 1, bau: 2, unit: "kW" } },
+      building_demflex_rh27: { RampingKPI: { real: 1, bau: 2, unit: "kW" } },
+    } } } } };
+    server.use(
+      http.get("*/kpi-api/api/v1/scheduler/jobs/:id/runs", () => HttpResponse.json({ status: "success", data: [all] })),
+      http.get("*/kpi-api/*", () => HttpResponse.json({ status: "success", data: [] })),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><JobRuns jobId="daily_bau_demflex" kpis={["EnergyCostKPI"]} /></QueryClientProvider>);
+    const panel = await screen.findByRole("region", { name: "Runs of daily_bau_demflex" });
+    expect(await within(panel).findByText("Real vs BAU")).toBeInTheDocument();
+    expect(within(panel).queryByText(/Ramping/)).not.toBeInTheDocument();
+    // The house has only a KPI that is not the job's: it says so instead of showing it
+    fireEvent.change(within(panel).getByRole("combobox"), { target: { value: "building_demflex_rh27" } });
+    expect(within(panel).getByText(/No BAU comparison of this job's KPIs for this house/)).toBeInTheDocument();
+  });
+
+  it("shows any house of the run, its real values and its comparison with the BAU", async () => {
+    const run = { ...RUN, communities: { demflex: { ...RUN.communities.demflex,
+      by_building: { "building_demflex-rh27": { EnergyCostKPI: { value: 0.42, unit: "€" } } } } },
+      bau: { demflex: { ...RUN.bau.demflex, report: { comparison: {
+        community: { EnergyCostKPI: { real: 1.74, bau: 1.92, unit: "€" } },
+        "building_demflex-rh27": { EnergyCostKPI: { real: 0.4, bau: 0.5, unit: "€" } },
+      } } } } };
+    server.use(
+      http.get("*/kpi-api/api/v1/scheduler/jobs/:id/runs", () => HttpResponse.json({ status: "success", data: [run] })),
+      http.get("*/kpi-api/*", () => HttpResponse.json({ status: "success", data: [] })),
+    );
+    renderPanel("daily_bau_demflex");
+    const panel = await screen.findByRole("region", { name: "Runs of daily_bau_demflex" });
+    fireEvent.change(await within(panel).findByRole("combobox", { name: "Scope of demflex" }),
+                     { target: { value: "building_demflex-rh27" } });
+    expect(within(panel).getByText("KPI (demflex-rh27)")).toBeInTheDocument();
+    expect(within(panel).getByText(/0[.,]42 €/)).toBeInTheDocument();
+    expect(within(panel).getByTitle("lower")).toHaveTextContent("-0.100");
   });
 });

@@ -101,7 +101,7 @@ export function communityRuntime(): Plugin {
           const site=manager?(state.page==='sites'&&state.site?chosen():null):selectedPersonalSite();
           const resourceId=manager?state.equipment:state.personalAsset;
           const asset=resourceId?peopleCatalog().assets.find(a=>a.id===resourceId):null;
-          return {communityId:comm()?.recId,siteId:asset?.asset_type==='ev'?undefined:site?.id,resourceId:resourceId||undefined,label:asset?.name||site?.name||comm()?.name};
+          return {communityId:comm()?.recId,siteId:asset?.asset_type==='ev'?undefined:site?.id,resourceId:resourceId||undefined,label:asset?.name||site?.name||communityLabel()};
         }};
       }`;
     },

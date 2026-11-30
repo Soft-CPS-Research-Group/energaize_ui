@@ -14,11 +14,12 @@ function perceptaChartChannels(channels,assetType){
  const defaults=new Set((meters.length?meters:linked.filter(c=>(c.collection?.parameter_type_id||c.name)==='state_of_charge')).map(c=>c.backendId));
  return linked.map(c=>{
   const result={...channelForChart(c),defaultVisible:defaults.has(c.backendId)};
-  const kind=c.collection?.parameter_type_id||c.quantity||c.name;
+  result.unit=c.mongo_binding?.value_unit||result.unit;
   if(c.mongo_binding?.field?.startsWith('payload.entities.')){
+   const kind=c.collection?.parameter_type_id||c.quantity||c.name;
    const names={energy_in_total:'Grid import',energy_out_total:'Grid export',state_of_charge:'State of charge',...(assetType==='battery'?{energy_in:'Charge energy',energy_out:'Discharge energy'}:{}),...(assetType==='pv_system'?{energy:'Solar production'}:{})};
    result.title=names[kind]||result.title;
-   result.unit=c.mongo_binding.value_unit||result.unit;
+   if(kind==='state_of_charge'&&result.unit==='ratio'){result.unit='%';result.displayScale=100;}
   }
   if(c.mongo_binding?.database==='living_lab'&&c.mongo_binding.field.startsWith('observations.grid_meters.')&&c.unit==='kWh'){
    result.unit='kW';result.displayScale=240;result.title=result.title.replace(' energy','').replace(/^Energy in l(\d)$/,'Import · phase $1').replace(/^Energy out l(\d)$/,'Export · phase $1');
@@ -26,6 +27,58 @@ function perceptaChartChannels(channels,assetType){
   }
   return result;
  });
+}
+const chartEquipmentKinds={
+ pv_system:'solar',pv_panel:'solar',solar_pv:'solar',solar_panel:'solar',ev_charger:'charger',
+ ev:'vehicle',electric_vehicle:'vehicle',heat_pump:'thermal',heater:'thermal',thermal_storage:'thermal',
+ micro_wind_turbine:'wind',grid_meter:'meter'
+};
+function equipmentChartChannels(channels,assetType){
+ const rows=perceptaChartChannels(channels,assetType);
+ const kind=chartEquipmentKinds[assetType];
+ const catalogue=new Map(channels.map(c=>[c.backendId,c]));
+ const names=row=>{const c=catalogue.get(row.id);return [c.collection?.parameter_type_id,c.quantity,c.name];};
+ const find=(keys,check)=>keys.map(key=>rows.find(row=>names(row).includes(key)&&check(row,catalogue.get(row.id)))).find(Boolean);
+ const power=keys=>find(keys,row=>['W','kW'].includes(row.unit));
+ const set=(row,title,pairedAxis)=>{
+  if(!row)return;
+  if(row.unit==='W'){row.unit='kW';row.displayScale=.001;}
+  if(row.unit==='ratio'){row.unit='%';row.displayScale=100;}
+  Object.assign(row,{title,pairedAxis,defaultVisible:true});
+ };
+ if(kind==='solar'){
+  set(power(['active_power_output','generation_power','solar_power','active_power','power']),'Solar power','primary');
+  set(find(['energy','solar_generation','generation_energy','energy_generation'],(row,c)=>row.unit==='kWh'&&c.value_semantics==='interval'),'Solar energy per interval','secondary');
+ }else if(kind==='charger'){
+  set(power(['power','charging_power','active_power']),'Charging power','primary');
+ }else if(kind==='vehicle'){
+  set(find(['state_of_charge','soc'],row=>['%','ratio'].includes(row.unit)),'State of charge');
+ }else if(kind==='thermal'){
+  set(find(['indoors_temperature','current_temperature','temperature','storage_temperature'],row=>row.unit==='°C'),'Measured temperature','primary');
+  set(power(['active_power','power_consumption','power']),'Electrical power','secondary');
+ }else if(kind==='wind'){
+  set(power(['active_power_output','generation_power','power']),'Wind power','primary');
+  set(find(['wind_speed'],row=>row.unit==='m/s'),'Wind speed','secondary');
+ }else if(kind==='meter'){
+  set(find(['energy_in_total','grid_import_energy','energy_import'],row=>['kWh','kW'].includes(row.unit)),'Grid import');
+  set(find(['energy_out_total','grid_export_energy','energy_export'],row=>['kWh','kW'].includes(row.unit)),'Grid export');
+ }
+ return rows;
+}
+function perceptaBatteryChart(asset,site,channels){
+ if(asset?.assetType!=='battery'||!asset.backendId||!site?.id)return null;
+ const roles={state_of_charge:'soc',energy_in:'charge',energy_out:'discharge'};
+ const inputs=channels.filter(channel=>channel.enabled&&
+   Object.hasOwn(roles,channel.collection?.parameter_type_id||channel.quantity)&&
+   /^payload\.entities\.[^.]+\.parameters\.[^.]+\.final_values\./.test(channel.mongo_binding?.field||'')&&
+   (!channel.mongo_binding.percepta_site_id||channel.mongo_binding.percepta_site_id===site.id));
+ const at=channel=>roles[channel.collection?.parameter_type_id||channel.quantity];
+ const unique=inputs.filter(channel=>inputs.filter(other=>at(other)===at(channel)).length===1);
+ const soc=unique.find(channel=>at(channel)==='soc');
+ const flows=unique.filter(channel=>at(channel)!=='soc'&&channel.mongo_binding.value_unit==='kWh');
+ if(!soc||!flows.length||!unique.every(({mongo_binding:b})=>b.database===soc.mongo_binding.database&&b.collection===soc.mongo_binding.collection))return null;
+ return {endpoint:'/assets/'+encodeURIComponent(asset.backendId)+'/battery-window',
+   roles:new Map([soc,...flows].map(channel=>[channel.backendId,at(channel)]))};
 }
 function perceptaPath(source){return '/percepta/'+encodeURIComponent(source.database)+'/'+encodeURIComponent(source.collection);}
 function matisseDemoSites(){const sites=scoped();return sites.filter(s=>perceptaSource(s));}
@@ -46,37 +99,24 @@ communityMeasurementViews=function(){
  }
  return `<nav class="tabs" aria-label="Community measurements">${tabs.map(([key,label])=>`<button class="${view===key?'active':''}" data-community-chart-view="${key}">${label}</button>`).join('')}</nav>`+cChart('Community measurements',items,'percepta:'+comm().recId+':'+view,note);
 };
-// Open only on the first visit; the user's show/hide choice always wins afterwards.
-const perceptaOpened=new Set();
-function perceptaOpenOnce(key){if(!perceptaOpened.has(key)){perceptaOpened.add(key);ceramicCharts.add(key);}}
-const perceptaOverview=overview;
-overview=function(){if(matisseDemo())perceptaOpenOnce('community:'+comm().recId);return perceptaOverview();};
-const perceptaSiteGraph=siteGraph;
-siteGraph=function(site){
- const assets=ceramicAssets(site);
- const selected=ceramicSelection.get(site.id);
- const equipment=assets.filter(a=>a.id===selected||selected==='group:'+ceramicAssetType(a));
- if(equipment.length){
-  const key='site:'+site.id;
-  const channels=equipment.flatMap(a=>(a.channels||[]).filter(c=>c.capability_type==='sensor'&&c.enabled));
-  const panelKey=equipment.length===1?'asset:'+equipment[0].id:'group:'+site.id+':'+selected;
-  const label=equipment.length===1?equipment[0].name:ceramicGroupLabel(ceramicAssetType(equipment[0]));
-  return ceramicSiteScene(site)+ceramicChartToggle(key,'Energy data · '+label)+(ceramicCharts.has(key)?'<div class="ceramic-chart-content">'+tPanel(channels,panelKey)+'</div>':'');
- }
+function perceptaHouseArchive(site, assets) {
  const archived=assets.flatMap(a=>a.channels||[]).filter(c=>c.enabled && c.mongo_binding?.field?.startsWith('payload.entities.') && (!c.mongo_binding.percepta_site_id||c.mongo_binding.percepta_site_id===site.id));
  const first=archived[0]?.mongo_binding;
- if(first && archived.every(c=>c.mongo_binding.database===first.database && c.mongo_binding.collection===first.collection)){
-  const meters=siteGridChannels({...site,assets}).filter(c=>c.enabled && c.mongo_binding);
-  const meter=type=>{const matches=meters.filter(c=>(c.collection?.parameter_type_id||c.quantity)===type);return matches.length===1?matches[0].backendId:undefined;};
-  const key='site:'+site.id;
-  const archive={site:site.id,database:first.database,collection:first.collection,meter:meter('energy_in_total'),exportMeter:meter('energy_out_total'),
-   hasSolar:assets.some(a=>['pv_system','solar_pv','pv_panel','solar_panel'].includes(ceramicAssetType(a)))};
-  return ceramicSiteScene(site)+ceramicChartToggle(key,'Energy data')+(ceramicCharts.has(key)?`<div class="ceramic-chart-content" data-house-energy="${esc(JSON.stringify(archive))}"></div>`:'');
- }
- if(!perceptaSource(site))return perceptaSiteGraph(site);
- const key='site:'+site.id;perceptaOpenOnce(key);
- const channels=siteGridChannels(site).filter(c=>c.mongo_binding?.field?.startsWith('payload.')||(/^observations\.grid_meters\.[^.]+\.energy_(in|out)_total$/.test(c.mongo_binding?.field||'')&&c.unit==='kWh'));
- return ceramicSiteScene(site)+ceramicChartToggle(key,'Site grid exchange')+(ceramicCharts.has(key)?(channels.length?tPanel(channels,key):'<div class="percepta-grid-unavailable"><h3>Site grid measurements unavailable</h3><p>Open an equipment item to see its own readings.</p></div>'):'');
+ if(!first || !archived.every(c=>c.mongo_binding.database===first.database && c.mongo_binding.collection===first.collection))return null;
+ const meters=siteGridChannels({...site,assets}).filter(c=>c.enabled && c.mongo_binding);
+ const meter=type=>{const matches=meters.filter(c=>(c.collection?.parameter_type_id||c.quantity)===type);return matches.length===1?matches[0].backendId:undefined;};
+ const exportMeter=meter('energy_out_total');
+ const zeroExport=!exportMeter && !meters.some(c=>(c.collection?.parameter_type_id||c.quantity)==='energy_out_total')
+  && site.sourcePayload?.external_references?.some(r=>r.system==='energaize-grid-export' && r.identifier==='assumed-zero');
+ return {site:site.id,database:first.database,collection:first.collection,meter:meter('energy_in_total'),exportMeter,zeroExport};
+}
+const defaultHouseMeasurements=ceramicHouseMeasurements;
+ceramicHouseMeasurements=function(site, assets){
+ const archive=perceptaHouseArchive(site,assets);
+ if(archive)return `<div data-house-energy="${esc(JSON.stringify(archive))}"></div>`;
+ if(!perceptaSource(site))return defaultHouseMeasurements(site,assets);
+ const channels=siteGridChannels({...site,assets}).filter(c=>c.mongo_binding?.field?.startsWith('payload.')||(/^observations\.grid_meters\.[^.]+\.energy_(in|out)_total$/.test(c.mongo_binding?.field||'')&&c.unit==='kWh'));
+ return channels.length?tPanel(channels,'site:'+site.id):'<div class="percepta-grid-unavailable"><h3>Site grid measurements unavailable</h3><p>Select equipment to see its own readings.</p></div>';
 };
 function perceptaChargerActivity(asset){
  if(!asset||asset.assetType!=='ev_charger')return undefined;
@@ -94,29 +134,21 @@ function perceptaChargerActivity(asset){
 // Attach activity to the same chart time controls used for charging power.
 const perceptaLoad=tLoad;
 tLoad=function(panel){
+ if(!window.TelemetryCharts)return;
  const key=panel.dataset.telemetryPanel,channels=T.panels.get(key)||[];
- const asset=key.startsWith('asset:')?currentAssets().find(a=>a.id===key.slice(6)):null;
+ const assetKey=/^(?:asset|vehicle):(.+)$/.exec(key);
+ const asset=assetKey?currentAssets().find(a=>a.id===assetKey[1]):null;
  const activityEndpoint=perceptaChargerActivity(asset);
  const site=key.startsWith('site:')?scoped().find(s=>s.id===key.slice(5)):chosen();
- const battery=asset?.assetType==='battery'&&asset.backendId
-  ? channels.filter(c=>c.enabled && c.mongo_binding?.field?.startsWith('payload.entities.')
-    && ['state_of_charge','energy_in','energy_out'].includes(c.collection?.parameter_type_id||c.quantity||c.name)) : [];
- if(battery.length){
-  const order=['state_of_charge','energy_in','energy_out'];
-  const mapped=perceptaChartChannels(battery,'battery').map(c=>{
-   const source=battery.find(row=>row.backendId===c.id);
-   const batteryLane=source.collection?.parameter_type_id||source.quantity||source.name;
-   return {...c,batteryLane,unit:batteryLane==='state_of_charge'?'%':'kWh',defaultVisible:true};
-  }).sort((a,b)=>order.indexOf(a.batteryLane)-order.indexOf(b.batteryLane));
-  window.TelemetryCharts.mount(panel.querySelector('[data-t-chart]'),{
-   request:tRequest,title:'Battery',channels:mapped,batteryEndpoint:'/assets/'+encodeURIComponent(asset.backendId)+'/battery-window',
-   initialDurationMs:21600000,startLive:true,compactHeader:true,dashedGapFills:true,showChannelConfiguration:false
-  },key);
-  return;
- }
- if(!activityEndpoint&&!perceptaSource(site)&&!channels.some(c=>c.mongo_binding?.field?.startsWith('payload.entities.'))){perceptaLoad(panel);return;}
- window.TelemetryCharts.mount(panel.querySelector('[data-t-chart]'),{request:tRequest,title:asset?.name||site?.name||'Measurements',showChannelConfiguration:false,activityEndpoint,compactHeader:true,initialDurationMs:21600000,startLive:channels.some(c=>c.mongo_binding?.field?.startsWith('payload.entities.')),
-  channels:perceptaChartChannels(channels,asset?.assetType),onConfigureChannel:cid=>tConfigure(cid),onLinkChannel:cid=>tBind(panel,cid),onUnlinkChannel:cid=>tUnbind(panel,cid)},key);
+ const kind=chartEquipmentKinds[asset?.assetType];
+ if(!kind&&!activityEndpoint&&!perceptaSource(site)&&!channels.some(c=>c.mongo_binding?.field?.startsWith('payload.entities.'))){perceptaLoad(panel);return;}
+ const battery=perceptaBatteryChart(asset,site,channels);
+ const series=equipmentChartChannels(channels,asset?.assetType).map(channel=>{
+  const batteryRole=battery?.roles.get(channel.id);
+  return batteryRole?{...channel,batteryRole,defaultVisible:true,unit:batteryRole==='soc'?'%':'kWh'}:channel;
+ });
+ window.TelemetryCharts.mount(panel.querySelector('[data-t-chart]'),{request:tRequest,title:asset?.name||site?.name||'Measurements',showChannelConfiguration:false,activityEndpoint,batteryWindow:battery?.endpoint,compactHeader:true,shaded:key.startsWith('site:')||kind==='solar',
+  channels:series,onConfigureChannel:cid=>tConfigure(cid),onLinkChannel:cid=>tBind(panel,cid),onUnlinkChannel:cid=>tUnbind(panel,cid)},key);
 };
 
 // Describe the linked collection configuration without claiming a managed deployment.

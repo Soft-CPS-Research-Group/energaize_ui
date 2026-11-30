@@ -26,3 +26,22 @@
 @keyframes ceramic-current{to{stroke-dashoffset:-34}}
 @keyframes ceramic-spark{to{opacity:.45}}
 @media(prefers-reduced-motion:reduce){.ceramic-charge-scene *{animation:none!important}}
+
+.ceramic-charge-road { fill: #d9cdb7; opacity: .5; }
+.ceramic-charge-road-marking { stroke: #c2b297; opacity: .4; }
+.ceramic-charge-lights { display: none; }
+
+:root[data-theme="dark"] .ceramic-charge-road,
+:host([data-theme="dark"]) .ceramic-charge-road { fill: #344443; opacity: .9; }
+:root[data-theme="dark"] .ceramic-charge-road-marking,
+:host([data-theme="dark"]) .ceramic-charge-road-marking { stroke: #8d9693; }
+:root[data-theme="dark"] :is(.ceramic-charge-body, .ceramic-charge-wheel, .ceramic-charge-pedestal),
+:host([data-theme="dark"]) :is(.ceramic-charge-body, .ceramic-charge-wheel, .ceramic-charge-pedestal) {
+  filter: brightness(.67) saturate(.65);
+}
+:root[data-theme="dark"] .ceramic-charge-lights,
+:host([data-theme="dark"]) .ceramic-charge-lights { display: inline; }
+.ceramic-headlight-beam { filter: blur(2px); }
+.is-charging .ceramic-headlight-beam { opacity: .36; }
+.ceramic-headlight { fill: #fff3d0; filter: drop-shadow(0 0 4px #ffe09c); }
+.ceramic-taillight { fill: #ff7665; filter: drop-shadow(0 0 5px #fd574c); }

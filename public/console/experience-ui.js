@@ -1,41 +1,185 @@
-/* Chart-first workspaces with compact configuration status and explicitly marked KPI previews. */
+/* Chart-first workspaces with compact configuration status and the KPI scorecard. */
 "use strict";
-// Presentation-only examples: never used as measured KPIs or sent to the API.
-function energyIndicators(scope = "community", compact = false) {
-  const days = state.kpiDays || 7, site = scope === "site", month = days === 30;
-  const items = [
-    ["Energy cost", site ? (month ? "86.40" : "21.60") : (month ? "428.80" : "107.20"), "€", "↓", "12.4%", "improved", "Lower cost"],
-    ["Solar self-consumption", month ? "74" : "78", "%", "↑", "6 pp", "improved", "More solar used locally"],
-    ["Self-sufficiency", month ? "58" : "62", "%", "↑", "4 pp", "improved", "Less reliance on the grid"],
-    ["Peak demand", site ? "4.8" : "18.6", "kW", "↑", "3.2%", "worse", "Higher peak demand"],
-  ];
-  const end = new Date(); end.setHours(0, 0, 0, 0);
-  const start = new Date(end); start.setDate(start.getDate() - days);
-  const stamp = d => d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-  return `<section class="energy-indicators" data-values="illustrative" aria-label="${site ? "Site" : "Community"} energy indicators"><div class="sectionhead"><div><div class="kpi-section-title"><h2>Scorecard</h2></div><p class="subtitle">${stamp(start)} – ${stamp(new Date(end - 1))} · vs simulated reference · no controller</p></div><div class="pilltabs" aria-label="KPI period">${[7,30].map(n=>`<button data-kpi-days="${n}" aria-pressed="${n===days}" class="${n===days?'active':''}">Last ${n} days</button>`).join('')}</div></div><div class="energy-indicator-row">${items.map(([name,value,unit,arrow,delta,tone,meaning],index)=>`<div><span>${name}</span><strong>${value} <small>${unit}</small></strong><span class="kpi-trend is-${tone}" title="${meaning} compared with the simulated scenario without a controller, for the same period"><span aria-hidden="true">${arrow}</span> ${delta}<span class="chart-sr-only"> · ${meaning}</span></span><small class="kpi-reference">Reference ${num(index===0?Number(value)/.876:index===1?Number(value)-6:index===2?Number(value)-4:Number(value)/1.032)} ${unit}</small></div>`).join('')}</div>${compact?`<details class="personal-scorecard-details"><summary>More indicators</summary>${supportingIndicators(scope,days)}</details>`:supportingIndicators(scope,days)}</section>`;
+// KPI scorecard: measured values from the KPI module, asked through the Community API, which
+// checks who may see which community or house (GET /api/recs/{rec}/kpi-scorecard).
+// The period is the last N whole UTC days; the change is against the BAU (the simulated
+// scenario without a controller), only on the houses and hours that simulation covers.
+const kpiScorecards = new Map();
+const expandedScorecards = new Set();
+const KPI_EXPAND_LABEL = "All KPIs";
+const KPI_COLLAPSE_LABEL = "Key KPIs";
+const KPI_SCORECARD_TTL = 10 * 60 * 1000;
+// While the KPI module completes missing days in the background, ask again this often
+const KPI_SCORECARD_BACKFILL_RETRY = 30 * 1000;
+// Answers that mean the Community API does not offer the scorecard (yet), not a failure
+const KPI_SCORECARD_ABSENT = [403, 404, 405, 501];
+const KPI_CARDS = [
+  ["EnergyCostKPI", "Energy cost", "lower", "Cost of the energy bought, with the community's sharing rules."],
+  ["SelfSufficiencyRateKPI", "Self-sufficiency", "higher", "Share of the consumption covered without the grid."],
+  ["SolarSelfConsumptionRateKPI", "Solar self-consumption", "higher", "Share of the solar energy generated that was used locally."],
+  ["PeakDemandKPI", "Peak demand", "lower", "Highest power imported from the grid in a quarter-hour."],
+];
+const KPI_GROUPS = [
+  ["Grid & storage", [
+    ["BatteryThroughputKPI", "Battery throughput", "Energy charged plus discharged by the batteries."],
+    ["DailyLoadFactorKPI", "Load factor", "How flat the daily grid profile is: average over peak (1 is flat)."]]],
+  ["Energy", [
+    ["SolarGenerationKPI", "Solar generation", "Solar energy generated during the period."],
+    ["AverageHourlyImportedEnergyKPI", "Grid import", "Energy imported from the grid during the period."],
+    ["AverageHourlyExportedEnergyKPI", "Grid export", "Energy exported to the grid during the period."],
+    ["SelfConsumptionKPI", "Net grid exchange", "Imports minus exports during the period."]]],
+  ["EV service", [
+    ["ChargingSuccessRateKPI", "Minimum service met", "Departures that reached the requested state of charge."],
+    ["ChargingOptimizationRateKPI", "Within target tolerance", "Departures within ±5% of the requested state of charge."]]],
+  ["Fairness", [
+    ["NoHarmIndicatorKPI", "Members worse off", "Share of members paying more inside the community than on their own. 0% is best."],
+    ["GiniBenefitsKPI", "Benefit inequality", "Gini index of the members' benefits: 0 is equal, 1 is all to one member."],
+    ["BenefitParityRatioKPI", "Benefit parity", "Benefit of members without equipment relative to members with it. 1 is parity."],
+    ["BenefitConcentrationCR20KPI", "Top-20% benefit share", "Share of the benefits that goes to the 20% who gain most."]]],
+];
+const KPI_DECIMALS = { "€": 2, "%": 1, kW: 1, kWh: 1 };
+
+function kpiScorecardKey(recId, siteId, days) { return [recId, siteId || "", days].join("|"); }
+
+function updateScorecard(node) {
+  const siteId = node.dataset.kpiSite;
+  const active = document.activeElement;
+  const restoreFocus = node.contains(active);
+  const replacement = document.createElement("div");
+  replacement.innerHTML = energyIndicators(
+    siteId ? "site" : "community", node.dataset.kpiCompact === "true", siteId ? { id: siteId } : null,
+  );
+  const next = replacement.firstElementChild;
+  node.replaceWith(next);
+  if (restoreFocus) {
+    const expandedControl = active.matches("[data-kpi-expand]") && next.querySelector("[data-kpi-expand]");
+    (expandedControl || next.querySelector('[data-kpi-days][aria-pressed="true"]'))?.focus({ preventScroll: true });
+  }
 }
 
-// Metric meanings follow src/utils/kpiScorecard.ts; examples remain presentation-only.
-function supportingIndicators(scope, days) {
-  const factor=(scope==='site'?1:5)*(days===30?4:1), value=n=>num(n*factor);
-  const groups=[
-    ['EV service',[
-      ['Minimum service met','99','%','Feasible departures meeting the minimum acceptable state of charge.'],
-      ['Within target tolerance','96','%','Feasible departures within ±5 percentage points of the target state of charge.'],
-      ['Departure shortfall','0.4','pp','Mean state-of-charge shortfall beyond the accepted tolerance. Lower is better.'],
-      ['V2G export',value(3.2),'kWh','Energy returned from vehicles to the community or grid.']]],
-    ['Energy & cost',[
-      ['Solar generation',value(110),'kWh','Solar energy generated during the selected period.'],
-      ['Grid import',value(82),'kWh','Total energy imported during the selected period.'],
-      ['Grid export',value(18),'kWh','Total energy exported during the selected period.'],
-      ['Net grid exchange',value(64),'kWh','Imports minus exports during the selected period.']]],
-    ['Grid & storage',[
-      ['Battery throughput',value(34),'kWh','Total charging and discharging energy.'],
-      ['Electrical violations','0','kWh','Energy associated with electrical service phase violations.'],
-      ['Daily peak ratio','0.86','×','Average daily peak relative to the simulated scenario without a controller for the same period. Below 1 is lower.'],
-      ['Load factor penalty','0.92','×','Load-factor penalty relative to the simulated scenario without a controller for the same period. Below 1 is better.']]]
-  ];
-  return `<div class="supporting-indicators">${groups.map(([name,items])=>`<section><h3>${name}</h3><dl>${items.map(([label,n,unit,help])=>`<div title="${esc(help)}"><dt>${label}</dt><dd>${n} <small>${unit}</small></dd></div>`).join('')}</dl></section>`).join('')}</div>`;
+function refreshScorecard(key) {
+  const node = [...document.querySelectorAll("[data-kpi-scorecard]")].find(n => n.dataset.kpiScorecard === key);
+  if (node) updateScorecard(node);
+}
+
+function kpiScorecard(recId, siteId, days) {
+  const key = kpiScorecardKey(recId, siteId, days), entry = kpiScorecards.get(key);
+  const ttl = entry?.data?.backfill?.pending_days ? KPI_SCORECARD_BACKFILL_RETRY : KPI_SCORECARD_TTL;
+  if (entry && (entry.status === "loading" || Date.now() - entry.at < ttl)) return entry;
+  // Keep showing the previous values while the new ones load
+  const loading = { status: "loading", at: Date.now(), data: entry?.data };
+  kpiScorecards.set(key, loading);
+  const query = `?days=${days}${siteId ? "&site_id=" + encodeURIComponent(siteId) : ""}`;
+  B.request("community", `/api/recs/${encodeURIComponent(recId)}/kpi-scorecard${query}`)
+    .then((data) => {
+      kpiScorecards.set(key, { status: "ready", data, at: Date.now() });
+      // Missing days are being computed: look again shortly, if the scorecard is still on screen
+      if (data?.backfill?.pending_days) setTimeout(() => refreshScorecard(key), KPI_SCORECARD_BACKFILL_RETRY);
+    })
+    .catch((error) => kpiScorecards.set(key, {
+      status: KPI_SCORECARD_ABSENT.includes(error?.status) ? "absent" : "error", error, at: Date.now() }))
+    .finally(() => refreshScorecard(key));
+  return loading;
+}
+
+function kpiValue(value, unit) {
+  if (value == null) return "—";
+  return `${num(value, KPI_DECIMALS[unit] ?? 2)} <small>${esc(unit || "")}</small>`;
+}
+
+function kpiTrend(kpi, direction) {
+  const bau = kpi?.bau;
+  if (!Number.isFinite(bau?.delta_pct)) return `<span class="kpi-trend is-neutral">No BAU comparison yet</span>`;
+  const d = bau.delta_pct, still = Math.abs(d) < 0.05;
+  const tone = "neutral";
+  const meaning = still ? "Same as the BAU" : d < 0 ? "Lower than the BAU" : "Higher than the BAU";
+  const sign = still ? "" : d < 0 ? "−" : "+";
+  return `<span class="kpi-trend is-${tone}" title="${meaning}: the real value against the simulated scenario without a controller, on the houses and hours it covers"><span aria-hidden="true">${still ? "→" : d < 0 ? "↓" : "↑"}</span> ${sign}${num(Math.abs(d), 1)}% vs BAU<span class="chart-sr-only"> · ${meaning}</span></span>`;
+}
+
+function scorecardDelta(kpi, showUnavailable = false) {
+  const delta = kpi?.bau?.delta_pct;
+  if (kpi?.value == null || !Number.isFinite(delta)) {
+    if (!showUnavailable) return "";
+    const unavailable = "No BAU comparison for this indicator and period";
+    return `<span class="scorecard-delta is-unavailable" title="${unavailable}"><span aria-hidden="true">—</span><span class="chart-sr-only">${unavailable}</span></span>`;
+  }
+  const flat = Math.abs(delta) < 0.05;
+  const trend = flat ? "flat" : delta > 0 ? "up" : "down";
+  const arrow = flat ? "→" : delta > 0 ? "↑" : "↓";
+  const change = num(Math.abs(delta), 1) + "%";
+  const summary = flat ? "No change" : `${delta > 0 ? "Up" : "Down"} ${change}`;
+  const comparison = `${summary} compared with BAU, the simulated scenario without a controller, for the houses and hours it covers.`;
+  return `<span class="scorecard-delta is-${trend}" title="${esc(comparison)}"><span class="scorecard-delta-arrow" aria-hidden="true">${arrow}</span><span aria-hidden="true">${change}</span><span class="chart-sr-only">${esc(comparison)}</span></span>`;
+}
+
+function kpiPeriod(card) {
+  const fmt = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  const last = new Date(Date.parse(card.period.end) - 1).toISOString();
+  const cov = card.coverage, bau = card.bau, site = card.scope !== "community";
+  const parts = [`${fmt(card.period.start)} – ${fmt(last)} (UTC)`];
+  if (!site) parts.push(`${cov.houses_reporting} of ${cov.houses_total} houses reporting`);
+  if (cov.hours_with_data < cov.hours_expected) parts.push(`data for ${cov.hours_with_data} of ${cov.hours_expected} hours`);
+  if (bau) {
+    const houses = !site && Number.isFinite(bau.houses_simulated) ? `on ${bau.houses_simulated} houses` : "";
+    const days = Number.isFinite(bau.days_with_bau) && Number.isFinite(bau.days_expected) ? `${bau.days_with_bau} of ${bau.days_expected} days` : "";
+    if (houses) parts.push(`BAU ${houses}${days ? ", " + days : ""}`);
+    else if (days) parts.push(`BAU for ${days}`);
+  } else if (!Object.values(card.kpis || {}).some(kpi => Number.isFinite(kpi?.bau?.delta_pct))) parts.push("no BAU comparison yet");
+  const asked = card.bau_recovery?.pending_days || 0;
+  if (asked) parts.push(`BAU requested for ${asked} more day${asked === 1 ? "" : "s"}`);
+  return parts.join(" · ");
+}
+
+function kpiSupporting(kpis, showAll = false, showTrends = false) {
+  const groups = KPI_GROUPS.map(([name, items]) => [name, items.filter(([key]) => showAll || key in kpis)])
+    .filter(([, items]) => items.length);
+  if (!groups.length) return "";
+  return `<div class="supporting-indicators">${groups.map(([name, items]) => `<section><h3>${name}</h3><dl>${items.map(([key, label, help]) => {
+    const k = kpis[key] ?? {}, sessions = k.sessions ? ` · ${k.sessions} departures` : "";
+    const empty = k.value == null ? " · No value in this period" : "";
+    const value = kpiValue(k.value, k.unit);
+    const reading = showTrends ? `<span>${value}</span>${scorecardDelta(k, true)}` : value;
+    return `<div title="${esc(help + sessions + empty)}"><dt>${label}</dt><dd>${reading}</dd></div>`;
+  }).join("")}</dl></section>`).join("")}</div>`;
+}
+
+function energyIndicators(scope = "community", compact = false, site = null) {
+  const days = state.kpiDays || 7, recId = comm()?.recId, siteId = scope === "site" ? (site?.backendId || site?.id) : null;
+  const key = kpiScorecardKey(recId, siteId, days);
+  const head = (subtitle, toggle = "") => `<div class="sectionhead rec-section-heading"><div><div class="kpi-section-title"><h2>Scorecard</h2>${toggle}</div><p class="subtitle">${subtitle}</p></div><div class="pilltabs" role="group" aria-label="KPI period">${[7, 30].map((n) => `<button data-kpi-days="${n}" aria-pressed="${n === days}" class="${n === days ? "active" : ""}">Last ${n} days</button>`).join("")}</div></div>`;
+  const shell = (status, body) => `<section class="energy-indicators${compact ? " overview-scorecard" : ""}" data-values="${status}" data-kpi-scorecard="${esc(key)}" data-kpi-compact="${compact}"${siteId ? ` data-kpi-site="${esc(siteId)}"` : ""} aria-label="${scope === "site" ? "Site" : "Community"} energy indicators">${body}</section>`;
+  if (!recId) return shell("absent", head("Measured KPIs") + `<p class="muted">KPIs are calculated for communities registered in the platform.</p>`);
+  const entry = kpiScorecard(recId, siteId, days);
+  const preview = (message) => `<div class="energy-indicator-row scorecard-loading" aria-hidden="true">${KPI_CARDS.map(([,label]) => `<div><span>${label}</span><i class="workspace-skeleton"></i></div>`).join("")}</div><p class="muted" role="status">${message}</p>`;
+  if (entry.status === "loading" && !entry.data) return shell("loading", head(`Last ${days} days`) + preview("Loading the KPIs…"));
+  if (entry.status === "absent") return shell("absent", head(`Last ${days} days`) + `<p class="muted">KPIs are not available for this ${scope === "site" ? "house" : "community"} yet.</p>`);
+  if (entry.status === "error") return shell("error", head(`Last ${days} days`) + `<p class="muted" role="alert">The KPIs could not be loaded. <button class="btn text" data-kpi-retry="${esc(key)}">Try again</button></p>`);
+
+  const card = entry.data, kpis = card.kpis || {}, pending = card.backfill?.pending_days || 0;
+  // Values of a period still being completed would look final while they are not: show none until it is
+  if (pending) return shell("computing", head(`Last ${days} days`) + preview(`Calculating the KPIs for this period… ${esc(pending)} of ${days} days still to calculate.`));
+  const updated = card.coverage?.updated_at ? ` · updated ${new Date(card.coverage.updated_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} UTC` : "";
+  const cards = KPI_CARDS.map(([keyName, label, direction, help]) => {
+    const k = kpis[keyName];
+    if (compact) return `<div title="${esc(help)}"><span>${label}</span><div class="scorecard-reading"><strong>${kpiValue(k?.value, k?.unit)}</strong>${scorecardDelta(k)}</div></div>`;
+    const bau = k?.bau;
+    const reference = bau && bau.bau != null && bau.real != null
+      ? `<small class="kpi-reference" title="Only the houses and hours the BAU simulates">On the simulated houses: ${num(bau.real, KPI_DECIMALS[k.unit] ?? 2)} vs BAU ${num(bau.bau, KPI_DECIMALS[k.unit] ?? 2)} ${esc(k.unit || "")}</small>` : "";
+    return `<div title="${esc(help)}"><span>${label}</span><strong>${kpiValue(k?.value, k?.unit)}</strong>${kpiTrend(k, direction)}${reference}</div>`;
+  }).join("");
+  const supporting = kpiSupporting(kpis, scope === "community" && compact, compact);
+  let details = supporting;
+  let toggle = "";
+  if (compact && supporting) {
+    const scopeKey = kpiScorecardKey(recId, siteId, "");
+    const detailsId = scope + "-kpi-details";
+    const expanded = expandedScorecards.has(scopeKey);
+    toggle = `<button type="button" class="scorecard-expand" data-kpi-expand="${esc(scopeKey)}" aria-expanded="${expanded}" aria-controls="${detailsId}"><span>${expanded ? KPI_COLLAPSE_LABEL : KPI_EXPAND_LABEL}</span>${icon("down")}</button>`;
+    details = `<div class="scorecard-details" id="${detailsId}"${expanded ? "" : " hidden"}>${supporting}</div>`;
+  }
+  const body = head(kpiPeriod(card) + updated, toggle) + `<div class="energy-indicator-row">${cards}</div>` + details;
+  return shell("measured", body);
 }
 function identityIcon(label, action, symbol='edit') {
  return `<button type="button" class="identity-icon" data-action="${action}" aria-label="${label}" title="${label}">${icon(symbol)}</button>`;
@@ -43,27 +187,141 @@ function identityIcon(label, action, symbol='edit') {
 function isDeploymentView() {
   return state.page==='sites'&&state.site&&state.tab==='deployment'&&!state.equipment;
 }
-function configurationNotice(review, label, actionHtml = '', issuesHtml = '') {
+const reportingByScope = new Map();
+const REPORTING_REFRESH_MS = 5 * 60 * 1000;
+paths.reporting = 'M2 12h5l3-7 4 14 3-7h5';
+function reportingScope() {
+  const manager = person().role === 'manager';
+  return manager ? { manager, id: comm()?.recId } : { manager, id: selectedPersonalSite()?.id };
+}
+function siteReportingState(siteId, showReviews = false) {
+  const entry = reportingByScope.get(reportingScope().id);
+  const site = entry?.sites?.get(siteId);
+  const equipment = site?.equipment || [];
+  const missing = equipment.filter(asset => asset.state === 'missing');
+  const gaps = equipment.filter(asset => asset.state === 'gaps');
+  const unknown = equipment.filter(asset => asset.state === 'unknown');
+  const pending = showReviews ? pendingInventoryReviews(siteId).length : 0;
+  let tone = 'unknown';
+  let label = entry?.failed ? 'Reading status unavailable' : site ? 'No monitored equipment' : 'Checking readings';
+  if (equipment.length) {
+    if (missing.length) {
+      tone = 'missing';
+      label = `${missing.length} of ${equipment.length} devices without readings in the last hour`;
+    } else if (gaps.length) {
+      tone = 'gaps';
+      label = `${gaps.length} of ${equipment.length} devices with reading gaps in the last hour`;
+    } else if (unknown.length) {
+      label = 'Some equipment could not be checked';
+    } else {
+      tone = 'reporting';
+      label = equipment.length === 1 ? 'Monitored device reporting' : `All ${equipment.length} monitored devices reporting`;
+    }
+  }
+  if (pending) {
+    if (!missing.length) tone = 'review';
+    label += ` · ${pending} inventory ${pending === 1 ? 'change' : 'changes'} awaiting review`;
+  }
+  return { tone, label, issues: [...missing, ...gaps, ...unknown] };
+}
+function reportingMarker(siteId, reporting = siteReportingState(siteId, true), withLabel = false) {
+  return `<span class="site-reporting-marker" data-reporting-marker="${esc(siteId)}" data-tone="${reporting.tone}" title="${esc(reporting.label)}" ${withLabel ? '' : 'aria-hidden="true"'}><i aria-hidden="true"></i>${withLabel ? `<span>${esc(reporting.label)}</span>` : ''}</span>`;
+}
+function reportingDetails(reporting) {
+  const manager = person().role === 'manager';
+  const states = { missing: 'No readings in the last hour', gaps: 'Gaps in the last hour', unknown: 'Could not be checked' };
+  return `<h3>Equipment reporting</h3><p>${esc(reporting.label)}</p>${reporting.issues.length ? `<ul class="site-reporting-issues">${reporting.issues.map(item=>`<li><strong>${esc(item.name)}</strong><small>${states[item.state]}</small></li>`).join('')}</ul>` : ''}${manager ? '<button class="btn text" data-tab="deployment">View deployment</button>' : ''}`;
+}
+function siteReportingNotice(site) {
+  const reporting = siteReportingState(site.id);
+  return `<details class="configuration-notice site-reporting-notice" data-reporting-notice="${esc(site.id)}" data-tone="${reporting.tone}"><summary aria-label="${esc('Equipment reporting · ' + reporting.label)}" title="${esc(reporting.label)}">${icon('reporting')}</summary><div class="configuration-popover">${reportingDetails(reporting)}</div></details>`;
+}
+function syncReportingIndicators() {
+  document.querySelectorAll('[data-reporting-marker]').forEach(node => {
+    const reporting = siteReportingState(node.dataset.reportingMarker, true);
+    node.dataset.tone = reporting.tone;
+    node.title = reporting.label;
+    node.closest('[data-site]')?.setAttribute('aria-description', reporting.label);
+    const label = node.querySelector('span');
+    if (label) label.textContent = reporting.label;
+  });
+  document.querySelectorAll('[data-reporting-notice]').forEach(node => {
+    const reporting = siteReportingState(node.dataset.reportingNotice);
+    const summary = node.querySelector('summary');
+    node.dataset.tone = reporting.tone;
+    summary.title = reporting.label;
+    summary.setAttribute('aria-label', 'Equipment reporting · ' + reporting.label);
+    const popover = node.querySelector('.configuration-popover');
+    if (!node.open || !popover.contains(document.activeElement)) popover.innerHTML = reportingDetails(reporting);
+  });
+}
+async function refreshEquipmentReporting() {
+  if (connection.loading || connection.error || !state.loggedIn || state.page === 'communities' || document.hidden) return;
+  if (!document.querySelector('[data-reporting-marker],[data-reporting-notice]')) return;
+  const chart = document.querySelector('[data-community-energy],[data-community-market-site],[data-community-sensors]');
+  if (chart && !chart.querySelector('[data-measurements-settled]')) return;
+  const { manager, id } = reportingScope();
+  if (!id) return;
+  const previous = reportingByScope.get(id);
+  if (previous?.loading || previous && Date.now() - previous.at < (previous.failed ? 60000 : REPORTING_REFRESH_MS)) return;
+  reportingByScope.set(id, { ...previous, loading: true });
+  const base = '/api/measurements/';
+  try {
+    const answer = await B.request('telemetry', base + (manager
+      ? `communities/${encodeURIComponent(id)}/energy/equipment-reporting/series`
+      : `sites/${encodeURIComponent(id)}/equipment-reporting`), 'GET', undefined, AbortSignal.timeout(23000));
+    reportingByScope.set(id, { at: Date.now(), sites: new Map((manager ? answer : [answer]).map(site => [site.site_id, site])) });
+  } catch {
+    reportingByScope.set(id, { at: Date.now(), failed: true });
+  }
+  if (reportingScope().id === id) syncReportingIndicators();
+}
+document.addEventListener('community-measurements-settled', () => { void refreshEquipmentReporting(); });
+setInterval(() => { void refreshEquipmentReporting(); }, 60000);
+
+function pendingInventoryReviews(siteId) {
+  return configurationWork.rows.filter(row => row.rec_id === comm().recId && (!siteId || row.site_id === siteId) && row.status === 'pending');
+}
+function configurationNotice(review, label, actionHtml = '', issuesHtml = '', pending = null) {
   const complete = review.tone === 'complete';
-  const status = complete?'Inventory details complete':'Inventory details missing';
-  const liveHint = person().role === 'manager'
-    ? 'See Deployment for live readings and service status.'
-    : 'See the house overview for live readings.';
-  return `<details class="configuration-notice is-${review.tone}"><summary aria-label="${esc(label)} · ${status}" title="${status}">${icon(complete?'check':'alert')}</summary><div class="configuration-popover"><h3>${status}</h3>${issuesHtml || (review.missing.length?`<ul>${review.missing.map(item=>`<li>${esc(item)}</li>`).join('')}</ul>`:'')}<small>${liveHint}</small>${actionHtml}</div></details>`;
+  const status = pending?.length ? `${pending.length} inventory ${pending.length === 1 ? 'change' : 'changes'} to review` : complete ? 'Inventory details complete' : 'Inventory details missing';
+  const tone = pending?.length ? 'review' : review.tone;
+  const guidance = pending ? `<p>${esc(configurationWork.error || (pending.length ? status : 'No changes awaiting review'))}</p><button class="btn text" data-config-work>Review changes ${icon('right')}</button>`
+    : person().role === 'manager' ? '<small>See Deployment for live readings and service status.</small>' : '';
+  return `<details class="configuration-notice is-${tone}"${pending ? ' data-inventory-notice' : ''}><summary aria-label="${esc(label + ' · ' + status)}" title="${esc(status)}">${icon(pending?.length ? 'settings' : complete ? 'check' : 'alert')}</summary><div class="configuration-popover"><h3>Inventory</h3><p>${complete ? 'Details complete' : 'Details missing'}</p>${issuesHtml || (review.missing.length?`<ul>${review.missing.map(item=>`<li>${esc(item)}</li>`).join('')}</ul>`:'')}${guidance}${actionHtml}</div></details>`;
+}
+function siteInventoryNotice(site) {
+  return configurationNotice(siteConfiguration(site), site.name, '<button class="btn text" data-tab="assets">Review equipment</button>', '', person().role === 'manager' ? pendingInventoryReviews(site.id) : null);
 }
 function communityNotice() {
   const reviews = scoped().map(s=>({s,r:siteConfiguration(s)}));
   const missing = reviews.filter(({r})=>r.missing.length);
-  return configurationNotice({tone:!reviews.length?'empty':missing.length?'partial':'complete',missing:!reviews.length?['No sites registered']:missing.map(({s,r})=>`${s.name} · ${r.missing.length} configuration items to review`)}, comm().name, `<button class="btn text" data-page="sites">Review inventory ${icon('arrow')}</button>`, missing.map(({s})=>`<section class="notice-site"><button data-review-site="${esc(s.id)}"><strong>${esc(s.name)}</strong>${icon('right')}</button>${s.assets.filter(a=>equipmentConfiguration(a).missing.length).map(a=>`<button data-review-site="${esc(s.id)}" data-review-equipment="${esc(a.id)}"><span>${esc(a.name)}<small>${equipmentConfiguration(a).missing.length} details to review</small></span>${icon('right')}</button>`).join('')}</section>`).join(''));
+  return configurationNotice({tone:!reviews.length?'empty':missing.length?'partial':'complete',missing:!reviews.length?['No sites registered']:missing.map(({s,r})=>`${s.name} · ${r.missing.length} configuration items to review`)}, communityLabel(), `<button class="btn text" data-page="sites">Review inventory ${icon('arrow')}</button>`, missing.map(({s})=>`<section class="notice-site"><button data-review-site="${esc(s.id)}"><strong>${esc(s.name)}</strong>${icon('right')}</button>${s.assets.filter(a=>equipmentConfiguration(a).missing.length).map(a=>`<button data-review-site="${esc(s.id)}" data-review-equipment="${esc(a.id)}"><span>${esc(a.name)}<small>${equipmentConfiguration(a).missing.length} details to review</small></span>${icon('right')}</button>`).join('')}</section>`).join(''), pendingInventoryReviews());
 }
 overview = function () {
-  return `<header class="community-identity"><div class="community-emblem">${productArt("community")}</div><div><h1>${esc(comm().name)}</h1><p>${esc(comm().place || "")}</p></div><div class="identity-actions">${communityNotice()}${identityIcon('Edit community','edit-community-details')}</div></header><div class="energy-overview">${communityMeasurementViews()}${energyIndicators()}</div>`;
+  return `<header class="community-identity"><div class="community-emblem">${productArt("community")}</div><div><h1>${esc(communityLabel())}</h1><p>${esc(comm().place || "")}</p></div><div class="identity-actions">${communityNotice()}${identityIcon('Edit community','edit-community-details')}</div></header><div class="energy-overview">${communityMeasurementViews()}${energyIndicators()}</div>`;
 };
 document.addEventListener("click", (e) => {
+  const expand = e.target.closest("[data-kpi-expand]");
+  if (expand) {
+    const scopeKey = expand.dataset.kpiExpand;
+    const expanded = expand.getAttribute("aria-expanded") === "false";
+    if (expanded) expandedScorecards.add(scopeKey);
+    else expandedScorecards.delete(scopeKey);
+    expand.setAttribute("aria-expanded", String(expanded));
+    expand.querySelector("span").textContent = expanded ? KPI_COLLAPSE_LABEL : KPI_EXPAND_LABEL;
+    document.getElementById(expand.getAttribute("aria-controls")).hidden = !expanded;
+    return;
+  }
   const b = e.target.closest("[data-kpi-days]");
   if (b) {
     state.kpiDays = Number(b.dataset.kpiDays);
-    render();
+    updateScorecard(b.closest("[data-kpi-scorecard]"));
+  }
+  const retry = e.target.closest("[data-kpi-retry]");
+  if (retry) {
+    kpiScorecards.delete(retry.dataset.kpiRetry);
+    updateScorecard(retry.closest("[data-kpi-scorecard]"));
   }
 });
 healthSection = function () {
@@ -78,11 +336,11 @@ siteDetailOriginal = function () {
     const end = html.indexOf("</nav>") + 6;
     html =
       html.slice(0, end) +
-      `<div class="energy-overview site-energy">${siteGraph(chosen())}${energyIndicators("site")}<div class="site-services-links"><button data-tab="percepta">${icon("network")}<span><strong>Data collection</strong><small>Percepta and connected sources</small></span>${icon("right")}</button><button data-tab="algorithm">${icon("cpu")}<span><strong>Energy control</strong><small>Algorithm and execution state</small></span>${icon("right")}</button></div></div></div></div>`;
+      `<div class="energy-overview site-energy">${siteGraph(chosen())}</div></div></div>`;
   }
   const site = chosen();
-  const inventoryNotice = isDeploymentView() ? '' : configurationNotice(siteConfiguration(site), site.name, '<button class="btn text" data-tab="assets">Review equipment</button>');
-  html = html.replace(button('Edit site','edit-site','edit'), `<div class="identity-actions">${person().role==='manager' && !isDeploymentView() ? `<span data-house-attention="${esc(site.id)}"></span>` : ''}${inventoryNotice}${identityIcon('Edit site','edit-site')}</div>`);
+  const inventoryNotice = isDeploymentView() ? '' : siteInventoryNotice(site);
+  html = html.replace(button('Edit site','edit-site','edit'), `<div class="identity-actions">${isDeploymentView() ? '' : siteReportingNotice(site)}${inventoryNotice}${identityIcon('Edit site','edit-site')}</div>`);
   html = html.replace('<div class="sitehead"><div><h1>', `<div class="sitehead"><div class="site-identity"><span class="site-product-art">${productArt(siteIllustration(site.sourcePayload?.subtype||site.type))}</span><div><h1>`).replace('</p></div><div class="identity-actions">','</p></div></div><div class="identity-actions">');
   if (state.tab === 'settings') html = html.replace('<h2>Site configuration</h2>', '<div class="sectionhead"><h2>Site configuration</h2>'+button('Edit site','edit-site','edit')+'</div>');
 
@@ -96,7 +354,7 @@ personalSiteView = function () {
     const canEdit=connection.permissions.get(permissionKey('site',site.id,'manage'));
     html = html.replace(button('Settings','edit-site','gear'),'')
       .replace(/<div class="resident-home-icon">[\s\S]*?<\/div>/,`<div class="site-product-art">${productArt(siteIllustration(site.sourcePayload?.subtype||site.type))}</div>`)
-      .replace('</header>', `<div class="identity-actions">${configurationNotice(siteConfiguration(site),site.name)}${canEdit?identityIcon('Edit site','edit-site'):''}</div></header>`);
+      .replace('</header>', `<div class="identity-actions">${siteReportingNotice(site)}${configurationNotice(siteConfiguration(site),site.name)}${canEdit?identityIcon('Edit site','edit-site'):''}</div></header>`);
   }
   if (state.personalSiteTab !== "topology" && selectedPersonalSite())
     html = html.replace(
@@ -105,7 +363,7 @@ personalSiteView = function () {
     );
   if (state.personalSiteTab !== "topology" && selectedPersonalSite()) {
     const tail = html.lastIndexOf("</div>");
-    html = html.slice(0, tail) + energyIndicators("site", true) + personalChargingPlan(site) + `<div data-resident-services="${esc(site.id)}"></div>` + html.slice(tail);
+    html = html.slice(0, tail) + personalChargingPlan(site) + `<div data-resident-services="${esc(site.id)}"></div>` + html.slice(tail);
   }
   return html;
 };
@@ -113,13 +371,11 @@ personalSiteView = function () {
 tree = function () {
   const visibleSites=person().role==='manager'?scoped():availableSites().filter(s=>s.rec_id===comm().recId);
   const allowed=person().role==='manager'?null:new Set(availableAssets().map(a=>a.id));
-  const showInventoryStatus = !isDeploymentView();
-  return `<aside class="tree" aria-label="Sites in ${esc(comm().name)}"><button class="tree-community" data-action="all-sites"><span><small>COMMUNITY</small><strong>${esc(comm().name)}</strong></span>${icon("grid")}</button>${visibleSites.length>6?'<input class="tree-search" type="search" aria-label="Find a house" placeholder="Find a house">':''}<div class="tree-sites">${visibleSites
+  return `<aside class="tree" aria-label="Sites in ${esc(communityLabel())}"><button class="tree-community" data-action="all-sites" aria-label="Open site inventory"><strong>Sites</strong><span class="tree-site-count">${visibleSites.length}</span>${icon("right")}</button>${visibleSites.length>6?'<input class="tree-search" type="search" aria-label="Find a house" placeholder="Find a house">':''}<div class="tree-sites">${visibleSites
     .map(
       (s) => {
-        const tone = showInventoryStatus ? siteConfiguration(s).tone : null;
-        const status = tone === 'complete' ? 'Inventory details complete' : 'Inventory details missing';
-        return `<button data-site="${esc(s.id)}" class="${state.site === s.id ? "selected" : ""}" ${tone ? `aria-description="${status}"` : ''} ${state.site === s.id ? 'aria-current="page"' : ""}>${icon(s.icon)}<span>${esc(s.name)}</span>${tone ? `<i class="dot is-${tone}" aria-hidden="true" title="${status}"></i>` : ''}</button>${state.site === s.id ? s.assets.filter(a=>!allowed||allowed.has(a.backendId||a.id)).map((a) => `<button class="child ${state.equipment === a.id ? "selected" : ""}" data-asset="${esc(a.id)}">${icon(a.icon)}${esc(a.name)}</button>`).join("") : ""}`;
+        const reporting = siteReportingState(s.id, true);
+        return `<button data-site="${esc(s.id)}" class="${state.site === s.id ? "selected" : ""}" aria-description="${esc(reporting.label)}" ${state.site === s.id ? 'aria-current="page"' : ""}>${productArt(siteIllustration(s.sourcePayload?.subtype || s.type))}<span class="tree-site-name">${esc(s.name)}</span>${reportingMarker(s.id, reporting)}</button>${state.site === s.id ? s.assets.filter(a=>!allowed||allowed.has(a.backendId||a.id)).map((a) => `<button class="child ${state.equipment === a.id ? "selected" : ""}" data-asset="${esc(a.id)}">${icon(a.icon)}${esc(a.name)}</button>`).join("") : ""}`;
       },
     )
     .join("")}</div></aside>`;
@@ -347,14 +603,6 @@ structuredEditor = async function (options) {
       node.remove();
     }
   }
-};
-
-const designCommunitySettings = communitySettingsView;
-communitySettingsView = function () {
-  return (
-    designCommunitySettings() +
-    `<section class="settings-section"><div><h2>Energy charts</h2><p>Measurement groups and tariff sources.</p></div><div>${button("Configure charts", "chart-settings", "settings")}</div></section>`
-  );
 };
 
 function sectionedSettings() {
@@ -697,8 +945,6 @@ function personalChargingPlan(site) {
 communityState=function(c){return !c.sites.length?'offline':c.sites.every(s=>siteConfiguration(s).tone==='complete')?'normal':'alerts';};
 const setupCommunityList=communityList;
 communityList=function(){return setupCommunityList().replaceAll('>Offline<','>Not configured<').replaceAll('>Normal<','>Configuration complete<').replaceAll('>With alerts<','>Needs setup<');};
-const setupCommunityChooser=allCommunities;
-allCommunities=function(){return setupCommunityChooser().replaceAll('>Offline<','>Not configured<').replaceAll('>Normal<','>Configuration complete<').replaceAll('>With alerts<','>Needs setup<');};
 
 // Refresh the inventory after closing its collection editor, preserving the open form while saving.
 document.addEventListener('collection-settings-saved',()=>{void loadBackend().catch(error=>toast(error.message));});

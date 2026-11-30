@@ -1,5 +1,6 @@
 import { expandFlexEvents } from './flexRecurrence';
 import type { Session } from '../types';
+import { communityDisplayName } from '../utils/communityDisplayName';
 export interface WorkspaceBridge {
   session: Session;
   path: string;
@@ -33,7 +34,7 @@ export function createWorkspaceEnvironment(root: ShadowRoot, body: HTMLElement, 
   });
   return {
     document: scopedDocument,
-    window: { FlexRecurrence: {expand:expandFlexEvents}, AppBridge: bridge, TelemetryCharts: bridge.charts, workbookInventory: {entities:[]}, connectedConsole:true, addEventListener:add(window) },
+    window: { FlexRecurrence: {expand:expandFlexEvents}, AppBridge: {...bridge, communityDisplayName}, TelemetryCharts: bridge.charts, workbookInventory: {entities:[]}, connectedConsole:true, addEventListener:add(window) },
     fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, {...init, signal: init?.signal ? AbortSignal.any([init.signal, abort.signal]) : abort.signal}),
     setTimeout: (callback: () => void, delay?: number) => { const id=window.setTimeout(()=>{timeouts.delete(id);if(!disposed)callback();}, delay);timeouts.add(id);return id; },
     clearTimeout: (id: number) => {window.clearTimeout(id);timeouts.delete(id);},

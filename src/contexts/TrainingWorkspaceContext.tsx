@@ -1,10 +1,11 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Check, ChevronDown, FlaskConical, Search } from 'lucide-react';
+import { Check, ChevronDown, Search } from 'lucide-react';
 import { useQuery, QueryClient, QueryClientProvider, useIsMutating } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { useAuth } from './AuthContext';
 import { TRAINING_ENABLED, TRAINING_WORKSPACE_KEY, trainingRequest, trainingWorkspaceId, type TrainingWorkspace } from '../api/trainingContext';
 import { isTrainingManagerRole } from '../utils/roles';
+import { TrainingManagerArt } from '../components/ui/TrainingManagerArt';
 
 const Context = createContext<{ workspace?: TrainingWorkspace; id: string; workspaces: TrainingWorkspace[]; select: (id: string) => void; error?: string; loading: boolean; warnings: string[]; pending: number; setPending: (n: number) => void }>({ id: 'laboratory', workspaces: [], select: () => {}, loading: false, warnings: [], pending: 0, setPending: () => {} });
 export const useTrainingWorkspace = () => useContext(Context);
@@ -68,12 +69,12 @@ export function TrainingWorkspaceSelector() {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) close();
   }}>
     <button ref={trigger} type="button" className="training-workspace-trigger" aria-expanded={open} aria-controls={menuId} onClick={() => { if (open) close(); else setOpen(true); }}>
-      <span className="training-workspace-copy"><small>AI Manager · Workspace</small><strong>{workspace?.name || 'Select workspace'}</strong></span><ChevronDown size={15} aria-hidden="true" />
+      <TrainingManagerArt /><span className="training-workspace-copy"><small>AI Manager · Workspace</small><strong>{workspace?.name || 'Select workspace'}</strong></span><ChevronDown size={15} aria-hidden="true" />
     </button>
     {open && <div id={menuId} className="training-workspace-menu" role="region" aria-label="Workspace picker">
       {laboratory && <>
         <button className="training-workspace-option training-workspace-lab" type="button" disabled={mutations > 0} aria-current={id === laboratory.id} onClick={() => choose(laboratory.id)}>
-          <FlaskConical size={17} aria-hidden="true" /><span><strong>{laboratory.name}</strong><small>Personal training</small></span>{id === laboratory.id && <Check size={16} aria-hidden="true" />}
+          <TrainingManagerArt /><span><strong>{laboratory.name}</strong><small>Personal training</small></span>{id === laboratory.id && <Check size={16} aria-hidden="true" />}
         </button>
         <div className="training-workspace-divider" role="separator" />
       </>}

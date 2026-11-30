@@ -9,6 +9,7 @@ import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { DeploymentWorkspace } from "./DeploymentWorkspace";
 import {
   graphLayout,
+  includedServices,
   placements,
   services,
   type DeploymentMap,
@@ -17,7 +18,12 @@ import {
 } from "./deploymentModel";
 import { receivedForecasts, recent } from "./DeploymentFlow";
 vi.mock("./PerceptaSetup", () => ({
-  PerceptaSetup: () => <p>Configure collection inputs</p>,
+  PerceptaSetup: ({ launchPlan }: { launchPlan?: { services?: { name: string }[] } }) => (
+    <section aria-label="Collection setup">
+      <p>Configure collection inputs</p>
+      {launchPlan?.services?.map(({ name }) => <p key={name}>{name}</p>)}
+    </section>
+  ),
 }));
 vi.mock("./PerceptaMessages", () => ({
   PerceptaMessages: () => <p>House messages</p>,
@@ -101,8 +107,7 @@ const initial: Draft = {
   blockers: ["Final service contracts are pending."],
 };
 
-function setup(map = data, draft = initial, fail = false, bundles = ["community", "smart"]) {
-  let active = { instance_id: "runner", activation_id: "first", model_id: "community", bundle_revision: "1" };
+function setup(map = data, draft = initial, fail = false) {
   const calls = vi.fn(async (url: string, init?: RequestInit) => {
     const path = new URL(url, "http://localhost").pathname;
     const empty = {
@@ -116,14 +121,7 @@ function setup(map = data, draft = initial, fail = false, bundles = ["community"
     };
     if (path === "/access-api/api/health" || path === "/ai-training-api/health")
       return Response.json({ status: "ok" });
-    if (path.endsWith("/model-catalog")) return Response.json(bundles);
-    if (path.endsWith("/active-bundle")) {
-      if (init?.method === "PUT") {
-        if (fail) return Response.json({detail: "Missing meter"}, {status:422});
-        active = {...active, activation_id:"second", model_id:JSON.parse(String(init.body)).model_id};
-      }
-      return Response.json(active);
-    }
+    if (path.endsWith("/model-catalog")) return Response.json([]);
     if (path.endsWith("/deployment-draft") && init?.method === "PUT") {
       if (fail)
         return new Response(
@@ -223,6 +221,79 @@ it("saves a move with automatic connections and the current revisions", async ()
     expected_revision: null,
   });
 });
+it("reviews the primary inference and fail-safe by default for a new house", async () => {
+  const draft: Draft = {
+    ...initial,
+    services: { ...initial.services, controller_secondary: "cloud", fail_safe: "cloud" },
+    included_services: [],
+  };
+  const fetcher = setup(data, draft);
+  fireEvent.click(await screen.findByRole("button", { name: /^Percepta ·/ }));
+  const review = screen.getByRole("region", { name: "Collection setup" });
+  expect(within(review).getByText("Percepta")).toBeVisible();
+  expect(within(review).getByText("Primary inference")).toBeVisible();
+  expect(within(review).getByText("Fail-safe supervisor")).toBeVisible();
+  expect(within(review).queryByText("Secondary inference")).not.toBeInTheDocument();
+  expect(fetcher.mock.calls.every(([, init]) => !init?.method)).toBe(true);
+
+  const selected = ["percepta", "controller", "controller_secondary"] as const;
+  expect(includedServices({ ...draft, revision: "saved", included_services: [...selected] })).toEqual(selected);
+  expect(includedServices(initial)).toEqual(services);
+});
+
+it("edits the reserve and fail-safe independently and saves without launching services", async () => {
+  const draft: Draft = {
+    ...initial,
+    revision: "plan-revision",
+    services: { ...initial.services, controller_secondary: "local", fail_safe: "cloud" },
+    included_services: ["percepta", "controller", "controller_secondary"],
+    inference_models: { controller: "primary-model" },
+    connections: { broker: { mode: "manual", host: "archive.internal", port: 5672 } },
+  };
+  const map: DeploymentMap = {
+    ...data,
+    components: [
+      ...data.components.filter(component => component.kind !== "controller"),
+      { ...data.components[1], state: "starting" },
+      {
+        ...data.components[1], id: "reserve", kind: "controller_secondary",
+        destination_id: "pi", planned_destination_id: "pi", state: "awaiting_algorithm",
+        status_message: "The fallback package is missing on this machine.",
+      },
+    ],
+  };
+  const calls = setup(map, draft);
+  const central = await screen.findByRole("region", { name: "SoftCPS server" });
+  const local = screen.getByRole("region", { name: "Raspberry · Leça" });
+  expect(within(central).getByRole("button", { name: "Primary inference · Starting" })).toBeVisible();
+  const reserve = within(local).getByRole("button", { name: "Secondary inference · Awaiting algorithm" });
+  expect(reserve).toHaveAttribute("data-service-tone", "warning");
+  fireEvent.click(reserve);
+  let dialog = screen.getByRole("dialog", { name: "Secondary inference" });
+  expect(dialog).toHaveTextContent("The fallback package is missing on this machine.");
+  expect(within(dialog).getByLabelText("Machine")).toHaveValue("local");
+  fireEvent.change(within(dialog).getByLabelText("Machine"), { target: { value: "cloud" } });
+  fireEvent.change(within(dialog).getByLabelText("Algorithm"), { target: { value: "reserve-model" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save to plan" }));
+  await waitFor(() => expect(within(central).getByRole("button", { name: /^Secondary inference ·/ })).toBeVisible());
+  await waitFor(() => expect(screen.queryByText("Saving house plan…")).not.toBeInTheDocument());
+  fireEvent.click(within(central).getByRole("button", { name: "Fail-safe supervisor · Not included in plan" }));
+  dialog = screen.getByRole("dialog", { name: "Fail-safe supervisor" });
+  fireEvent.click(within(dialog).getByLabelText("Include in house deployment"));
+  fireEvent.change(within(dialog).getByLabelText("Machine"), { target: { value: "local" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save to plan" }));
+  await waitFor(() => expect(within(local).getByRole("button", { name: /^Fail-safe supervisor ·/ })).toBeVisible());
+  const writes = calls.mock.calls.filter(([, init]) => init?.method === "PUT");
+  expect(writes).toHaveLength(2);
+  expect(JSON.parse(String(writes[1][1]?.body))).toMatchObject({
+    services: { percepta: "local", controller: "cloud", controller_secondary: "cloud", fail_safe: "local" },
+    included_services: ["percepta", "controller", "controller_secondary", "fail_safe"],
+    inference_models: { controller: "primary-model", controller_secondary: "reserve-model" },
+    connections: draft.connections,
+    expected_revision: "updated",
+  });
+  expect(calls.mock.calls.every(([, init]) => init?.method !== "POST")).toBe(true);
+});
 it("keeps the prior topology on a revision conflict", async () => {
   setup(data, initial, true);
   const card = await screen.findByRole("button", { name: /^Forecasting ·/ });
@@ -254,19 +325,9 @@ it("only checks the machine whose refresh button was pressed", async () => {
   );
 });
 it("exposes model selection, forecast settings and collection setup from the map", async () => {
-  const calls = setup();
+  setup();
   fireEvent.click(await screen.findByRole("button", { name: /^Inference ·/ }));
-  const picker = screen.getByRole("combobox", { name: "Inference bundle" });
-  expect(await within(picker).findByRole("option", { name: "smart" })).toBeVisible();
-  expect(picker).toHaveValue("community");
-  fireEvent.change(picker, { target: { value: "smart" } });
-  await waitFor(() => expect(screen.getByText("smart", {selector:"strong"})).toBeVisible());
-  const writes = calls.mock.calls.filter(([, init]) => ["PUT", "POST"].includes(init?.method || "GET"));
-  expect(writes).toHaveLength(1);
-  expect(writes[0][0]).toContain("/sites/house/active-bundle?placement=");
-  expect(JSON.parse(String(writes[0][1]?.body))).toEqual({
-    model_id: "smart", instance_id: "runner", expected_activation_id: "first",
-  });
+  expect(screen.getByLabelText("Algorithm")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   fireEvent.click(screen.getByRole("button", { name: /^Forecasting ·/ }));
   expect(
@@ -426,20 +487,130 @@ it("previews the control sequence for a house without inference and sends no ope
   expect(calls.mock.calls.filter(([,init])=>init?.method && init.method!=="GET")).toHaveLength(0);
 });
 
-it("disables deployment when the house destination has no bundles", async () => {
-  setup(data, initial, false, []);
-  fireEvent.click(await screen.findByRole("button", { name: /^Inference ·/ }));
-  expect(await screen.findByText("No bundles are installed for this house at this destination.")).toBeVisible();
-  expect(screen.getByRole("combobox", { name: "Inference bundle" })).toBeDisabled();
-  expect(screen.queryByRole("button", { name: "Deploy and connect" })).toBeNull();
+it("keeps the controls on their assigned machines and routes every placement orthogonally", () => {
+  const controls = ["percepta", "controller", "controller_secondary", "fail_safe"] as const;
+  for (let mask = 0; mask < 32; mask++) {
+    const assigned: Draft["services"] = {
+      ...initial.services, controller_secondary: "cloud", fail_safe: "cloud",
+    };
+    controls.forEach((kind, index) => {
+      assigned[kind] = mask & (1 << index) ? "local" : "cloud";
+    });
+    assigned.forecasting = mask & 16 ? "local" : "cloud";
+    const layout = graphLayout(data, {
+      ...initial, revision: "saved", services: assigned,
+      included_services: [...controls, "forecasting"],
+    }, "telemetry", 1370);
+    const find = (kind: string) => layout.nodes.find((node) => node.kind === kind)!;
+    const [primary, secondary, percepta, failSafe] = [
+      find("controller"), find("controller_secondary"), find("percepta"), find("fail_safe"),
+    ];
+    const [server, gateway] = layout.hosts;
+    expect(server.destination.id).toBe("cloud");
+    expect(gateway.destination.id).toBe("pi");
+    expect(server.x + server.width).toBeLessThan(gateway.x);
+    expect(server.y).toBe(gateway.y);
+    expect(gateway.width).toBeGreaterThan(500);
+    expect(percepta.y).toBe(failSafe.y);
+    expect(failSafe.destination).toBe(assigned.fail_safe === "local" ? "pi" : "cloud");
+    if (assigned.percepta === "local") {
+      const center = (n: { x: number; width: number }) => n.x + n.width / 2;
+      const [sensors, actuators] = layout.terminals;
+      expect((center(sensors) + center(actuators)) / 2).toBeCloseTo(center(percepta));
+      expect(center(percepta)).toBeCloseTo(center(gateway));
+      const broker = find("broker");
+      for (const id of ["delivery", "cycles"]) {
+        const edge = layout.edges.find(e => e.id === id)!;
+        const points = edge.path.slice(2).split(" L ").map(point => point.split(" ").map(Number));
+        expect(points).toHaveLength(3);
+        const [x, y] = id === "delivery" ? points[0] : points[2];
+        expect(x).toBeCloseTo(broker.x + broker.width);
+        expect(y).toBeGreaterThan(broker.y);
+        expect(y).toBeLessThan(broker.y + broker.height);
+      }
+      if (failSafe.destination === gateway.destination.id) {
+        if (assigned.forecasting === "cloud") expect(broker.y - percepta.y).toBeLessThan(percepta.height);
+        const localRunners = [primary, secondary].filter(n => n.destination === gateway.destination.id);
+        if (localRunners.length) expect(localRunners[0].y).toBe(percepta.y);
+        for (const n of localRunners) expect(n.x + n.width).toBeLessThan(percepta.x);
+      }
+    }
+    if (primary.destination === secondary.destination) {
+      expect(primary.x).toBe(secondary.x);
+      expect(primary.y + primary.height).toBeLessThan(secondary.y);
+    }
+    if (percepta.destination === failSafe.destination) {
+      expect(percepta.x + percepta.width).toBeLessThan(failSafe.x);
+    }
+    for (const terminal of layout.terminals) {
+      expect(terminal.y + terminal.height).toBeLessThan(percepta.y);
+    }
+    for (const edge of layout.edges) {
+      const points = edge.path.slice(2).split(" L ").map(point => point.split(" ").map(Number));
+      expect(points.length).toBeGreaterThanOrEqual(2);
+      points.slice(1).forEach(([x, y], i) => {
+        const [px, py] = points[i];
+        expect(x === px || y === py, edge.id).toBe(true);
+        if (!edge.step && edge.id !== "cycles" && edge.id !== "delivery") return;
+        for (const n of layout.nodes) {
+          const crosses = x === px
+            ? x > n.x && x < n.x + n.width && Math.min(y, py) < n.y + n.height && Math.max(y, py) > n.y
+            : y > n.y && y < n.y + n.height && Math.min(x, px) < n.x + n.width && Math.max(x, px) > n.x;
+          expect(crosses, `${mask} ${edge.id} goes through ${n.kind}`).toBe(false);
+        }
+      });
+    }
+    for (const node of layout.nodes) {
+      const host = layout.hosts.find(({ destination }) => destination.id === node.destination)!;
+      expect(node.x).toBeGreaterThan(host.x);
+      expect(node.x + node.width).toBeLessThan(host.x + host.width);
+      expect(node.y + node.height).toBeLessThan(host.y + host.height);
+    }
+  }
 });
 
-it("shows the confirmed running bundle when the selection fails validation", async () => {
-  setup(data, initial, true);
-  fireEvent.click(await screen.findByRole("button", { name: /^Inference ·/ }));
-  const picker = await screen.findByRole("combobox", {name:"Inference bundle"});
-  await waitFor(() => expect(picker).toHaveValue("community"));
-  fireEvent.change(picker, {target:{value:"smart"}});
-  expect(await screen.findByRole("alert")).toHaveTextContent("Missing meter");
-  await waitFor(() => expect(picker).toHaveValue("community"));
+it("shows the reserve's planned cycle and proposal alongside the infrastructure connections", async () => {
+  const draft: Draft = {
+    ...initial,
+    revision: "reviewed",
+    services: { percepta: "cloud", controller: "cloud", forecasting: "cloud", controller_secondary: "cloud", fail_safe: "cloud" },
+    included_services: ["percepta", "controller", "controller_secondary", "fail_safe", "forecasting"],
+  };
+  const cloudMap = {
+    ...data, destinations: [data.destinations[0]],
+    components: [...data.components, {
+      ...data.components[1], id: "fail-safe", kind: "fail_safe", state: "awaiting_configuration",
+    }],
+  };
+  const layout = graphLayout(cloudMap, draft, "telemetry", 1200);
+  const secondary = layout.nodes.find(node => node.kind === "controller_secondary")!;
+  const primary = layout.nodes.find(node => node.kind === "controller")!;
+  const collector = layout.nodes.find(node => node.kind === "percepta")!;
+  const failSafe = layout.nodes.find(node => node.kind === "fail_safe")!;
+  expect(primary.x).toBe(secondary.x);
+  expect(primary.y + primary.height).toBeLessThan(secondary.y);
+  expect(primary.x + primary.width).toBeLessThan(collector.x);
+  expect(collector.x + collector.width).toBeLessThan(failSafe.x);
+  expect(layout.edges.filter(edge => edge.step === 2.1 || edge.step === 3.1)).toMatchObject([
+    { source: collector.id, target: secondary.id, planned: true, step: 2.1 },
+    { source: secondary.id, target: collector.id, planned: true, step: 3.1 },
+  ]);
+  expect(graphLayout(cloudMap, {
+    ...draft,
+    included_services: draft.included_services!.filter(service => service !== "controller_secondary"),
+  }).edges.some(edge => edge.step === 2.1 || edge.step === 3.1)).toBe(false);
+
+  setup(cloudMap, draft);
+  const reserveCycle = await screen.findByRole("button", { name: /Percepta → Secondary inference · 2.1 · Cycle/ });
+  expect(screen.getByRole("button", { name: "Fail-safe supervisor · Awaiting configuration" })).toBeVisible();
+  expect(reserveCycle).toHaveAttribute("title", "Planned · no execution recorded");
+  expect(screen.getByRole("button", { name: /Secondary inference → Percepta · 3.1 · Proposal/ })).toBeVisible();
+  fireEvent.click(reserveCycle);
+  expect(screen.getByRole("dialog")).toHaveTextContent("Planned connection");
+  expect(screen.queryByText("No recorded inference response in the latest cycles.")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  const mapView = screen.getByRole("region", { name: "Deployment" });
+  expect(within(mapView).getByRole("button", { name: /RabbitMQ → Percepta/ })).toBeVisible();
+  expect(mapView.querySelector('svg path[data-route="delivery"]')).toBeInTheDocument();
+  expect(mapView.querySelector('svg path[data-route="archive"]')).toBeInTheDocument();
 });

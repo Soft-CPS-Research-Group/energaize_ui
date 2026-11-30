@@ -258,7 +258,7 @@ test("generic create dialog keeps fields and requires review before submitting",
     dom.window.close();
   }
 });
-test("overview has chart first, four preview KPIs and compact actionable configuration status", () => {
+test("overview has chart first, the scorecard and compact actionable configuration status", () => {
   const { dom, run } = workspace();
   try {
     run(
@@ -271,11 +271,9 @@ test("overview has chart first, four preview KPIs and compact actionable configu
       /Community sites|Linked channels|Power totals|overview-metrics/,
     );
     assert.doesNotMatch(html, /Calculations not connected|data needed|health-quiet/);
-    assert.match(html, /data-values="illustrative"/);
-    assert.doesNotMatch(html, />Preview</);
-    assert.match(html,/Within target tolerance/);assert.match(html,/Departure shortfall/);assert.match(html,/Battery throughput/);
-    assert.equal((html.match(/class="kpi-trend/g)||[]).length, 4);
-    assert.match(html, /is-improved/); assert.match(html, /is-worse/);
+    // The scorecard asks the KPI module (still loading here); no example values stand in for it
+    assert.match(html, /data-values="loading"/);
+    assert.doesNotMatch(html, /107\.20|Reference/);
     assert.match(html, /data-action="edit-community-details"/);
     assert.match(html, /Community · Inventory details missing/);
   } finally {
@@ -381,13 +379,96 @@ test('grid meter shows missing electrical details explicitly and header actions 
  const button=run(`identityIcon('Edit site','edit-site')`);assert.match(button,/aria-label="Edit site"/);assert.doesNotMatch(button,/>Edit site</);
  }finally{dom.window.close();}
 });
-test('scorecard comparisons always use the simulated no-controller reference, with optional personal details',()=>{
+const SCORECARD={community:'demflex',scope:'community',period:{start:'2026-11-19T00:00:00+00:00',end:'2026-11-26T00:00:00+00:00',days:7},
+ coverage:{hours_expected:168,hours_with_data:160,houses_total:35,houses_reporting:24,updated_at:'2026-11-26T04:12:00+00:00'},
+ bau:{days_expected:7,days_with_bau:5,houses_simulated:7},
+ kpis:{EnergyCostKPI:{value:107.2,unit:'€',bau:{real:30,bau:34,delta_pct:-11.76,windows:120}},
+  SelfSufficiencyRateKPI:{value:62,unit:'%',bau:{real:60,bau:58,delta_pct:3.45,windows:120}},
+  SolarSelfConsumptionRateKPI:{value:78,unit:'%',bau:null},
+  PeakDemandKPI:{value:18.6,unit:'kW',bau:{real:5,bau:4.8,delta_pct:4.17,windows:120}},
+  ChargingSuccessRateKPI:{value:99,unit:'%',sessions:12,bau:null},ChargingOptimizationRateKPI:{value:null,unit:'%',bau:null},
+  GiniBenefitsKPI:{value:0.31,unit:'0–1',bau:null},BatteryThroughputKPI:{value:170,unit:'kWh',bau:{real:170,bau:200,delta_pct:-15}}}};
+test('the scorecard shows measured KPIs, the change against the BAU and how complete they are',async()=>{
  const {dom,run}=workspace();try{
- const html=run('energyIndicators("site",true)');
- assert.match(html,/vs simulated reference · no controller/);assert.match(html,/same period/);
- assert.doesNotMatch(html,/previous|last week|Cost saving vs reference/i);
- assert.match(html,/<details class="personal-scorecard-details">/);
- assert.equal((html.match(/class="kpi-reference"/g)||[]).length,4);
+ run(`communities[0].recId='rec-1';state.community=0;var asked=[];B.request=(service,path)=>{asked.push(service+' '+path);return Promise.resolve(${JSON.stringify(SCORECARD)});};render=()=>{};`);
+ assert.match(run('energyIndicators()'),/Loading the KPIs/);
+ await run('Promise.resolve().then(()=>{}).then(()=>{})');
+ const html=run('energyIndicators()');
+ assert.deepEqual(JSON.parse(run('JSON.stringify(asked)')),['community /api/recs/rec-1/kpi-scorecard?days=7']);
+ assert.match(html,/data-values="measured"/);assert.match(html,/107\.20/);
+ assert.match(html,/24 of 35 houses reporting/);assert.match(html,/data for 160 of 168 hours/);assert.match(html,/BAU on 7 houses, 5 of 7 days/);
+ // A difference against the BAU, signed and never judged better or worse; no BAU: said so
+ assert.match(html,/−11\.8% vs BAU/);assert.match(html,/\+4\.2% vs BAU/);assert.match(html,/No BAU comparison yet/);
+ assert.doesNotMatch(html,/is-improved|is-worse/);
+ assert.match(html,/On the simulated houses: 30\.00 vs BAU 34\.00/);
+ assert.match(html,/Fairness/);assert.match(html,/Benefit inequality/);
+ // A KPI without a value in the period shows a dash; KPIs with no data source are not on the card
+ assert.match(html,/Within target tolerance<\/dt><dd>—/);assert.match(html,/No value in this period/);
+ assert.doesNotMatch(html,/Departure shortfall|V2G/);
+ }finally{dom.window.close();}
+});
+test("the community overview keeps the full KPI list open when the period changes", async () => {
+  const { dom, w, run } = workspace();
+  try {
+    run(`communities[0].recId='rec-1';state.community=0;
+      B.request=()=>Promise.resolve(${JSON.stringify({ ...SCORECARD, bau: null })});
+      app.innerHTML=energyIndicators('community', true);`);
+    const doc = w.document;
+    await Promise.resolve();
+    await new Promise(setImmediate);
+    const details = () => doc.getElementById("community-kpi-details");
+    const toggle = () => doc.querySelector("[data-kpi-expand]");
+    assert.equal(details().hidden, true);
+    assert.equal(toggle().textContent, "All KPIs");
+    const readings = doc.querySelector(".energy-indicator-row");
+    assert.deepEqual([...readings.querySelectorAll(".scorecard-delta-arrow")].map(el => el.textContent), ["↓", "↑", "↑"]);
+    assert.match(readings.querySelector(".is-down").title, /Down 11\.8% compared with BAU/);
+    assert.match([...readings.querySelectorAll(".is-up")].at(-1).title, /Up 4\.2% compared with BAU/);
+    assert.ok([...readings.querySelectorAll(".scorecard-delta [aria-hidden]")].every(el => !el.textContent.includes("BAU")));
+    assert.doesNotMatch(doc.querySelector(".energy-indicators").textContent, /no BAU comparison yet/i);
+
+    toggle().click();
+    assert.equal(toggle().getAttribute("aria-expanded"), "true");
+    assert.equal(details().hidden, false);
+    assert.equal(details().querySelectorAll("dt").length, 12);
+    const row = label => [...details().querySelectorAll("dt")].find(el => el.textContent === label).nextElementSibling;
+    assert.match(row("Minimum service met").textContent, /99\.0/);
+    assert.match(row("Solar generation").querySelector(".is-unavailable").title, /No BAU comparison/);
+    assert.match(row("Battery throughput").querySelector(".is-down").title, /Down 15\.0% compared with BAU/);
+
+    doc.querySelector('[data-kpi-days="30"]').click();
+    await new Promise(setImmediate);
+    assert.equal(doc.querySelector('[data-kpi-days="30"]').getAttribute("aria-pressed"), "true");
+    assert.equal(details().hidden, false);
+    assert.equal(toggle().textContent, "Key KPIs");
+    toggle().click();
+    assert.equal(details().hidden, true);
+    assert.equal(toggle().getAttribute("aria-expanded"), "false");
+  } finally {
+    dom.window.close();
+  }
+});
+test('a period still being completed shows no values until it is, then the final ones',async()=>{
+ const {dom,run}=workspace();try{
+ run(`communities[0].recId='rec-1';state.community=0;B.request=()=>Promise.resolve(Object.assign(${JSON.stringify(SCORECARD)},{backfill:{pending_days:3,running:true}}));render=()=>{};`);
+ run('energyIndicators()');await run('Promise.resolve().then(()=>{}).then(()=>{})');
+ const computing=run('energyIndicators()');
+ assert.match(computing,/data-values="computing"/);assert.match(computing,/3 of 7 days still to calculate/);
+ assert.doesNotMatch(computing,/107\.20|vs BAU/);
+ // Asked again after the short retry, now complete: the values appear
+ run(`for (const e of kpiScorecards.values()) e.at-=KPI_SCORECARD_BACKFILL_RETRY+1;B.request=()=>Promise.resolve(Object.assign(${JSON.stringify(SCORECARD)},{backfill:{pending_days:0,running:false}}));`);
+ run('energyIndicators()');await run('Promise.resolve().then(()=>{}).then(()=>{})');
+ assert.match(run('energyIndicators()'),/107\.20/);
+ }finally{dom.window.close();}
+});
+test('a house asks for its own scorecard, and a missing Community route is not an error',async()=>{
+ const {dom,run}=workspace();try{
+ run(`communities[0].recId='rec-1';state.community=0;var asked=[];B.request=(service,path)=>{asked.push(path);return Promise.reject(Object.assign(new Error('community: Not Found'),{status:404}));};render=()=>{};`);
+ run(`energyIndicators("site",true,{id:'local',backendId:'site-27'})`);
+ await run('Promise.resolve().then(()=>{}).then(()=>{})');
+ const html=run(`energyIndicators("site",true,{id:'local',backendId:'site-27'})`);
+ assert.equal(run('asked[0]'),'/api/recs/rec-1/kpi-scorecard?days=7&site_id=site-27');
+ assert.match(html,/KPIs are not available for this house yet/);assert.doesNotMatch(html,/role="alert"/);
  }finally{dom.window.close();}
 });
 test('personal site navigation excludes other households and equipment',()=>{
@@ -426,15 +507,29 @@ function managementSetup(run) {
     B.request=async(s,p,m,b)=>{writes.push({s,p,m,b});return {id:'resident-1'};};`);
 }
 function formSubmit(w){w.document.querySelector('form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));}
-test('deployment navigation omits inventory completeness and inventory reviews show the Percepta decision', async () => {
+test('finishing the inventory review refresh leaves the active measurement chart mounted', () => {
+ const {dom,w,run}=workspace();try{
+  managementSetup(run);
+  run(`connection.loading=false;state.loggedIn=true;state.page='overview';
+    app.innerHTML=communityNotice()+'<div data-community-sensors="rec-1"><div aria-label="Measurement chart"></div></div>';`);
+  const chart=w.document.querySelector('[aria-label="Measurement chart"]');
+  run(`configurationWork.rows=[{rec_id:'rec-1',site_id:'home-1',status:'pending'}];updateInventoryReviewIndicators(true);`);
+  assert.equal(w.document.querySelector('[aria-label="Measurement chart"]'),chart);
+  assert.match(w.document.querySelector('[data-inventory-notice] summary').getAttribute('aria-label'),/1 inventory change to review/);
+ }finally{dom.window.close();}
+});
+test('site navigation shows reporting independently of inventory reviews and keeps the Percepta decision', async () => {
  const {dom,w,run}=workspace();try{
   managementSetup(run);
   run(`state.page='sites';state.site='home-1';state.tab='deployment';`);
   assert.match(run('tree()'),/Home/);
-  assert.doesNotMatch(run('tree()'),/Inventory details missing/);
+  assert.match(run('tree()'),/Checking readings/);
   run(`state.tab='assets';B.request=async()=>[{id:'review',rec_id:'rec-1',site_id:'home-1',resource_name:'Home',reason:'site_created',created_at:'2026-10-16T12:00:00Z',status:'pending',resolutions:{percepta:{note:'Applied configuration verified',actor:'Reviewer',resolved_at:'2026-11-11T20:00:00Z'}}}];`);
-  assert.match(run('tree()'),/Inventory details missing/);
+  run(`reportingByScope.set('rec-1',{sites:new Map([['home-1',{equipment:[{state:'gaps'}]}]])});`);
+  assert.match(run('tree()'),/data-tone="gaps".*reading gaps in the last hour/);
   await run('showConfigurationWork()');
+  assert.match(run('tree()'),/data-tone="review".*1 inventory change awaiting review/);
+  assert.match(run(`configurationNotice(siteConfiguration(chosen()),chosen().name,'','',pendingInventoryReviews(chosen().id))`),/Review changes/);
   assert.match(w.document.querySelector('.configuration-work-list').textContent,/Percepta reviewed.*Applied configuration verified/s);
   assert.equal(w.document.querySelector('[data-review-target="percepta"]'),null);
   assert.ok(w.document.querySelector('[data-review-target="algorithm"]'));

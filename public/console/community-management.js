@@ -87,7 +87,7 @@ async function refreshConfigurationWork(){
  catch(e){configurationWork.error='Configuration reviews are unavailable.';}
 }
 const managementLoad=loadBackend;
-loadBackend=async function(){await managementLoad();await refreshConfigurationWork();render();};
+loadBackend=async function(){await managementLoad();await refreshConfigurationWork();updateInventoryReviewIndicators(true);};
 function currentConfigurationWork(){
  const site=state.page==='sites'?state.site:null;
  const equipment=site?state.equipment:null;
@@ -95,19 +95,26 @@ function currentConfigurationWork(){
 }
 const inventoryReviewReasons={site_created:'Site registered',equipment_created:'Equipment registered',site_updated:'Site details edited',equipment_updated:'Equipment details edited'};
 const managementRender=render;
-render=function(){managementRender();if(connection.loading||connection.error||!state.loggedIn||person().role!=='manager'||state.page==='communities')return;
+render=function(){managementRender();void refreshEquipmentReporting();updateInventoryReviewIndicators();};
+function updateInventoryReviewIndicators(refreshNotice = false){
+ if(connection.loading||connection.error||!state.loggedIn||person().role!=='manager'||state.page==='communities')return;
  const pending=currentConfigurationWork().filter(r=>r.status==='pending');
- const perceptaPending=pending.some(r=>!r.resolutions?.percepta);
- const label=pending.length?`Inventory reviews · ${pending.length} ${perceptaPending?'pending':'pending outside Percepta'}`:'Inventory reviews';
- const actions=document.querySelector('.community-identity .identity-actions,.sitehead .identity-actions');
- if(actions&&!isDeploymentView()&&!actions.querySelector('[data-config-work]'))actions.insertAdjacentHTML('afterbegin',`<button class="configuration-work-button" data-config-work title="${configurationWork.error||label}" aria-label="${label}">${icon('settings')}${pending.length?`<span>${pending.length}</span>`:''}</button>`);
- const administration=document.querySelector('.surface.settings');
- if(administration&&!administration.querySelector('[data-config-work]'))administration.insertAdjacentHTML('beforeend',`<div class="settingsrow"><div><h3>Inventory reviews</h3><p>${configurationWork.error||`${pending.length} inventory records awaiting confirmation.`}</p></div><button class="btn" data-config-work>Review inventory changes</button></div>`);
+ if(refreshNotice){
+  const notice=document.querySelector('[data-inventory-notice]');
+  if(notice&&!notice.open&&!notice.contains(document.activeElement))notice.outerHTML=state.page==='sites'&&state.site?siteInventoryNotice(chosen()):communityNotice();
+  syncReportingIndicators();
+ }
+ const reviewDescription=document.querySelector('.community-administration [data-config-work] small');
+ if(reviewDescription)reviewDescription.textContent=configurationWork.error || (pending.length ? `${pending.length} ${pending.length===1?'change awaits':'changes await'} review.` : 'Review changes to sites and equipment.');
  const runtime=document.querySelector('[data-runtime-site]');
- if(runtime&&runtime.dataset.runtimeKind!=='percepta'&&pending.length)runtime.insertAdjacentHTML('beforebegin',`<div class="configuration-work-banner"><strong>Inventory review pending</strong><span>${pending.length} changes await review across the connected services.</span><button class="btn" data-config-work>Review changes</button></div>`);
-};
+ if(runtime&&runtime.dataset.runtimeKind!=='percepta'){
+  const existing=runtime.previousElementSibling;
+  if(existing?.classList.contains('configuration-work-banner'))existing.remove();
+  if(pending.length)runtime.insertAdjacentHTML('beforebegin',`<div class="configuration-work-banner"><strong>Inventory review pending</strong><span>${pending.length} changes await review across the connected services.</span><button class="btn" data-config-work>Review changes</button></div>`);
+ }
+}
 async function showConfigurationWork(){
- await refreshConfigurationWork();const rows=currentConfigurationWork();
+ await refreshConfigurationWork();updateInventoryReviewIndicators(true);const rows=currentConfigurationWork();
  centralDrawer('Inventory reviews',`<p class="subtitle">These records track changes to the inventory. Open Deployment for the running Percepta and its readings.</p>${configurationWork.error?`<p role="alert">${esc(configurationWork.error)}</p>`:''}<div class="configuration-work-list">${rows.map(r=>`<article><header><div><h3>${esc(r.resource_name)}</h3><p>${esc(inventoryReviewReasons[r.reason]||r.reason.replaceAll('_',' '))} · ${esc(new Date(r.created_at).toLocaleString('en-GB'))}</p></div><span class="badge">${r.status==='resolved'?'Resolved':r.resolutions.percepta?'Percepta reviewed':'Needs review'}</span></header>${r.status==='pending' && !r.resolutions.percepta && r.site_id ? `<a class="btn" href="/app/community/inventory?site=${encodeURIComponent(r.site_id)}&amp;tab=deployment&amp;deploymentView=configure${r.reason.startsWith('equipment_')?'&amp;reviewEquipment='+encodeURIComponent(r.resource_id):''}">Review Percepta inputs</a>`:''}${Object.entries(reviewLabels).map(([key,label])=>`<div class="configuration-task"><span><strong>${label}</strong>${r.resolutions[key]?`<small>${esc(r.resolutions[key].note)}</small><small>${esc(r.resolutions[key].actor)} · ${esc(new Date(r.resolutions[key].resolved_at).toLocaleString('en-GB'))} · Manual confirmation</small>`:'<small>Awaiting confirmation.</small>'}</span>${r.resolutions[key]?icon('check'):`<button class="btn" type="button" data-resolve-review="${r.id}" data-review-target="${key}">Resolve</button>`}</div>`).join('')}</article>`).join('')||'<p>No inventory changes awaiting review.</p>'}</div>`);
 }
 function resolveConfigurationWork(id,target){
@@ -119,6 +126,7 @@ function resolveConfigurationWork(id,target){
 }
 document.addEventListener('click',e=>{
  if(person().role!=='manager')return;
- if(e.target.closest('[data-config-work]'))showConfigurationWork().catch(e=>toast(e.message));
+ const trigger=e.target.closest('[data-config-work]');
+ if(trigger){const notice=trigger.closest('details');if(notice)notice.open=false;showConfigurationWork().catch(e=>toast(e.message));}
  const r=e.target.closest('[data-resolve-review]');if(r)resolveConfigurationWork(r.dataset.resolveReview,r.dataset.reviewTarget);
 });

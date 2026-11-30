@@ -2794,7 +2794,7 @@ export function JobDetailPage(): JSX.Element {
   const deployTreeRoot = useMemo<SimulationTreeNode>(
     () => ({
       id: "deploy-root",
-      label: "Deploy",
+      label: "Model artifacts",
       kind: "root",
       selectable: false,
       fileRefs: [],
@@ -4395,7 +4395,7 @@ export function JobDetailPage(): JSX.Element {
               className={`job-subtab${activeTab === tab ? " is-active" : ""}`}
               onClick={() => setTab(tab)}
             >
-              {tab === "kpis" ? "KPIs" : tab.charAt(0).toUpperCase() + tab.slice(1)}
+              {tab === "kpis" ? "KPIs" : tab === "deploy" ? "Model artifacts" : tab.charAt(0).toUpperCase() + tab.slice(1)}
             </button>
           ))}
         </nav>
@@ -5352,14 +5352,14 @@ export function JobDetailPage(): JSX.Element {
 
           {activeTab === "deploy" ? (
             <section className="panel">
-              <h2>Deploy</h2>
+              <h2>Model artifacts</h2>
               <p className="jobs-meta">
                 Deployment bundle view: manifest on community scope and ONNX model per building scope.
               </p>
 
               {!isCompleted ? (
                 <EmptyState
-                  title="Deploy artifacts available after completion"
+                  title="Model artifacts available after completion"
                   message="This job is still running or queued."
                 />
               ) : resultsLoading || deployManifestQuery.isLoading ? (

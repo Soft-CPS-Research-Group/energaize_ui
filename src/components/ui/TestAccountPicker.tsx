@@ -5,7 +5,9 @@ import {
   type TestAccount,
   type TestAccountChoice,
 } from "../../api/testAccounts";
-import { roleLabel } from "../../utils/roles";
+import { isTrainingManagerRole, roleLabel } from "../../utils/roles";
+import { communityDisplayName } from "../../utils/communityDisplayName";
+import { TrainingManagerArt } from "./TrainingManagerArt";
 import "./TestAccountPicker.css";
 const profiles = ["Consumers", "REC Managers", "Other profiles"] as const;
 /** A compact directory: profiles first, then the existing community/home context.
@@ -51,6 +53,7 @@ export function TestAccountPicker({
           account.name,
           account.email,
           context.community_name,
+          communityDisplayName(context.community_name || ""),
           context.site_name,
           roleLabel(context.role),
         ]
@@ -111,20 +114,22 @@ export function TestAccountPicker({
       {accounts && !error && (
         <div className="test-account-groups">
           {[...grouped]
-            .sort(([a], [b]) => a.localeCompare(b))
+            .sort(([a], [b]) => communityDisplayName(a).localeCompare(communityDisplayName(b)))
             .map(([name, group]) => (
               <section
                 key={name}
                 className="test-account-group"
-                aria-label={name}
+                aria-label={communityDisplayName(name)}
               >
                 <h4>
-                  {profile === "Other profiles" ? (
+                  {isTrainingManagerRole(group[0].context.role) ? (
+                    <TrainingManagerArt />
+                  ) : profile === "Other profiles" ? (
                     <UserRound size={15} />
                   ) : (
                     <Building2 size={15} />
                   )}{" "}
-                  {name}
+                  {communityDisplayName(name)}
                 </h4>
                 {group
                   .sort((a, b) =>

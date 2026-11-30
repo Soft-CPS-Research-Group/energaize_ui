@@ -1,24 +1,24 @@
 import {useCallback, useMemo, useState} from 'react';
 import {MeasurementChart} from './MeasurementChart';
 import type {MeasurementChannel} from './measurementChannels';
-import {compactPoints, type MeasurementPoint, type ReadingSource, type TimeWindow} from './measurementData';
+import {compactPoints, type MeasurementPoint, type MeasurementSeries, type ReadingSource, type TimeWindow} from './measurementData';
 import {type Feed, readJson} from './DeploymentFlow';
 
-export interface HouseArchive {site:string; database:string; collection:string; meter?:string; exportMeter?:string; period?:number; hasSolar?:boolean}
+export interface HouseArchive {site:string; database:string; collection:string; meter?:string; exportMeter?:string; period?:number; zeroExport?:boolean}
 type ArchiveLane = 'grid_in' | 'grid_out' | 'load' | 'solar' | 'price';
 type Lane = ArchiveLane | 'grid_net';
-type View = 'power' | 'energy' | 'price';
 type Series = MeasurementChannel & {id:Lane; color:string};
-type Sample = Record<ArchiveLane,number|null> & {at:string;interval_start?:string|null;price_at?:string|null;partial:ArchiveLane[];source_readings?:Partial<Record<ArchiveLane,ReadingSource>>};
+type Sample = Record<ArchiveLane,number|null> & {at:string;price_at?:string|null;partial:ArchiveLane[];source_readings?:Partial<Record<ArchiveLane, ReadingSource>>};
 interface Interval {lane:'load'|'solar'|'price';start:string;end:string;value:number}
 interface WindowPage {samples:Sample[];horizon:Interval[];next_cursor?:string|null}
+const day = 86_400_000;
 
 const series:Series[] = [
-  {id:'load',title:'Estimated base load',color:'#5361a8',unit:'kW',curve:'linear',forecastEndpoint:'/forecast'},
-  {id:'solar',title:'Solar production',color:'#a97113',unit:'kW',curve:'linear',forecastEndpoint:'/forecast'},
-  {id:'grid_net',title:'Grid balance',color:'#397582',unit:'kW'},
   {id:'grid_in',title:'Grid import',color:'#166d87',unit:'kW'},
   {id:'grid_out',title:'Grid export',color:'#a34578',unit:'kW'},
+  {id:'grid_net',title:'Net grid consumption',color:'#397582',unit:'kW',note:'Grid import minus grid export. Negative values indicate net export.'},
+  {id:'load',title:'Non-shiftable load',color:'#5361a8',unit:'kW',curve:'monotone',forecastEndpoint:'/forecast'},
+  {id:'solar',title:'Solar production',color:'#ac741e',unit:'kW',curve:'monotone',forecastEndpoint:'/forecast'},
   {id:'price',title:'Electricity price',color:'#437c70',unit:'€/kWh',curve:'stepAfter',forecastEndpoint:'/forecast'}
 ];
 export function forecastPoints(intervals:Interval[],now:number):MeasurementPoint[] {
@@ -37,111 +37,43 @@ export function forecastPoints(intervals:Interval[],now:number):MeasurementPoint
   }
   return points;
 }
-export function cyclePoint(row:Sample,id:Lane,range:TimeWindow):MeasurementPoint {
-  const start=id==='price' && row.price_at ? Date.parse(row.price_at) : Date.parse(row.at);
-  const timestamp=id==='price' && start<range.start ? new Date(range.start).toISOString()
-    : id==='price' && row.price_at ? row.price_at : row.at;
-  const paired = row.grid_in != null && row.grid_out != null;
-  const inputs = id === 'grid_net' ? ['grid_in','grid_out'] as const : [id];
-  const sources = inputs.map(lane => row.source_readings?.[lane]);
-  const source = sources.find(value => value?.status === 'reused') ??
-    (sources.every(value => value?.status === 'fresh') ? sources[0] : undefined);
-  const value = id === 'grid_net' ? (paired ? row.grid_in! - row.grid_out! : null)
-    : id === 'grid_out' && row.grid_out != null ? -row.grid_out : row[id];
-  return {channelId:id,id:id+'@'+row.at,timestamp,value,source,
-    quality:inputs.some(lane => row.partial.includes(lane)) ? 'partial' : undefined};
-}
 
-const hour = 3600000;
-const day = 24 * hour;
-
-export function energyBuckets(samples:Sample[], lanes:Lane[], range:TimeWindow) {
-  const daily = range.end - range.start > 48 * hour;
-  const width = range.end - range.start <= 12 * hour ? hour / 4 : hour;
-  const bucketStart = (time:number) => {
-    if (!daily) return Math.floor(time / width) * width;
-    return new Date(time).setHours(0, 0, 0, 0);
-  };
-  const bucketEnd = (time:number) => {
-    if (!daily) return time + width;
-    const next = new Date(time);
-    return next.setDate(next.getDate() + 1);
-  };
-  const buckets = new Map<number,Map<Lane,{value:number;covered:number;reused:boolean;partial:boolean}>>();
-  let previousEnd = range.start;
-
-  for (const sample of samples) {
-    const end = Math.min(Date.parse(sample.at), range.end);
-    const start = Math.max(Date.parse(sample.interval_start || ''), previousEnd);
-    if (!(end > start)) continue;
-    previousEnd = end;
-    const measurements = lanes.map(id => cyclePoint(sample, id, range));
-    for (let bucket = bucketStart(start); bucket < end; bucket = bucketEnd(bucket)) {
-      const overlap = Math.min(end, bucketEnd(bucket)) - Math.max(start, bucket);
-      const values = buckets.get(bucket) ?? new Map();
-      buckets.set(bucket, values);
-      for (const point of measurements) {
-        if (typeof point.value !== 'number') continue;
-        const lane = point.channelId as Lane;
-        const entry = values.get(lane) ?? {value:0,covered:0,reused:false,partial:false};
-        entry.value += point.value * overlap / hour;
-        entry.covered += overlap;
-        entry.reused ||= point.source?.status === 'reused';
-        entry.partial ||= point.quality === 'partial';
-        values.set(lane, entry);
-      }
-    }
-  }
-
-  const points: MeasurementPoint[] = [];
-  let net = 0, netCovered = 0, netPartial = false;
-  for (const [bucket, values] of buckets) {
-    const start = Math.max(bucket, range.start);
-    const end = Math.min(bucketEnd(bucket), range.end);
-    const timestamp = new Date(start + (end - start) / 2).toISOString();
-    for (const [lane, entry] of values) {
-      points.push({
-        channelId:lane, id:lane+'@'+bucket, timestamp, value:entry.value,
-        period_start:new Date(start).toISOString(), period_end:new Date(end).toISOString(),
-        source:entry.reused ? {status:'reused',at:null} : undefined,
-        quality:entry.partial || entry.covered < end - start ? 'partial' : undefined,
-      });
-      if (lane === 'grid_net') {
-        net += entry.value;
-        netCovered += entry.covered;
-        netPartial ||= entry.partial || entry.reused;
-      }
-    }
-  }
+export function cyclePoint(row: Sample, lane: Lane, zeroExport = false): MeasurementPoint {
+  const inputs: ArchiveLane[] = lane === 'grid_net' ? (zeroExport ? ['grid_in'] : ['grid_in', 'grid_out']) : [lane];
+  const sources = inputs.map(id => row.source_readings?.[id]);
+  const source = sources.find(reading => reading?.status === 'reused')
+    ?? (sources.every(reading => reading?.status === 'fresh') ? sources[0] : undefined);
+  const exported = row.grid_out == null ? (zeroExport && row.grid_in != null ? 0 : null) : Math.abs(row.grid_out);
+  const value = lane === 'grid_net' ? (row.grid_in == null || exported == null ? null : row.grid_in - exported)
+    : lane === 'grid_out' ? (exported == null ? null : 0 - exported) : row[lane];
+  const generated = inputs.some(id => row.partial.includes(id));
   return {
-    points, bucket_seconds: (daily ? day : width) / 1000,
-    period_total: netCovered ? {value:net, partial:netPartial || netCovered < range.end - range.start} : undefined,
+    channelId: lane, id: lane + '@' + row.at, timestamp: lane === 'price' ? row.price_at ?? row.at : row.at,
+    value, source, generated, quality: generated ? 'partial' : undefined,
   };
 }
 
-export function HouseEnergy({archive}:{archive:HouseArchive}){
-  const [view,setView]=useState<View>('power');
-  const hasBalance=!!(archive.meter && archive.exportMeter);
-  const hasSolar=archive.hasSolar!==false;
-  const [powerSeries,setPowerSeries]=useState<Lane[]>(()=>[
-    ...(archive.meter?['load',hasBalance?'grid_net':'grid_in'] as const:[]),
-    ...(hasSolar?['solar'] as const:[]),
-  ]);
-  const [energySeries,setEnergySeries]=useState<Lane[]>(()=>['grid_in','grid_out',...(hasSolar?['solar'] as const:[])]);
-  const bars=view==='energy';
-  const prices=view==='price';
-  const selected=bars ? energySeries : powerSeries;
-  const setSelected=bars ? setEnergySeries : setPowerSeries;
-  const period=archive.period||60;
-  const available=useMemo(()=>series.filter(s=>(s.id!=='grid_in'||archive.meter)
-    && (s.id!=='grid_out'||archive.exportMeter) && (s.id!=='grid_net'||hasBalance)
-    && (s.id!=='solar'||hasSolar) && (s.id!=='load'||archive.meter)),
-    [archive.meter,archive.exportMeter,hasBalance,hasSolar]);
-  const active=useMemo(()=>available.filter(s=>prices?s.id==='price':s.id!=='price'&&selected.includes(s.id))
-    .map(s=>({...s,unit:bars?'kWh':s.unit,expectedSeconds:bars?undefined:period})),
-    [available,prices,selected,bars,period]);
-  const prefix='/telemetry-api/api/measurements/sites/'+encodeURIComponent(archive.site);
-  const request=useCallback(async(path:string,signal:AbortSignal)=>{
+async function readHouseWindow(prefix: string, query: URLSearchParams, range: TimeWindow, signal: AbortSignal) {
+  const params = new URLSearchParams(query);
+  params.set('from_ts', new Date(range.start).toISOString());
+  params.set('until_ts', new Date(range.end).toISOString());
+  const seen = new Set<string>();
+  const samples: Sample[] = [];
+  let horizon: Interval[] = [];
+  for (;;) {
+    const page = await readJson<WindowPage>(prefix + '/energy-window?' + params, signal);
+    if (!seen.size) horizon = page.horizon;
+    samples.push(...page.samples);
+    if (!page.next_cursor) return { samples, horizon };
+    if (seen.has(page.next_cursor)) throw new Error('Archive cursor repeated.');
+    seen.add(page.next_cursor);
+    params.set('cursor', page.next_cursor);
+  }
+}
+
+function useHouseEnergyWindow(site: string, lanes: readonly Lane[], meter?: string, exportMeter?: string, zeroExport = false) {
+  const prefix='/telemetry-api/api/measurements/sites/'+encodeURIComponent(site);
+  return useCallback(async(path:string,signal:AbortSignal)=>{
     if(path==='/latest'){
       const feed=await readJson<Feed>(prefix+'/cycle-archive?limit=1&summary=true',signal);
       const cycle=feed.messages[0];
@@ -149,46 +81,88 @@ export function HouseEnergy({archive}:{archive:HouseArchive}){
     }
     const query=new URL(path,'http://console.local').searchParams;
     query.delete('limit');query.delete('max_points');
-    if(archive.meter)query.set('grid_import',archive.meter);
-    if(archive.exportMeter)query.set('grid_export',archive.exportMeter);
+    if(meter)query.set('grid_import',meter);
+    if(exportMeter)query.set('grid_export',exportMeter);
     const range={start:Date.parse(query.get('from_ts')!),end:Date.parse(query.get('until_ts')!)};
-    if (bars) {
-      // An interval closing on the range boundary belongs to the period just ended.
-      query.set('from_ts',new Date(range.start+1).toISOString());
-      query.set('until_ts',new Date(range.end+1).toISOString());
-    }
-    const points:MeasurementPoint[]=[];
-    const samples:Sample[]=[];
-    const lanes=available.filter(s=>bars ? s.id!=='price' : true).map(s=>s.id);
-    let horizon:MeasurementPoint[]=[];
-    const seen=new Set<string>();
-    for(;;){
-      const page=await readJson<WindowPage>(prefix+'/energy-window?'+query,signal);
-      if(bars) samples.push(...page.samples);
-      else {
-        if(!seen.size)horizon=forecastPoints(page.horizon,range.end);
-        for(const row of page.samples)for(const id of lanes)points.push(cyclePoint(row,id,range));
-      }
-      if(!page.next_cursor)break;
-      if(seen.has(page.next_cursor))throw Error('Archive cursor repeated.');
-      seen.add(page.next_cursor);query.set('cursor',page.next_cursor);
-    }
-    if(bars)return energyBuckets(samples,lanes,range);
-    const budget=1200*available.length;
+    const { samples, horizon: published } = await readHouseWindow(prefix, query, range, signal);
+    signal.throwIfAborted();
+    const points = samples.flatMap(row => lanes.map(lane => cyclePoint(row, lane, zeroExport)));
+    const horizon = forecastPoints(published, range.end);
+    const budget=1200*lanes.length;
     return {points:compactPoints(points,range,budget),horizon,bucket_seconds:points.length>budget?(range.end-range.start)/200000:0};
-  },[prefix,available,archive.meter,archive.exportMeter,bars]);
-  const tabs = [{id:'power',label:'Power · kW'},{id:'energy',label:'Energy · kWh'},{id:'price',label:'Electricity price'}] as const;
-  return <section className="surface chart-section house-energy" data-house-energy-view={view}>
-    <nav className="tabs" aria-label="Energy data view">{tabs.map(tab=><button key={tab.id} aria-pressed={view===tab.id}
-      className={view===tab.id?'active':''} onClick={()=>setView(tab.id)}>{tab.label}</button>)}</nav>
-    {!prices && <div className="telemetry-series-legend" role="group" aria-label="Visible measurements">
-      {available.filter(s=>s.id!=='price').map(s=><button key={s.id} aria-pressed={selected.includes(s.id)}
-        onClick={()=>setSelected(ids=>ids.includes(s.id)?ids.filter(id=>id!==s.id):[...ids,s.id])}><i style={{background:s.color}}/>{s.title}</button>)}</div>}
-    <MeasurementChart title={prices?'Electricity price':bars?'House energy':'House power'} series={active}
-      compactHeader startLive initialDurationMs={21600000} inlineHorizon dashedGapFills bars={bars} houseOverview
-      zeroLine={bars || active.some(s=>s.id==='grid_net'||s.id==='grid_out')} incremental={!bars} liveRefreshMs={bars?60000:undefined}
-      queryKey={[archive.site,archive.meter,archive.exportMeter,bars?'energy':'power'].join('/')}
-      request={request} endpoint="/series" latestEndpoint="/latest" expectedSeconds={period}
-      forecastLabel={prices?'Published prices':'Forecast'}/>
+  },[prefix,lanes,meter,exportMeter,zeroExport]);
+}
+
+const marketLanes = ['price'] as const;
+const marketCycleSeconds = 60;
+const marketSeries: Series[] = [
+  {id:'price', title:'OMIE market price', color:'#437c70', unit:'€/kWh', expectedSeconds:marketCycleSeconds, curve:'stepAfter', forecastEndpoint:'/forecast'},
+];
+type MarketArchive = Pick<HouseArchive, 'database' | 'collection'>;
+type PublishedPrice = { timestamp: string; period_end: string; value: number | null };
+
+export function CommunityMarketPrice({ siteId, siteName, archive, read = readJson, clearCache }: { siteId: string; siteName: string; archive?: MarketArchive; read?: typeof readJson; clearCache?: () => void }) {
+  const fallback = useHouseEnergyWindow(siteId, marketLanes);
+  const base = archive && '/telemetry-api/api/measurements/percepta/'
+    + encodeURIComponent(archive.database) + '/' + encodeURIComponent(archive.collection) + '/prices';
+  const request = useCallback(async (path: string, signal: AbortSignal) => {
+    if (!base || path === '/latest') return fallback(path, signal);
+    const { pathname, searchParams: query } = new URL(path, 'http://console.local');
+    const start = Date.parse(query.get('from_ts')!);
+    const end = Date.parse(query.get('until_ts')!);
+    try {
+      const width = marketCycleSeconds * 1000;
+      query.set('from_ts', new Date(Math.floor(start / width) * width).toISOString());
+      query.set('until_ts', new Date(Math.ceil(end / width) * width).toISOString());
+      if (pathname === '/chart' && end - start <= day) query.set('max_points', '600');
+      const history = await read<MeasurementSeries>(base + pathname + '?' + query, signal);
+      signal.throwIfAborted();
+      // RH01 publishes an archived cycle each minute. Its historical price applies from the cycle start.
+      const points = history.points.flatMap(point => {
+        const timestamp = Date.parse(point.timestamp) - marketCycleSeconds * 1000;
+        return timestamp >= start && timestamp < end
+          ? [{ ...point, channelId: 'price', timestamp: new Date(timestamp).toISOString() }] : [];
+      });
+      return { ...history, points };
+    } catch {
+      signal.throwIfAborted();
+      return fallback(path, signal);
+    }
+  }, [base, fallback, read]);
+  const forecast = useCallback(async (_path: string, signal: AbortSignal): Promise<MeasurementSeries> => {
+    const publication = await read<{ points: PublishedPrice[] }>(base + '/forecast', signal);
+    const intervals: Interval[] = publication.points.flatMap(point => point.value == null ? []
+      : [{ lane: 'price', start: point.timestamp, end: point.period_end, value: point.value }]);
+    return { points: forecastPoints(intervals, Date.now()) };
+  }, [base, read]);
+  return <section className="surface chart-section">
+    <p className="telemetry-calendar-hint">OMIE market reference · via {siteName}</p>
+    <MeasurementChart title="OMIE market price" series={marketSeries} compactHeader startLive shaded initialDurationMs={day}
+      inlineHorizon queryKey={siteId} request={request} endpoint="/series" latestEndpoint="/latest" onRefresh={clearCache}
+      forecastEndpoint={base ? '/forecast' : undefined} forecastRequest={base ? forecast : undefined}
+      expectedSeconds={marketCycleSeconds} forecastLabel="Published prices" />
+  </section>;
+}
+
+export function HouseEnergy({archive}:{archive:HouseArchive}){
+  const [prices,setPrices]=useState(false);
+  const zeroExport = !!(archive.meter && !archive.exportMeter && archive.zeroExport);
+  const hasNet = !!(archive.meter && (archive.exportMeter || zeroExport));
+  const [selected,setSelected]=useState<Lane[]>(() => [
+    ...(hasNet ? ['grid_net'] as const : archive.meter ? ['grid_in'] as const : archive.exportMeter ? ['grid_out'] as const : []),
+    'load', 'solar',
+  ]);
+  const period=archive.period||60;
+  const available=useMemo(()=>series.filter(s=>(s.id!=='grid_in'||archive.meter)&&(s.id!=='grid_out'||archive.exportMeter)&&(s.id!=='grid_net'||hasNet)).map(s=>({...s,expectedSeconds:period})),[archive.meter,archive.exportMeter,hasNet,period]);
+  const viewSeries=useMemo(()=>available.filter(s=>prices===(s.id==='price')),[available,prices]);
+  const active=useMemo(()=>viewSeries.filter(s=>prices||selected.includes(s.id)),[viewSeries,prices,selected]);
+  const lanes = useMemo(() => available.map(({id}) => id), [available]);
+  const request = useHouseEnergyWindow(archive.site, lanes, archive.meter, archive.exportMeter, zeroExport);
+  return <section className="surface chart-section house-energy">
+    <nav className="tabs" aria-label="Energy data view">{['Energy','Electricity price'].map((name,i)=><button key={name} aria-pressed={prices===!!i} className={prices===!!i?'active':''} onClick={()=>setPrices(!!i)}>{name}</button>)}</nav>
+    {!prices && <div className="telemetry-series-legend" role="group" aria-label="Visible measurements">{available.filter(s=>s.id!=='price').map(s=><button key={s.id} title={s.note} aria-pressed={selected.includes(s.id)} onClick={()=>setSelected(ids=>ids.includes(s.id)?ids.filter(id=>id!==s.id):[...ids,s.id])}><i style={{background:s.color}}/>{s.title}</button>)}</div>}
+    {!prices && zeroExport && <p className="house-chart-context">Grid export assumed zero.</p>}
+    <MeasurementChart title={prices?'Electricity price':'House energy'} series={active} horizonSeries={viewSeries} compactHeader shaded showMissingSeries={!prices} initialDurationMs={day} inlineHorizon
+      queryKey={[archive.site,archive.meter,archive.exportMeter,zeroExport].join('/')} request={request} endpoint="/series" latestEndpoint="/latest" expectedSeconds={period} forecastLabel={prices?'Published prices':'Forecast'}/>
   </section>;
 }

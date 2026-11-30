@@ -1,6 +1,5 @@
-export type ReadingSource = { status: 'fresh' | 'reused'; at: string | null };
-export const sourceLabel = (status: ReadingSource['status']) =>
-  status === 'fresh' ? 'New source reading' : 'Previous reading';
+export type ReadingSource = {status: 'fresh' | 'reused'; at: string | null};
+export type SiteCoverage = { reporting: number; expected: number; subtotal: boolean };
 
 export interface MeasurementPoint {
   channelId?: string;
@@ -9,20 +8,20 @@ export interface MeasurementPoint {
   value: number | string | boolean | null;
   quality?: string;
   generated?: boolean | null;
+  period_start?: string;
+  period_end?: string;
   source?: ReadingSource;
   source_samples?: number | null;
   expected_source_samples?: number | null;
   contributors?: number | null;
   expected_contributors?: number | null;
-  period_start?: string;
-  period_end?: string;
+  siteCoverage?: SiteCoverage;
 }
 export interface MeasurementSeries {
   points: MeasurementPoint[]; next_cursor?: string | null; truncated?: boolean; unit?: string | null;
   errors?: string[]; resolution?: string; bucket_seconds?: number; sample_count?: number; generated_count?: number;
   partial_count?: number; horizon?: MeasurementPoint[];
   sampling_interval_seconds?: number | null; from?: string; until?: string;
-  period_total?: { value: number; partial: boolean };
 }
 export type MeasurementRequest = (path: string, signal: AbortSignal) => Promise<MeasurementSeries & { point?: MeasurementPoint }>;
 export type TimeWindow = { start: number; end: number };
@@ -65,42 +64,38 @@ export function compactPoints(points: MeasurementPoint[], range: TimeWindow, bud
   return mergeWindow([], kept, range);
 }
 export function plotRows(data: MeasurementSeries, expectedSeconds?: number | null) {
-  const rows: { epochMs: number; value: number | null; qualityLabel?: string | null; generated?: boolean | null; source?: ReadingSource; periodStart?: number; periodEnd?: number }[] = [];
+  const rows: { epochMs: number; value: number | null; periodStart?: number; periodEnd?: number; qualityLabel?: string | null; generated?: boolean | null; source?: ReadingSource; siteCoverage?: SiteCoverage }[] = [];
   // Envelope points are intentionally separated within buckets; only larger gaps imply missing time.
   const gapMs = Math.max((expectedSeconds || 0) * 3, (data.bucket_seconds || 0) * 2) * 1000;
   data.points.forEach(p => {
     const epochMs = Date.parse(p.timestamp), previous = rows[rows.length - 1];
     if (gapMs && previous && epochMs - previous.epochMs > gapMs) rows.push({ epochMs: previous.epochMs + 1, value: null });
-    rows.push({ epochMs, value: typeof p.value === 'number' && Number.isFinite(p.value) ? p.value : null, generated: p.generated, source: p.source, qualityLabel: qualityLabel(p),
-      ...(p.period_start && p.period_end ? {periodStart:Date.parse(p.period_start),periodEnd:Date.parse(p.period_end)} : {}) });
+    rows.push({ epochMs, value: typeof p.value === 'number' && Number.isFinite(p.value) ? p.value : null, generated: p.generated, source: p.source, qualityLabel: qualityLabel(p), siteCoverage: p.siteCoverage,
+      ...(p.period_start && p.period_end ? { periodStart: Date.parse(p.period_start), periodEnd: Date.parse(p.period_end) } : {}) });
   });
   return rows;
 }
-type ReadingRow = ReturnType<typeof plotRows>[number];
 
-export function readingLineData(rows: ReadingRow[], key: string) {
-  const solid: (ReadingRow & Record<string, unknown>)[] = [];
-  const dashed: typeof solid = [];
-  let previous: ReadingRow | undefined;
-  let lastLine: typeof solid | undefined;
-  for (const row of rows) {
-    if (previous?.value == null || row.value == null) {
-      lastLine = undefined;
-    } else {
-      const line = row.source?.status === 'reused' ? dashed : solid;
-      if (line !== lastLine) {
-        // A null separates runs of the same style without dropping either endpoint.
-        if (line.length) line.push({ ...previous, value: null, [key]: null });
-        line.push({ ...previous, [key]: previous.value });
-      }
-      line.push({ ...row, [key]: row.value });
-      lastLine = line;
+export function splitProvenance(rows: ReturnType<typeof plotRows>, channelId: string) {
+  type Row = ReturnType<typeof plotRows>[number];
+  const recorded: Row[] = [], filled: Row[] = [];
+  const last = new Map<Row[], number>();
+  const append = (target: Row[], start: number, end: number) => {
+    if (last.get(target) !== start) {
+      if (target.length) target.push({...rows[start], value:null, [channelId]:null});
+      target.push(rows[start]);
     }
-    previous = row;
-  }
-  return { solid, dashed };
+    if (end !== start) target.push(rows[end]);
+    last.set(target, end);
+  };
+  rows.forEach((row, index) => {
+    if (row.value == null) return;
+    const next = rows[index + 1];
+    if (next?.value != null) append(row.generated || next.generated ? filled : recorded, index, index + 1);
+    else if (rows[index - 1]?.value == null) append(row.generated ? filled : recorded, index, index);
+  });
+  return {recorded, filled};
 }
-
 export async function loadWindow(request: MeasurementRequest, endpoint: string, range: TimeWindow, signal: AbortSignal, progress: (count: number) => void = () => {}) {
   const query = new URLSearchParams({ from_ts: new Date(range.start).toISOString(), until_ts: new Date(range.end).toISOString(), limit: '1000' });
   const separator = endpoint.includes('?') ? '&' : '?';

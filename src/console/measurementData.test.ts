@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { compactPoints, loadWindow, mergeWindow, plotRows, type MeasurementPoint } from './measurementData';
+import { compactPoints, loadWindow, mergeWindow, plotRows, splitProvenance, type MeasurementPoint } from './measurementData';
 const start = Date.parse('2026-10-11T00:00:00Z');
 const point = (id: number, value: number | null = id): MeasurementPoint => ({ id: String(id), timestamp: new Date(start + id * 15000).toISOString(), value });
 const range = { start, end: start + 3600000 };
@@ -50,5 +50,15 @@ describe('Rolling measurement data', () => {
     const rows = plotRows({ points: [point(0, 0), point(1, null), point(10, 3)] }, 15);
     expect(rows[0].value).toBe(0); expect(rows.filter(r => r.value === null)).toHaveLength(2);
     expect(rows[rows.length - 1].value).toBe(3);
+  });
+  it('dashes generated values and keeps reused source readings solid', () => {
+    const rows = plotRows({points:[
+      point(0), point(1), {...point(2),generated:true}, point(3), point(4),
+      {...point(5),source:{status:'reused',at:null}}, point(6), point(7,null), point(8),
+    ]}, 15).map(row => ({...row,power:row.value}));
+    const {recorded,filled} = splitProvenance(rows,'power');
+    expect(recorded.map(row=>row.value)).toEqual([0,1,null,3,4,5,6,null,8]);
+    expect(filled.map(row=>row.value)).toEqual([1,2,3]);
+    expect(recorded[5].source?.status).toBe('reused');
   });
 });
