@@ -3,7 +3,7 @@ import { runtimeRequest } from "../api/runtimeApi";
 
 type Active = { instance_id: string; activation_id: string | null; model_id: string | null; bundle_revision: string | null };
 type Policy = { id: string; job: string; name: string; device: string; revision: string };
-type Observation = { instance_id: string; selection: null | { choice: string; name: string; digest: string; backend: string; last_frames?: number; last_evaluation?: string } };
+type Observation = { archive_only?: boolean; instance_id: string; selection: null | { choice: string; name: string; digest: string; backend: string; last_frames?: number; last_evaluation?: string } };
 type Summary = { active?: Active | null; observation?: Observation | null; trained?: Policy[]; installed?: string[]; errors: string[] };
 
 export function InferenceBundlePicker({site, placement, role, device, instance, machine, state, detail}: {
@@ -49,7 +49,9 @@ export function InferenceBundlePicker({site, placement, role, device, instance, 
 
   async function choose(value: string) {
     if (busy.current || !summary || !value) return;
-    const [source, id] = value.split(":");
+    const separator = value.indexOf(":");
+    const source = value.slice(0, separator);
+    const id = value.slice(separator + 1);
     const training = source === "training";
     const selection = training ? summary.observation : summary.active;
     if (!selection) return;
@@ -72,32 +74,31 @@ export function InferenceBundlePicker({site, placement, role, device, instance, 
   }
   const observation = summary?.observation?.selection;
   const active = summary?.active;
+  const archiveOnly = summary.observation?.archive_only === true;
+  const selectedOption = summary.trained?.some(p => p.id === observation?.choice)
+    ? "training:" + observation?.choice : "";
   return <>
     <label className="deployment-field">Inference bundle
-      <select value={pending} disabled={(!summary.trained?.length && !summary.installed?.length) || !!pending} onChange={e => void choose(e.target.value)}>
+      <select value={pending || selectedOption} disabled={(!summary.trained?.length && !summary.installed?.length) || !!pending} onChange={e => void choose(e.target.value)}>
         <option value="" disabled>Choose a bundle</option>
-        {!!summary.trained?.length && <optgroup label="AI Manager · observation">
-          {summary.trained.map(p => <option key={p.id} value={"training:" + p.id}
-            disabled={!summary.observation || p.id === observation?.choice}>{p.name} · {p.device.toUpperCase()} · {p.job}</option>)}
-        </optgroup>}
-        {!!summary.installed?.length && <optgroup label="Installed · live inference">
-          {summary.installed.map(id => <option key={id} value={"installed:" + id}
-            disabled={!active || id === active.model_id}>{id}</option>)}
-        </optgroup>}
+        {summary.trained?.map(p => <option key={"training:" + p.id} value={"training:" + p.id}
+          disabled={!summary.observation || p.id === observation?.choice}>{p.name}{archiveOnly ? "" : " · Preview · " + p.job}</option>)}
+        {summary.observation !== undefined && !archiveOnly && summary.installed?.map(id => <option key={"installed:" + id} value={"installed:" + id}
+          disabled={!active || id === active.model_id}>{id} · Live control</option>)}
       </select>
     </label>
     {pending && <p role="status">Validating the selected bundle…</p>}
     <dl className="cycle-fields" aria-label="Inference summary">
       <div><dt>Service</dt><dd>{state} · {machine}</dd></div>
-      <div><dt>Active bundle</dt><dd>{active ? active.model_id ? [active.model_id, active.bundle_revision].filter(Boolean).join(" · ") : "None"  : active === null ? "Unconfirmed" : "Reading…"}</dd></div>
-      <div><dt>Observation policy</dt><dd>{observation ? observation.name + " · " + observation.backend
+      {!archiveOnly && <div><dt>Active bundle</dt><dd>{active ? active.model_id ? [active.model_id, active.bundle_revision].filter(Boolean).join(" · ") : "None"  : active === null ? "Unconfirmed" : "Reading…"}</dd></div>}
+      <div><dt>{archiveOnly ? "Replay policy" : "Observation policy"}</dt><dd>{observation ? observation.name + " · " + observation.backend
         : summary?.observation ? "None selected"  : summary.observation === null ? "Unconfirmed" : "Reading…"}</dd></div>
       {observation && <div><dt>Last evaluation</dt><dd>{observation.last_evaluation
         ? new Date(observation.last_evaluation).toLocaleString() + " · " + observation.last_frames + " intervals"
         : "Waiting for recorded frames"}</dd></div>}
     </dl>
-    {detail && <p>{detail}</p>}
-    {observation && <p>Recorded frames produce proposals only.</p>}
+    {detail && !archiveOnly && <p>{detail}</p>}
+    {(observation || archiveOnly) && <p>Recorded frames produce proposals only.</p>}
     {summary.trained?.length === 0 && summary.installed?.length === 0 && !summary.errors.length &&
       <p>No compatible policies are available for this house.</p>}
     {error && <p role="alert">{error}</p>}

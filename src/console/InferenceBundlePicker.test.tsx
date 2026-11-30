@@ -34,3 +34,24 @@ it("shows both selections independently and delivers the training choice to the 
   expect(screen.getByText("baseline · 1")).toBeVisible();
   await waitFor(() => expect(fetch.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(1));
 });
+
+it("shows a flat recording selector with the saved policy and hides live choices on a replay site", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    const path = new URL(url, "http://localhost").pathname;
+    if (path.endsWith("/training-policies")) return Response.json([
+      {id: "one", name: "House RBC", job: "House recording", device: "cpu"},
+      {id: "two", name: "Community RBC", job: "House recording", device: "cpu"},
+    ]);
+    if (path.endsWith("/observation-policy")) return Response.json({
+      instance_id: "replay", archive_only: true,
+      selection: {choice: "one", name: "House RBC", backend: "CPU", last_frames: 11},
+    });
+    if (path.endsWith("/active-bundle")) return Response.json({instance_id: "replay", model_id: null});
+    return Response.json(["native-live"]);
+  }));
+  render(<InferenceBundlePicker site="archive" placement="cloud" role="primary" instance="replay" machine="Server" state="Replay ready" />);
+  await screen.findByText("House RBC · CPU");
+  expect(screen.getByRole("combobox")).toHaveValue("training:one");
+  expect(screen.queryByRole("option", {name: /native-live/})).toBeNull();
+  expect(screen.getByRole("option", {name: "Community RBC"}).parentElement).toBe(screen.getByRole("combobox"));
+});

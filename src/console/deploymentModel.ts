@@ -180,6 +180,7 @@ export const stateName = (state: string) =>
     missing: "Container missing",
     simulation: "Simulation",
     unknown: "Unknown",
+    replay_ready: "Replay ready",
     awaiting_algorithm: "Awaiting algorithm",
     awaiting_configuration: "Awaiting configuration",
     waiting_for_context: "Waiting for context",
@@ -341,6 +342,7 @@ export function graphLayout(
     const planned = extended ? map.components.find((c) => c.kind === kind && c.planned &&
       (c.planned_destination_id || c.destination_id) === host?.id) : undefined;
     const current =
+      (extended && kind === "controller" ? instances.find(c => c.inference_model === "primary" && c.destination_id === host?.id) : undefined) ||
       (kind === "controller" ? instances.find((c) => c.id === draft.inference_binding?.instance_id && (!extended || c.destination_id === host?.id)) : undefined) ||
       instances.find((c) => c.destination_id === host?.id) ||
       planned ||
