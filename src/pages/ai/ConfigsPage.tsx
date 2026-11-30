@@ -370,6 +370,8 @@ const ALGORITHM_PRESETS: Record<string, Record<string, unknown>> = {
   }
 };
 
+const DEFAULT_PROGRESS_UPDATE_INTERVAL = 25;
+
 const DEFAULT_VISUAL_MODEL: ConfigModel = {
   metadata: {
     experiment_name: "new_experiment",
@@ -395,7 +397,7 @@ const DEFAULT_VISUAL_MODEL: ConfigModel = {
     mlflow_step_sample_interval: 10,
     mlflow_artifacts_profile: "minimal",
     progress_updates_enabled: true,
-    progress_update_interval: 5,
+    progress_update_interval: DEFAULT_PROGRESS_UPDATE_INTERVAL,
     system_metrics_enabled: false,
     system_metrics_interval: 10,
     action_diagnostics_enabled: false,
@@ -2611,7 +2613,7 @@ export function ConfigsPage(): JSX.Element {
                                 onChange={(event) =>
                                   updateVisualField(
                                     "tracking.progress_update_interval",
-                                    parseNumberOrFallback(event.target.value, 5)
+                                    parseNumberOrFallback(event.target.value, DEFAULT_PROGRESS_UPDATE_INTERVAL)
                                   )
                                 }
                               />
