@@ -63,7 +63,10 @@ render=function(){
  if(!state.loggedIn){app.innerHTML=loginPage();return;}
  if(!people.some(u=>u.id===state.personId)){state.loggedIn=false;render();return;}
  if(person().role==='manager'){
-  if(!communities.length){app.innerHTML=`${personalHeader()}<main class="main"><h1>No communities yet</h1>${button('New community','new-community','plus')}</main>`;return;}
+  if(!communities.length){
+   if(window.AppBridge?.demoCommunity&&state.page!=='demo')state.page='communities';
+   else if(state.page!=='demo'){app.innerHTML=`${personalHeader()}<main class="main"><h1>No communities yet</h1>${button('New community','new-community','plus')}</main>`;return;}
+  }
   beforeConnectedRender();
   document.querySelectorAll('.prototypebar').forEach(el=>el.remove());
   document.querySelectorAll('[data-person-switch]').forEach(el=>el.remove());

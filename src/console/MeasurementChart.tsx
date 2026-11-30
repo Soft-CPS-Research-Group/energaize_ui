@@ -10,7 +10,7 @@ import { compactPoints, incomplete, loadWindow, mergeWindow, plotRows, splitProv
 type PlotChannel = MeasurementChannel & { color: string; strokeWidth?: number; showArea?: boolean; breakAtZero?: boolean };
 
 export interface MeasurementChartProps {
-  compactHeader?: boolean; initialDurationMs?: number; startLive?: boolean; inlineHorizon?: boolean;
+  compactHeader?: boolean; initialDurationMs?: number; startLive?: boolean; inlineHorizon?: boolean; historicalOnly?: boolean;
   contractSchedule?: boolean; horizonSeries?: readonly MeasurementChannel[]; showMissingSeries?: boolean; shaded?: boolean;
   batteryLayout?: boolean;
   overlayPoints?: MeasurementSeries['points'];
@@ -111,14 +111,14 @@ export function MeasurementChart(props: MeasurementChartProps) {
     async function initialise() {
       try {
         const last = !props.startLive && props.latestEndpoint ? await requestRef.current(props.latestEndpoint, controller.signal) : null;
-        const fresh = !props.contractSchedule && (!!props.startLive || !props.initialEnd && !!last?.point && Date.now() - Date.parse(last.point.timestamp) <= (props.expectedSeconds || 15) * 3000);
+        const fresh = !props.historicalOnly && !props.contractSchedule && (!!props.startLive || !props.initialEnd && !!last?.point && Date.now() - Date.parse(last.point.timestamp) <= (props.expectedSeconds || 15) * 3000);
         const end = props.initialEnd || (fresh ? Date.now() : last?.point ? Date.parse(last.point.timestamp) + 1 : Date.now());
         if (mounted) { setLiveStarted(fresh ? Date.now() : null); setLive(fresh); setRange({ start: end - durationRef.current, end }); }
       } catch (e) { if (mounted) setError((e as Error).message); }
     }
     if (props.endpoint) void initialise();
     return () => { mounted = false; controller.abort(); };
-  }, [props.endpoint, props.latestEndpoint, props.initialEnd, props.startLive]);
+  }, [props.endpoint, props.latestEndpoint, props.initialEnd, props.startLive, props.historicalOnly]);
   useEffect(() => { if (props.contractSchedule) setLive(false); }, [props.contractSchedule]);
   useEffect(() => {
     if (!live) return;
@@ -333,9 +333,13 @@ export function MeasurementChart(props: MeasurementChartProps) {
   return <div className="telemetry-workspace" role="region" aria-label={`${props.title} chart`}
     data-measurements-settled={(!historyPending && !loading || !!error) ? 'true' : undefined}>
     <div className="telemetry-toolbar"><div className="telemetry-presets" role="group" aria-label="Time window">{presets.map(p => <button key={p.label} className={duration === p.ms ? 'is-active' : ''} onClick={() => choose(p.ms)}>{p.label}</button>)}</div>
-      <div className="telemetry-tools"><button aria-label="Previous window" onClick={() => shift(-1)} disabled={!range}><ChevronLeft size={16} /></button><button aria-label="Next window" onClick={() => shift(1)} disabled={!displayRange || displayRange.end >= Date.now()}><ChevronRight size={16} /></button>
+      <div className="telemetry-tools"><button aria-label="Previous window" onClick={() => shift(-1)} disabled={!range}><ChevronLeft size={16} /></button><button aria-label="Next window" onClick={() => shift(1)} disabled={!displayRange || displayRange.end >= (props.historicalOnly && props.initialEnd ? props.initialEnd : Date.now())}><ChevronRight size={16} /></button>
       <button className="telemetry-date" onClick={openPicker} aria-expanded={picker}><CalendarDays size={15} />{displayRange ? `${date(displayRange.start)} — ${date(displayRange.end)}` : 'Select dates'}</button>
-      <button aria-label="Latest stored window" title="Latest stored window" onClick={() => void latestWindow()} disabled={!props.latestEndpoint}><History size={15} /></button><button title={props.contractSchedule ? 'Fixed tariff from the saved contract' : live ? (stale ? "Waiting for new readings" : "Receiving source updates") + " · checking every " + refreshSeconds + " seconds" : "Follow incoming readings"} className={live ? 'is-active' : ''} aria-pressed={live} onClick={toggleLive} disabled={!props.endpoint || props.contractSchedule}><Radio size={15} />Live</button><button aria-label={props.contractSchedule ? 'Recalculate tariff' : 'Refresh measurements'} disabled={loading || !props.endpoint} onClick={refreshMeasurements}><RefreshCw size={15} className={loading ? 'is-refreshing' : ''} /></button></div>
+      {!props.historicalOnly && <>
+        <button aria-label="Latest stored window" title="Latest stored window" onClick={() => void latestWindow()} disabled={!props.latestEndpoint}><History size={15} /></button>
+        <button title={props.contractSchedule ? 'Fixed tariff from the saved contract' : live ? (stale ? "Waiting for new readings" : "Receiving source updates") + " · checking every " + refreshSeconds + " seconds" : "Follow incoming readings"} className={live ? 'is-active' : ''} aria-pressed={live} onClick={toggleLive} disabled={!props.endpoint || props.contractSchedule}><Radio size={15} />Live</button>
+        <button aria-label={props.contractSchedule ? 'Recalculate tariff' : 'Refresh measurements'} disabled={loading || !props.endpoint} onClick={refreshMeasurements}><RefreshCw size={15} className={loading ? 'is-refreshing' : ''} /></button>
+      </>}</div>
       {picker && <div className="telemetry-calendar"><div className="telemetry-calendar-head"><strong>Choose a time window</strong><button aria-label="Close calendar" onClick={() => setPicker(false)}><X size={16} /></button></div>
         <p className="telemetry-calendar-hint">{selectingEnd ? 'Select the last day. Both days are included.' : 'Select a start day, then an end day.'}</p>
         <DayPicker mode="range" weekStartsOn={1} selected={draft} defaultMonth={draft?.from} onSelect={() => {}} onDayClick={selectDay} />

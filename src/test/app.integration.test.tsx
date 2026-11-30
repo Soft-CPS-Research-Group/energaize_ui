@@ -811,6 +811,70 @@ describe("App integration", () => {
     return within(document.querySelector('[data-community-workspace]')!.shadowRoot! as unknown as HTMLElement);
   }
 
+  it("opens the simulated Ermesinde community from the REC chooser and browses its inventory", async () => {
+    useCommunityBackendFixture();
+    const runtimeCall = vi.fn();
+    server.use(http.all("/runtime-api/api/runtime/*", () => {
+      runtimeCall();
+      return new HttpResponse(null, { status: 500 });
+    }));
+    seedCommunitySession("rec_manager");
+    const user = userEvent.setup();
+    renderApp("/communities");
+    const chooser = await communityScreen();
+    const demo = await chooser.findByRole("button", { name: /Estação de Ermesinde.*Demo/ });
+    await user.click(demo);
+    const view = await communityScreen();
+    expect(await view.findByRole("heading", { name: "Estação de Ermesinde" })).toBeInTheDocument();
+    expect(view.getByText("Demo · Simulated data")).toBeInTheDocument();
+    expect(view.getByRole("heading", { name: "Scorecard" })).toBeInTheDocument();
+    expect(view.getByRole("region", { name: "Community energy chart" })).toBeInTheDocument();
+    expect(view.queryByRole("button", { name: "Live" })).not.toBeInTheDocument();
+    await user.click(view.getByRole("button", { name: "Prices" }));
+    expect(await view.findByRole("region", { name: "Example electricity price chart" })).toBeInTheDocument();
+    await user.click(view.getByRole("button", { name: "Inventory" }));
+    const inventory = await view.findByRole("region", { name: "Inventory" });
+    expect(within(inventory).getAllByRole("link")).toHaveLength(5);
+    const tree = view.getByRole("complementary", { name: "Site navigator" });
+    expect(within(tree).getByRole("link", { name: "Estação de Ermesinde" }).querySelector("img")).toHaveAttribute("src", "/assets/mediterranean/ermesinde-station.webp");
+    await user.click(within(inventory).getByRole("link", { name: /Estação de Ermesinde.*Railway station/ }));
+    const station = await view.findByRole("region", { name: "Site overview" });
+    await user.click(within(station).getByRole("button", { name: /Station battery/ }));
+    expect(within(station).getByText("120 kWh")).toBeInTheDocument();
+    expect(view.queryByRole("table")).not.toBeInTheDocument();
+    expect(view.getByRole("heading", { name: "Site energy" })).toBeInTheDocument();
+    await user.click(within(view.getByRole("navigation", { name: "Site sections" })).getByRole("link", { name: "Deployment" }));
+    expect(within(view.getByRole("region", { name: "Estação de Ermesinde · Edge server" }))
+      .getByRole("button", { name: /Primary inference · Ready/ })).toBeVisible();
+    expect(within(view.getByRole("region", { name: "SoftCPS server" }))
+      .getByRole("button", { name: /Secondary inference · Awaiting algorithm/ })).toBeVisible();
+    await user.click(within(view.getByRole("complementary", { name: "Site navigator" })).getByRole("link", { name: "Casa do Jardim" }));
+    expect(await view.findByRole("heading", { name: "Casa do Jardim" })).toBeInTheDocument();
+    expect(view.getByRole("button", { name: /Rooftop panels/ }).querySelector('[data-ceramic-kind="sun"]')).toBeInTheDocument();
+    const sections = within(view.getByRole("navigation", { name: "Site sections" }));
+    await user.click(sections.getByRole("link", { name: "Equipment" }));
+    await user.click(view.getByRole("link", { name: "Topology" }));
+    const topology = view.getByRole("group", { name: "Site equipment topology" });
+    expect(within(topology).getByText("↑ Generation to site")).toBeVisible();
+    await user.click(sections.getByRole("link", { name: "Settings" }));
+    expect(view.getByRole("region", { name: "Site configuration" })).toHaveTextContent("6.9 kVA");
+    await user.click(sections.getByRole("link", { name: "Deployment" }));
+    const central = within(view.getByRole("region", { name: "SoftCPS server" }));
+    const primary = /Primary inference · Ready/;
+    await user.click(central.getByRole("button", { name: primary }));
+    fireEvent.change(view.getByLabelText("Machine"), { target: { value: "local" } });
+    await user.click(view.getByRole("button", { name: "Save to demo plan" }));
+    await user.click(sections.getByRole("link", { name: "Overview" }));
+    await user.click(sections.getByRole("link", { name: "Deployment" }));
+    expect(within(view.getByRole("region", { name: "Casa do Jardim · Edge server" }))
+      .getByRole("button", { name: primary })).toBeVisible();
+    expect(runtimeCall).not.toHaveBeenCalled();
+    await user.click(view.getByRole("button", { name: "Select community" }));
+    await user.click(within(view.getByLabelText("Community picker")).getByRole("button", { name: /Connected community/ }));
+    expect(await view.findByRole("button", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+    expect(view.queryByRole("heading", { name: "Casa do Jardim" })).not.toBeInTheDocument();
+  });
+
   it("opens the backend community workspace inside the same app and logs out through the common account menu", async () => {
     useCommunityBackendFixture();seedCommunitySession('rec_manager');
     localStorage.setItem('energaize_profile_photo:rec@energaize.io','data:image/jpeg;base64,community-photo');
@@ -893,6 +957,7 @@ describe("App integration", () => {
     expect(screen.getByRole('link',{name:'MATISSE'})).toBeInTheDocument();
     expect(view.queryByText('Another member’s home')).not.toBeInTheDocument();
     expect(view.queryByRole('heading',{name:'Choose a community'})).not.toBeInTheDocument();
+    expect(view.queryByRole("button", { name: /Estação de Ermesinde/ })).not.toBeInTheDocument();
     const accountButton=()=>view.getByRole('button',{name:'Open user menu'});
     const workspace=document.querySelector('[data-community-workspace]')!.shadowRoot!;
     accountButton().focus();

@@ -1,4 +1,6 @@
 /** Community areas are routes of the same React app as Jobs/KPI/predictor. */
+export const ERMESINDE_DEMO_PATH = '/app/community/demo/ermesinde';
+
 export function isCommunityConsolePath(path: string): boolean {
   const pathname = path.split(/[?#]/, 1)[0].replace(/\/$/, '') || '/';
   return pathname === '/communities' || pathname === '/app/community' || pathname.startsWith('/app/community/')

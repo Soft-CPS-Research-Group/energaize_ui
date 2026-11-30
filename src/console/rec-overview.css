@@ -89,6 +89,7 @@
 }
 
 .community-select-icon .ceramic-art { width: 54px; height: 54px; }
+.demo-station-thumbnail { object-fit: cover; object-position: 60% center; border-radius: 9px; }
 .community-select-main { display: grid; gap: 2px; }
 .community-select-main strong { font: 600 17px var(--heading); overflow-wrap: anywhere; }
 .community-select-main small,
@@ -459,7 +460,7 @@
 .inventory-categories button:is(:hover, :focus-visible) { color: var(--brand-strong); }
 .site-equipment-toolbar { display: flex; justify-content: flex-end; margin: 12px 0 18px; }
 .equipment-view-switch { display: inline-flex; align-items: center; gap: 4px; padding-bottom: 4px; }
-.equipment-view-switch button {
+.equipment-view-switch :is(button, a) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -471,8 +472,9 @@
   font-size: 12px;
   white-space: nowrap;
 }
-.equipment-view-switch button:is(:hover, :focus-visible) { background: var(--soft); color: var(--text); }
-.equipment-view-switch button[aria-pressed="true"] { background: var(--tint); color: var(--brand-strong); font-weight: 600; }
+.equipment-view-switch :is(button, a):is(:hover, :focus-visible) { background: var(--soft); color: var(--text); }
+.equipment-view-switch :is(button[aria-pressed="true"], a[aria-current]) { background: var(--tint); color: var(--brand-strong); font-weight: 600; }
+.equipment-view-switch a { text-decoration: none; }
 .equipment-view-switch svg { width: 14px; height: 14px; }
 
 .community-administration {
@@ -648,7 +650,7 @@
   .topbar .community-context-main[aria-expanded="true"] > svg { transform: rotate(180deg); }
   .tree-community:is(:hover, :focus-visible) .icon { transform: translateX(3px); }
   .equipment-view-switch svg { transition: transform .2s ease; }
-  .equipment-view-switch button:is(:hover, :focus-visible) svg { transform: translateY(-1px); }
+  .equipment-view-switch :is(button, a):is(:hover, :focus-visible) svg { transform: translateY(-1px); }
   .administration-action > .icon { transition: transform .2s ease; }
   .administration-action:is(:hover, :focus-visible) > .icon { transform: translateX(2px); }
   .topbar .community-tools [data-action="community-settings"] .icon { transition: transform .2s ease; }

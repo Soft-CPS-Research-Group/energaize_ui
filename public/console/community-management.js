@@ -97,7 +97,7 @@ const inventoryReviewReasons={site_created:'Site registered',equipment_created:'
 const managementRender=render;
 render=function(){managementRender();void refreshEquipmentReporting();updateInventoryReviewIndicators();};
 function updateInventoryReviewIndicators(refreshNotice = false){
- if(connection.loading||connection.error||!state.loggedIn||person().role!=='manager'||state.page==='communities')return;
+ if(connection.loading||connection.error||!state.loggedIn||person().role!=='manager'||state.page==='communities'||state.page==='demo')return;
  const pending=currentConfigurationWork().filter(r=>r.status==='pending');
  if(refreshNotice){
   const notice=document.querySelector('[data-inventory-notice]');

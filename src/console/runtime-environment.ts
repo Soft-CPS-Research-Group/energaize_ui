@@ -9,6 +9,7 @@ export interface WorkspaceBridge {
   onRoute: (path: string | null) => void;
   onReady?: () => void;
   charts: unknown;
+  demoCommunity?: { path: string; title: string; location: string; thumbnail: string; siteCount: number; equipmentCount: number };
 }
 
 /** Own every listener, timer and request for this mounted workspace. */

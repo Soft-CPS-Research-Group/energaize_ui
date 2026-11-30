@@ -18,6 +18,9 @@ import { AUTH_SCENE_STORAGE_KEY } from '../constants';
 import { MeasurementChart, type MeasurementChartProps } from './MeasurementChart';
 import { MeasurementWorkspace, type MeasurementWorkspaceProps } from './MeasurementWorkspace';
 import { createWorkspaceEnvironment } from './runtime-environment';
+import { ermesindeCommunity } from './ermesindeDemoData';
+import { ErmesindeDemoContent } from './ErmesindeDemoWorkspace';
+import demoCss from './ermesinde-demo.css?inline';
 import { mountWorkspace } from 'virtual:community-runtime';
 import baseCss from 'virtual:community-styles';
 import calendarCss from 'react-day-picker/style.css?inline';
@@ -40,7 +43,7 @@ import experienceCss from './experience.css?inline';
 import mediterraneanCss from './mediterranean.css?inline';
 import loaderCss from '../components/ui/EVChargingLoader.css?inline';
 
-const styles = [deploymentCss,baseCss,calendarCss,telemetryCss,presentationCss,runtimeCss,experienceCss,loaderCss,mediterraneanCss,profileCss,perceptaCss,messagesCss,availabilityCss,recOverviewCss].join('\n')
+const communityConsoleStyles = [deploymentCss,baseCss,calendarCss,telemetryCss,presentationCss,runtimeCss,experienceCss,loaderCss,mediterraneanCss,profileCss,perceptaCss,messagesCss,availabilityCss,recOverviewCss,demoCss].join('\n')
   .replaceAll(':root', ':host').replace(/\bbody\b(?=[\s.{:#])/g, '.console-root');
 type ChartProps = MeasurementChartProps & Partial<Pick<MeasurementWorkspaceProps,'channels'|'batteryWindow'|'showChannelConfiguration'|'onLinkChannel'|'onUnlinkChannel'|'onConfigureChannel'>>;
 
@@ -63,10 +66,12 @@ export function CommunityWorkspace(): JSX.Element {
   const [activitySlot,setActivitySlot]=useState<HTMLElement|null>(null);
   const [activityScope,setActivityScope]=useState<ActivityScope|null>(null);
   const [loaderSlot,setLoaderSlot]=useState<HTMLElement|null>(null);
+  const [demoSlot,setDemoSlot]=useState<HTMLElement|null>(null);
+  const isDemo=pathname.replace(/\/$/,'')===ermesindeCommunity.path;
   useEffect(()=>{
     if(!host.current || !session)return;
     const shadow=host.current.shadowRoot||host.current.attachShadow({mode:'open'});
-    const sheet=document.createElement('style');sheet.textContent=styles;
+    const sheet=document.createElement('style');sheet.textContent=communityConsoleStyles;
     const body=document.createElement('div');body.className='console-root';
     body.innerHTML='<div id="app"></div><div id="overlay"></div><div id="toast" role="status"></div>';
     shadow.replaceChildren(sheet,body);
@@ -106,6 +111,7 @@ export function CommunityWorkspace(): JSX.Element {
       root.render(props.channels?<MeasurementWorkspace key={key} {...props} channels={props.channels}/>:<MeasurementChart key={key} {...props}/>);
     }};
     const bridge={session,path:activePath.current,charts,
+      demoCommunity:session.role==='rec_manager'?ermesindeCommunity:undefined,
       onReady:workspaceReady,
       logout:()=>{sessionStorage.setItem(AUTH_SCENE_STORAGE_KEY,'logout');logout();},
       navigate:(path:string)=>navigation.current(path),
@@ -191,6 +197,7 @@ export function CommunityWorkspace(): JSX.Element {
       setActivitySlot(activity);
       setAccountSlot(shadow.querySelector<HTMLElement>('[data-shared-user-menu]'));
       setLoaderSlot(shadow.querySelector<HTMLElement>('[data-console-loader]'));
+      setDemoSlot(shadow.querySelector<HTMLElement>('[data-ermesinde-demo]'));
     };
     const observer=new MutationObserver(sync);observer.observe(body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-measurements-settled']});
     runtime.current=mountWorkspace(environment,bridge);sync();
@@ -203,7 +210,7 @@ export function CommunityWorkspace(): JSX.Element {
     <div ref={host} data-community-workspace data-theme={theme} />
     <InstitutionalDock collapsible />
     {activitySlot&&createPortal(<div className="workspace-tools">
-      <button className="icon-btn workspace-activity" type="button" title="Activity" aria-label="Open activity" aria-haspopup="dialog" onClick={()=>setActivityScope(runtime.current?.activityScope()||{})}><History size={19}/></button>
+      {!isDemo&&<button className="icon-btn workspace-activity" type="button" title="Activity" aria-label="Open activity" aria-haspopup="dialog" onClick={()=>setActivityScope(runtime.current?.activityScope()||{})}><History size={19}/></button>}
       <button className="icon-btn workspace-theme" type="button" title={themeAction} aria-label={themeAction} onClick={toggleTheme}>
         {theme === 'dark' ? <Sun size={18}/> : <Moon size={18}/>}
       </button>
@@ -212,5 +219,6 @@ export function CommunityWorkspace(): JSX.Element {
     {avatarSlot&&createPortal(<ProfileAvatar session={session}/>,avatarSlot)}
     {accountSlot&&createPortal(<UserMenu open onClose={()=>runtime.current?.closeAccount()}/>,accountSlot)}
     {loaderSlot&&createPortal(<EVChargingLoader label="Loading your community, equipment and permissions…"/>,loaderSlot)}
+    {demoSlot&&isDemo&&createPortal(<ErmesindeDemoContent art={JSON.parse(demoSlot.dataset.ermesindeArt || '{}')}/>,demoSlot)}
   </div>;
 }

@@ -2,6 +2,7 @@ import { AuthTransitionProvider } from "./contexts/AuthTransitionContext";
 import { useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { CommunityConsoleEntry } from "./routes/CommunityConsoleEntry";
+import { ERMESINDE_DEMO_PATH } from "../config/communityConsolePaths";
 import { usesCommunityConsole } from "./routes/communityConsole";
 import { AppShell } from "./components/layout/AppShell";
 import { useAuth } from "./contexts/AuthContext";
@@ -73,6 +74,9 @@ function AppRoutes(): JSX.Element {
 
             <Route element={<AuthGuard />}>
                 <Route path="/communities" element={<CommunitiesPage />} />
+                <Route element={<RoleGuard allowed={["rec_manager"]} />}>
+                    <Route path={ERMESINDE_DEMO_PATH} element={<Navigate to="/communities" replace />} />
+                </Route>
 
                 <Route
                     path="/app"

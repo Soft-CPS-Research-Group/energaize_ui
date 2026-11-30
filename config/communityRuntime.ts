@@ -53,12 +53,20 @@ export function communityRuntime(): Plugin {
               state.deviceTab=deviceTab==='sensors'?'sensors':'overview';
             }
           }
+          const previousDemo = app.querySelector('[data-ermesinde-demo]');
           workspaceRender();
+          const demo = app.querySelector('[data-ermesinde-demo]');
+          if(demo){
+            if(previousDemo)demo.replaceWith(previousDemo);
+            else demo.dataset.ermesindeArt=JSON.stringify(Object.fromEntries(
+              ['home','office','bolt','sun','battery','charger'].map(kind=>[kind,ceramicArt(kind)])
+            ));
+          }
           bridge.onRoute(workspacePath());
           if(!connection.loading)bridge.onReady?.();
         };
         function workspacePath(){
-          if(!state.loggedIn||connection.loading||connection.error)return null;
+          if(!state.loggedIn||connection.loading||connection.error||state.page==='demo')return null;
           if(person().role!=='manager')return '/app/community/'+(state.personalAsset?(availableAssets().find(a=>a.id===state.personalAsset)?.asset_type==='ev'?'vehicles':'equipment'):state.operationsPage==='sessions'?'flexibility':({sites:'equipment',vehicles:'vehicles'}[state.personalPage]||'dashboard'));
           if(state.operationsPage)return '/app/community/'+(state.operationsPage==='sessions'?'flexibility':'contracts');
           if(state.page==='sites'&&state.site){
@@ -79,6 +87,11 @@ export function communityRuntime(): Plugin {
           if(bridge.session.role==='prosumer'){
             state.personalPage=({equipment:'sites',vehicles:'vehicles'}[part]||'overview');
             if(part==='flexibility')state.operationsPage='sessions';
+          }else if(pathname===bridge.demoCommunity?.path||pathname===bridge.demoCommunity?.path+'/'){
+            state.page='demo';
+            const params=new URLSearchParams(query);
+            state.demoSite=params.has('site');
+            state.demoInventory=params.get('tab')==='inventory'||state.demoSite;
           }else{
             state.page=pathname==='/communities'?'communities':({dashboard:'overview',inventory:'sites',topology:'sites',administration:'admin'}[part]||'overview');
             if(part==='inventory'&&query){

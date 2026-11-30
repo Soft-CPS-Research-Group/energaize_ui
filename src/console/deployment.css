@@ -667,14 +667,14 @@ span.deployment-edge-label, span.deployment-edge-label:hover { cursor: default; 
 /* Size the geometry to the inventory's available space, including on wide screens. */
 .site-main:has(.deployment-workspace) .detail {max-width:none}
 .site-main:has(.deployment-workspace) {padding-inline:clamp(10px,1.4vw,25px)}
-.deployment-workspace {max-width:none;min-width:0}
-.deployment-scroll {padding:3px 0 12px;max-width:100%}
+.deployment-workspace {max-width:none;min-width:0;padding-top:8px}
+.deployment-scroll {padding:3px 0 12px;max-width:100%;container-type:inline-size}
 .deployment-map {margin:0}
 .deployment-map[data-house-plan="true"] {margin-inline:auto}
 .deployment-map[data-house-plan="true"] .deployment-host > header {height:64px;padding-block:11px}
 .deployment-map[data-house-plan="true"] .deployment-host-status {min-width:78px;white-space:nowrap}
 .deployment-map[data-compact="false"] .deployment-host[data-placement="local"][data-device-lines] .deployment-host-identity {
-  max-width: 92px;
+  max-width: 143px;
   margin-right: auto;
 }
 .deployment-map[data-house-plan="true"][data-compact="false"] .deployment-backends-footer {inset-inline: auto 10px}
@@ -683,6 +683,9 @@ span.deployment-edge-label, span.deployment-edge-label:hover { cursor: default; 
 .deployment-map .deployment-node strong {font-size:14px;font-weight:600}
 .deployment-map[data-house-plan="true"] :is(.deployment-external, .deployment-host[data-placement="local"]) .deployment-node strong {font-size:13px;line-height:1.18}
 .deployment-map .deployment-node small {font-size:11px;line-height:1.25}
+.deployment-map[data-house-plan="true"] .deployment-node[data-module^="controller"] strong,
+.deployment-map[data-house-plan="true"] .deployment-node[data-module="fail_safe"] strong {overflow-wrap:normal;line-height:1.16}
+.deployment-map[data-house-plan="true"] .deployment-node small {margin-top:2px}
 .deployment-node .deployment-service-icon {width:33px;height:34px;flex:0 0 33px}
 .deployment-node .deployment-service-icon svg {width:21px;height:21px}
 .deployment-node[data-module="telemetry"] .deployment-service-icon {background:light-dark(#e1edf9,#173958);color:light-dark(#205482,#b4d8ff)}
@@ -694,6 +697,8 @@ span.deployment-edge-label, span.deployment-edge-label:hover { cursor: default; 
 .deployment-edge-label.observed {color:light-dark(#116841,#93e3bd);border-color:light-dark(#9fc7b5,#40785b)}
 .deployment-edge-label {font-size:11px;padding:2px 5px}
 .cycle-timing {display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));border-block:1px solid var(--line);gap:12px;padding:12px 0}
+.cycle-source {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;font-size:13px;color:var(--muted)}
+.cycle-source strong {color:var(--text)}
 .cycle-timing span,.cycle-timing strong {display:block}.cycle-timing span {font-size:11px;color:var(--muted)}
 .cycle-timing strong,.cycle-reader time {font-variant-numeric:tabular-nums}
 .cycle-reader {display:grid;grid-template-columns:clamp(145px,17vw,220px) minmax(0,1fr);gap:16px;align-items:start}
@@ -735,11 +740,34 @@ span.deployment-edge-label, span.deployment-edge-label:hover { cursor: default; 
 .deployment-map[data-compact="true"] .deployment-node[data-supporting] {min-height:32px}
 .deployment-map[data-compact="true"] .deployment-routes .deployment-edge-label {display:block}
 .deployment-map[data-compact="true"] .deployment-edge-label strong {display:block;margin-bottom:3px}
+@container (min-width: 480px) {
+  .deployment-map[data-compact="true"][data-distributed] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  .deployment-map[data-compact="true"][data-distributed] > :is(.deployment-external, .deployment-routes) { grid-column: 1 / -1; }
+  .deployment-map[data-compact="true"][data-distributed] .deployment-host > header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: minmax(55px, auto) 28px;
+    padding: 4px 4px 8px;
+    gap: 5px 8px;
+  }
+  .deployment-map[data-compact="true"][data-distributed] .deployment-host-identity { grid-column: 2 / -1; }
+  .deployment-map[data-compact="true"][data-distributed] .deployment-host-status {
+    grid-column: 1 / 3;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .deployment-map[data-compact="true"][data-distributed] .deployment-host-status time { margin: 0; }
+}
 .deployment-legend {display:flex;align-items:center;gap:14px;font-size:11px;color:var(--muted)}
 .deployment-legend span {display:inline-flex;align-items:center;gap:5px}
 .deployment-legend span::before {content:"";width:19px;border-top:2px solid light-dark(#148153,#72d8a8)}
 .deployment-legend span+span::before {border-top:2px dashed var(--muted)}
 @media(max-width:760px){.deployment-heading:has(.deployment-legend){flex-direction:row;align-items:center}}
+@media(max-width:480px){.deployment-heading:has(.deployment-legend),.deployment-legend{flex-wrap:wrap;gap:8px}}
 
 .deployment-legend .configured-route::before {border-top:2px solid var(--muted)}
 .cycle-reader.recorded-cycle {grid-template-columns:minmax(0,1fr)}
