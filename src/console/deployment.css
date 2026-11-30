@@ -817,3 +817,9 @@ span.deployment-edge-label, span.deployment-edge-label:hover { cursor: default; 
 .deployment-edge-label[data-step-only] .deployment-step {margin-right: 0}
 .deployment-wire.infrastructure { stroke: var(--muted); }
 .deployment-edge-label[data-infrastructure]:not(.observed) { color: var(--muted); }
+
+.fail-safe-history { margin-top: 1rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.fail-safe-history h4 { margin: 1rem 0 .4rem; }
+.fail-safe-history ul { padding: 0; margin: .4rem 0; list-style: none; }
+.fail-safe-history li { margin-bottom: .6rem; }
+.fail-safe-history small { display: block; }

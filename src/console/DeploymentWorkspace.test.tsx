@@ -121,6 +121,7 @@ function setup(map = data, draft = initial, fail = false) {
     };
     if (path === "/access-api/api/health" || path === "/ai-training-api/health")
       return Response.json({ status: "ok" });
+    if (path.endsWith("/fail-safe-history")) return Response.json({latest: null, flags: []});
     if (path.endsWith("/model-catalog")) return Response.json([]);
     if (path.endsWith("/deployment-draft") && init?.method === "PUT") {
       if (fail)
@@ -280,6 +281,7 @@ it("edits the reserve and fail-safe independently and saves without launching se
   await waitFor(() => expect(screen.queryByText("Saving house plan…")).not.toBeInTheDocument());
   fireEvent.click(within(central).getByRole("button", { name: "Fail-safe supervisor · Not included in plan" }));
   dialog = screen.getByRole("dialog", { name: "Fail-safe supervisor" });
+  expect(await within(dialog).findByText("No evaluations recorded in this mode.")).toBeVisible();
   expect(within(dialog).queryByLabelText("Machine")).not.toBeInTheDocument();
   expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
   expect(within(dialog).getByRole("option", {name: "Enforce"})).toBeDisabled();

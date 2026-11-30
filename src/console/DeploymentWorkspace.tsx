@@ -28,6 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { runtimeRequest } from "../api/runtimeApi";
+import { FailSafeHistory } from "./FailSafeHistory";
 import { InferenceBundlePicker } from "./InferenceBundlePicker";
 import { ModelInputReport, useModelInputs } from "./ModelInputReport";
 import { HouseAttention } from "./HouseAttention";
@@ -1263,6 +1264,8 @@ function SiteDeployment({
                 <strong>{selectedNode.state}</strong>
                 {selectedNode.component?.status_message && <span>{selectedNode.component.status_message}</span>}
               </p>}
+              {draft?.fail_safe_mode && <FailSafeHistory key={siteId + draft.fail_safe_mode} site={siteId}
+                mode={includedServices(draft).includes("fail_safe") ? draft.fail_safe_mode : "off"}/>}
             </>
           ) : selected === "supervisor" ||
             flow?.id === "safety" ||
