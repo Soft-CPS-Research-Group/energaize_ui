@@ -56,6 +56,7 @@ import {
   supportsHousePlan,
   type DeploymentMap,
   type Draft,
+  type FailSafeMode,
   type GraphNode,
   type InferenceService,
   type Placement,
@@ -477,6 +478,7 @@ function SiteDeployment({
     next: ServicePlacements,
     options: {
       included?: Service[];
+      failSafeMode?: FailSafeMode;
       inference?: { service: InferenceService; model: string; device: "cpu" | "gpu" };
     } = {},
   ) {
@@ -498,6 +500,7 @@ function SiteDeployment({
       body: JSON.stringify({
         services: next,
         included_services: selectedServices,
+        ...(options.failSafeMode ? {fail_safe_mode: options.failSafeMode} : {}),
         connections: housePlan ? draft.connections : {},
         inference_device: deviceFor("controller", draft.inference_device),
         ...(housePlan ? {
@@ -1238,17 +1241,29 @@ function SiteDeployment({
               confirmed for this house.
             </p>
           ) : selected === "fail_safe" ? (
-            <form onSubmit={event => { event.preventDefault(); saveServiceSettings("fail_safe"); }}>
+            <>
+              <label className="deployment-field">Mode
+                <select value={draft && includedServices(draft).includes("fail_safe") ? draft.fail_safe_mode ?? "observe" : "off"}
+                  disabled={!!busy || !draft || !assigned || !draft.fail_safe_mode}
+                  onChange={event => {
+                    if (!draft || !assigned) return;
+                    const mode = event.target.value as FailSafeMode;
+                    const included = new Set(includedServices(draft));
+                    if (mode !== "off") included.add("fail_safe");
+                    void run("Saving fail-safe mode…", async () => {
+                      await persist(assigned, {included: [...included], failSafeMode: mode});
+                    });
+                  }}>
+                  <option value="observe">Observe</option>
+                  <option value="off">Off</option>
+                  <option value="enforce" disabled={!draft?.fail_safe_enforce_allowed}>Enforce</option>
+                </select>
+              </label>
               {selectedNode && <p className="deployment-service-status" data-service-tone={selectedNode.tone}>
                 <strong>{selectedNode.state}</strong>
                 {selectedNode.component?.status_message && <span>{selectedNode.component.status_message}</span>}
               </p>}
-              <label className="deployment-plan-inclusion"><input type="checkbox" checked={includeInPlan}
-                onChange={event => setIncludeInPlan(event.target.checked)} />Include in house deployment</label>
-              <label className="deployment-field">Machine <select value={planTarget}
-                onChange={event => setPlanTarget(event.target.value as Placement)}>{placementOptions}</select></label>
-              <button className="btn primary" disabled={!!busy}>Save to plan</button>
-            </form>
+            </>
           ) : selected === "supervisor" ||
             flow?.id === "safety" ||
             flow?.id === "verdict" ? (

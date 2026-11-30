@@ -59,7 +59,10 @@ export interface Connection {
   host?: string | null;
   port?: number | null;
 }
+export type FailSafeMode = "observe" | "off" | "enforce";
 export interface Draft {
+  fail_safe_mode?: FailSafeMode;
+  fail_safe_enforce_allowed?: boolean;
   site_id: string;
   revision: string | null;
   base_revision: string | null;
