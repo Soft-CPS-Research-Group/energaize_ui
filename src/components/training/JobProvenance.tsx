@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { TRAINING_ENABLED, trainingRequest, trainingScopeUrl, type TrainingResource } from '../../api/trainingContext';
 import { useTrainingWorkspace } from '../../contexts/TrainingWorkspaceContext';
 import { Button } from '../ui/Button';
+import { SitePolicySelection } from './SitePolicySelection';
 
 export interface ModelProvenance {
   mapping_status?: string;
@@ -30,7 +31,7 @@ export function JobProvenance({ jobId, status }: { jobId: string; status: string
   const { workspace, id } = useTrainingWorkspace();
   const client = useQueryClient();
   const query = useQuery({ queryKey: ['job-provenance', id, jobId, status],
-    queryFn: () => trainingRequest<{ input: ModelProvenance; exported: ModelProvenance | null; models: TrainingResource[] }>(trainingScopeUrl(`/jobs/${encodeURIComponent(jobId)}/provenance`)),
+    queryFn: () => trainingRequest<{ source_contract?: string; input: ModelProvenance; exported: ModelProvenance | null; models: TrainingResource[] }>(trainingScopeUrl(`/jobs/${encodeURIComponent(jobId)}/provenance`)),
     enabled: TRAINING_ENABLED && Boolean(jobId), refetchInterval: status === 'running' ? 15000 : false });
   const promote = useMutation({ mutationFn: () => trainingRequest(trainingScopeUrl(`/models/from-job/${encodeURIComponent(jobId)}`), { method: 'POST' }),
     onSuccess: () => { client.invalidateQueries({ queryKey: ['job-provenance'] }); client.invalidateQueries({ queryKey: ['training-operations'] }); client.invalidateQueries({ queryKey: ['deploy-bundles'] }); } });
@@ -47,7 +48,8 @@ export function JobProvenance({ jobId, status }: { jobId: string; status: string
       {data.input.datasets?.map(ds => <p key={ds.resource_id}>{ds.name} · dataset version {ds.version}</p>)}
       {data.exported ? <ModelHouseMapping provenance={data.exported} /> : <p>No model provenance was exported for this job yet.</p>}
       {data.models.map(model => <p key={model.id}><strong>{model.name}</strong> · candidate version {model.version}{model.detail.is_current_export ? '' : ' · previous export'} · <Link to="/app/ai/deploy">Open candidates</Link></p>)}
-      {canRegister && !data.models.some(model => model.detail.is_current_export) && <Button disabled={promote.isPending} onClick={() => promote.mutate()}>{promote.isPending ? 'Registering…' : 'Register model candidate'}</Button>}
+      {canRegister && data.source_contract === 'algorithms.bundle.v2' && <SitePolicySelection key={id + jobId} workspaceId={id} jobId={jobId} />}
+      {canRegister && data.source_contract !== 'algorithms.bundle.v2' && !data.models.some(model => model.detail.is_current_export) && <Button disabled={promote.isPending} onClick={() => promote.mutate()}>{promote.isPending ? 'Registering…' : 'Register model candidate'}</Button>}
     </>}
     {promote.error && <p role="alert">{promote.error.message}</p>}
     {promote.isSuccess && <p role="status">Candidate registered with its original configuration and house mapping.</p>}
