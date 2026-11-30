@@ -1,0 +1,28 @@
+import {render, screen} from "@testing-library/react";
+import {afterEach, expect, it, vi} from "vitest";
+import {FailSafeHistory} from "./FailSafeHistory";
+
+afterEach(() => vi.unstubAllGlobals());
+it.each([["observe", "Would correct", false], ["enforce", "Corrected", true]] as const)(
+  "shows earlier flags after a clear cycle in %s", async (mode, title, authorised) => {
+    const flag = {id: "1", at: "2026-11-30T12:00:00Z", cycle: "first",
+      outcome: authorised ? "corrected" : "would_correct", dispatch_authorized: authorised,
+      reasons: [{code: "equipment_bounds", rule_id: "L1", reference: null}],
+      actions: [{equipment: "EV1", channel: "charger", proposed: 8, revised: 3, unit: "kW"}]};
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      expect(url).toContain("sites/rh01/fail-safe-history?mode=" + mode);
+      return Response.json({flags: [flag], latest: {...flag, outcome: "passed", id: "2", cycle: "second", reasons: [], actions: []}});
+    }));
+    render(<FailSafeHistory site="rh01" mode={mode}/>);
+    expect(await screen.findByText(title)).toBeVisible();
+    expect(screen.getByText("equipment bounds · L1")).toBeVisible();
+    expect(screen.getByText("EV1 · charger: 8 → 3 kW")).toBeVisible();
+    expect(Boolean(screen.queryByText("Cycle first · Dispatch authorised"))).toBe(authorised);
+  }
+);
+it("distinguishes a journal read failure from no evaluations", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({}, {status: 503})));
+  render(<FailSafeHistory site="rh01" mode="observe"/>);
+  expect(await screen.findByText("Supervisor history is unavailable.")).toBeVisible();
+  expect(screen.queryByText("No evaluations recorded in this mode.")).toBeNull();
+});

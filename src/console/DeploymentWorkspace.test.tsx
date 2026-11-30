@@ -121,6 +121,7 @@ function setup(map = data, draft = initial, fail = false) {
     };
     if (path === "/access-api/api/health" || path === "/ai-training-api/health")
       return Response.json({ status: "ok" });
+    if (path.endsWith("/fail-safe-history")) return Response.json({latest: null, flags: []});
     if (path.endsWith("/model-catalog")) return Response.json([]);
     if (path.endsWith("/deployment-draft") && init?.method === "PUT") {
       if (fail)
@@ -245,6 +246,7 @@ it("edits the reserve and fail-safe independently and saves without launching se
   const draft: Draft = {
     ...initial,
     revision: "plan-revision",
+    fail_safe_mode: "observe",
     services: { ...initial.services, controller_secondary: "local", fail_safe: "cloud" },
     included_services: ["percepta", "controller", "controller_secondary"],
     inference_models: { controller: "primary-model" },
@@ -279,14 +281,17 @@ it("edits the reserve and fail-safe independently and saves without launching se
   await waitFor(() => expect(screen.queryByText("Saving house plan…")).not.toBeInTheDocument());
   fireEvent.click(within(central).getByRole("button", { name: "Fail-safe supervisor · Not included in plan" }));
   dialog = screen.getByRole("dialog", { name: "Fail-safe supervisor" });
-  fireEvent.click(within(dialog).getByLabelText("Include in house deployment"));
-  fireEvent.change(within(dialog).getByLabelText("Machine"), { target: { value: "local" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Save to plan" }));
-  await waitFor(() => expect(within(local).getByRole("button", { name: /^Fail-safe supervisor ·/ })).toBeVisible());
+  expect(await within(dialog).findByText("No evaluations recorded in this mode.")).toBeVisible();
+  expect(within(dialog).queryByLabelText("Machine")).not.toBeInTheDocument();
+  expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(within(dialog).getByRole("option", {name: "Enforce"})).toBeDisabled();
+  fireEvent.change(within(dialog).getByLabelText("Mode"), { target: { value: "observe" } });
+  await waitFor(() => expect(within(dialog).getByLabelText("Mode")).toHaveValue("observe"));
   const writes = calls.mock.calls.filter(([, init]) => init?.method === "PUT");
   expect(writes).toHaveLength(2);
   expect(JSON.parse(String(writes[1][1]?.body))).toMatchObject({
-    services: { percepta: "local", controller: "cloud", controller_secondary: "cloud", fail_safe: "local" },
+    services: { percepta: "local", controller: "cloud", controller_secondary: "cloud", fail_safe: "cloud" },
+    fail_safe_mode: "observe",
     included_services: ["percepta", "controller", "controller_secondary", "fail_safe"],
     inference_models: { controller: "primary-model", controller_secondary: "reserve-model" },
     connections: draft.connections,

@@ -7,6 +7,8 @@ import {
 } from "react";
 import { DeploymentDiagram, DeploymentNode, Overlay, deploymentEdgeName, useDeploymentWidth } from "./DeploymentDiagram";
 import { runtimeRequest } from "../api/runtimeApi";
+import { FailSafeHistory } from "./FailSafeHistory";
+import { InferenceBundlePicker } from "./InferenceBundlePicker";
 import { ModelInputReport, useModelInputs } from "./ModelInputReport";
 import { HouseAttention } from "./HouseAttention";
 import { ControlPreview } from "./ControlPreview";
@@ -30,6 +32,7 @@ import {
   supportsHousePlan,
   type DeploymentMap,
   type Draft,
+  type FailSafeMode,
   type GraphNode,
   type InferenceService,
   type Placement,
@@ -366,6 +369,7 @@ function SiteDeployment({
     next: ServicePlacements,
     options: {
       included?: Service[];
+      failSafeMode?: FailSafeMode;
       inference?: { service: InferenceService; model: string; device: "cpu" | "gpu" };
     } = {},
   ) {
@@ -387,6 +391,7 @@ function SiteDeployment({
       body: JSON.stringify({
         services: next,
         included_services: selectedServices,
+        ...(options.failSafeMode ? {fail_safe_mode: options.failSafeMode} : {}),
         connections: housePlan ? draft.connections : {},
         inference_device: deviceFor("controller", draft.inference_device),
         ...(housePlan ? {
@@ -586,10 +591,16 @@ function SiteDeployment({
   const selectedHost = map?.destinations.find(
     (d) => d.placement === (housePlan ? planTarget : assigned?.controller),
   );
+  const selectedNode = layout?.nodes.find(node => node.kind === selected);
+  const observed = selectedInference && selectedNode?.component;
+  const observedHost = observed ? map?.destinations.find(h => h.id === observed.destination_id) : undefined;
+  const running = observed && observed.managed && observed.instance_id && observed.container_id
+    && !observed.planned && !["stopped", "failed", "retired", "simulation"].includes(observed.state)
+    && observedHost && ["local", "cloud"].includes(observedHost.placement);
   const catalogDevice=selectedHost?.selectable_inference_device ? device : undefined;
   const [catalog,setCatalog]=useState<{key:string;models:string[]}>();
   const inferencePlacement = selectedInference ? housePlan ? planTarget : assigned?.controller : undefined;
-  const catalogKey=inferencePlacement ? base+"/model-catalog?"+new URLSearchParams({placement:inferencePlacement,...(catalogDevice?{device:catalogDevice}:{})}) : "";
+  const catalogKey=!running && inferencePlacement ? base+"/model-catalog?"+new URLSearchParams({placement:inferencePlacement,...(catalogDevice?{device:catalogDevice}:{})}) : "";
   useEffect(()=>{
     if(!catalogKey)return;
     const abort=new AbortController();
@@ -598,8 +609,8 @@ function SiteDeployment({
     }).catch(()=>{if(!abort.signal.aborted)setCatalog(undefined);});
     return ()=>abort.abort();
   },[catalogKey]);
-  const inputs=useModelInputs(siteId, inferencePlacement, selectedInference ? model : "", catalogDevice);
-  const selectedNode = layout?.nodes.find(node => node.kind === selected);
+  const inputs=useModelInputs(siteId, inferencePlacement, selectedInference && !running ? model : "", catalogDevice);
+
   const placementOptions = map?.destinations
     .filter(host => host.placement === "cloud" || host.placement === "local")
     .map(host => <option key={host.id} value={host.placement} disabled={!host.registered}>{host.name}</option>);
@@ -753,6 +764,12 @@ function SiteDeployment({
                 Received forecasts
               </button>
             </>
+          ) : selectedInference && running && observed && observedHost ? (
+            <InferenceBundlePicker key={siteId + ":" + observed.instance_id} site={siteId} instance={observed.instance_id!}
+              machine={observedHost.name} state={selectedNode!.state} detail={observed.status_message}
+              role={selectedInference === "controller" ? "primary" : "fallback"} placement={observedHost.placement}
+              device={observedHost.selectable_inference_device
+                ? (selectedInference === "controller" ? draft?.inference_device : draft?.secondary_inference_device) || "cpu" : undefined} />
           ) : selectedInference ? (
             <form
               onSubmit={(e) => {
@@ -865,17 +882,31 @@ function SiteDeployment({
               confirmed for this house.
             </p>
           ) : selected === "fail_safe" ? (
-            <form onSubmit={event => { event.preventDefault(); saveServiceSettings("fail_safe"); }}>
+            <>
+              <label className="deployment-field">Mode
+                <select value={draft && includedServices(draft).includes("fail_safe") ? draft.fail_safe_mode ?? "observe" : "off"}
+                  disabled={!!busy || !draft || !assigned || !draft.fail_safe_mode}
+                  onChange={event => {
+                    if (!draft || !assigned) return;
+                    const mode = event.target.value as FailSafeMode;
+                    const included = new Set(includedServices(draft));
+                    if (mode !== "off") included.add("fail_safe");
+                    void run("Saving fail-safe mode…", async () => {
+                      await persist(assigned, {included: [...included], failSafeMode: mode});
+                    });
+                  }}>
+                  <option value="observe">Observe</option>
+                  <option value="off">Off</option>
+                  <option value="enforce" disabled={!draft?.fail_safe_enforce_allowed}>Enforce</option>
+                </select>
+              </label>
               {selectedNode && <p className="deployment-service-status" data-service-tone={selectedNode.tone}>
                 <strong>{selectedNode.state}</strong>
                 {selectedNode.component?.status_message && <span>{selectedNode.component.status_message}</span>}
               </p>}
-              <label className="deployment-plan-inclusion"><input type="checkbox" checked={includeInPlan}
-                onChange={event => setIncludeInPlan(event.target.checked)} />Include in house deployment</label>
-              <label className="deployment-field">Machine <select value={planTarget}
-                onChange={event => setPlanTarget(event.target.value as Placement)}>{placementOptions}</select></label>
-              <button className="btn primary" disabled={!!busy}>Save to plan</button>
-            </form>
+              {draft?.fail_safe_mode && <FailSafeHistory key={siteId + draft.fail_safe_mode} site={siteId}
+                mode={includedServices(draft).includes("fail_safe") ? draft.fail_safe_mode : "off"}/>}
+            </>
           ) : selected === "supervisor" ||
             flow?.id === "safety" ||
             flow?.id === "verdict" ? (
