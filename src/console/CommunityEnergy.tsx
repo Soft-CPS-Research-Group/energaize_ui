@@ -6,7 +6,7 @@ import type { MeasurementPoint, MeasurementSeries, TimeWindow } from './measurem
 const energySources = [
   { id: 'grid-import', title: 'Total grid import', color: '#566f9d', showArea: false, strokeWidth: 1.5, note: 'Total energy the sites drew from the grid.' },
   { id: 'grid-export', title: 'Total grid export', color: '#a34578', showArea: false, strokeWidth: 1.5, note: 'Total energy the sites sent to the grid.' },
-  { id: 'solar-generation', title: 'Solar production', color: '#ac741e', note: 'Total solar energy produced by the sites that reported.' },
+  { id: 'solar-generation', title: 'Solar production', color: '#ac741e', showArea: true, note: 'Total solar energy from reporting sites, shown on its own scale.' },
 ] as const;
 const balanceSeries = [
   { id: 'external-demand', title: 'Grid demand after sharing', color: '#167779', strokeWidth: 2.6, note: 'How much energy would still be needed from the grid after sharing.' },
@@ -264,9 +264,15 @@ function useCommunityMeasurements(communityId: string, sensors: boolean, read: t
 
 export function CommunityEnergy({ communityId, read = readJson, clearCache }: { communityId: string; read?: typeof readJson; clearCache?: () => void }) {
   const [visible, setVisible] = useState<Metric[]>(['external-demand', 'local-sharing', 'solar-generation']);
-  const series = useMemo(() => metrics.filter(metric => visible.includes(metric.id)).map(metric => ({
-    ...metric, unit: 'kWh', expectedSeconds: 900,
-  })), [visible]);
+  const series = useMemo(() => metrics.filter(metric => visible.includes(metric.id)).map(metric => {
+    const solar = metric.id === 'solar-generation';
+    return {
+      ...metric, unit: 'kWh', expectedSeconds: 900,
+      pairedAxis: solar ? 'secondary' as const : 'primary' as const,
+      axisGroup: solar ? 'community-solar' : 'community-grid',
+      axisLabel: solar ? 'Solar (kWh)' : 'Grid & sharing (kWh)',
+    };
+  }), [visible]);
   const request = useCommunityMeasurements(communityId, false, read);
   return <section className="surface chart-section">
     <div className="telemetry-series-legend" role="group" aria-label="Visible measurements">

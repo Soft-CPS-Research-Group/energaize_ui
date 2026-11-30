@@ -3,11 +3,37 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MeasurementChart } from './MeasurementChart';
 vi.mock('../components/charts/TimeseriesPlot', () => ({ TimeseriesPlot: ({children, data}: {children: ReactNode; data: unknown[]}) => <div data-testid="chart-plot" data-points={JSON.stringify(data)}>Chart{children}</div> }));
-vi.mock('recharts', () => ({ Area: () => <span data-testid="chart-shade"/>, Bar: () => null, Line: ({data}:{data:unknown[]}) => <span data-testid="chart-series" data-points={JSON.stringify(data)}/>, ReferenceArea: () => null, ReferenceLine: () => <span>Live boundary</span>, Tooltip: () => null, XAxis: ({label}:{label:{value:string}}) => <span data-testid="x-axis-label">{label.value}</span>, YAxis: ({label}:{label:{value:string}}) => <span data-testid="y-axis-label">{label.value}</span> }));
+vi.mock('recharts', () => ({ Area: () => <span data-testid="chart-shade"/>, Bar: () => null, Line: ({data}:{data:unknown[]}) => <span data-testid="chart-series" data-points={JSON.stringify(data)}/>, ReferenceArea: () => null, ReferenceLine: () => <span>Live boundary</span>, Tooltip: () => null, XAxis: ({label}:{label:{value:string}}) => <span data-testid="x-axis-label">{label.value}</span>, YAxis: ({label, domain}:{label:{value:string};domain?:unknown[]}) => <span data-testid="y-axis-label" data-domain={JSON.stringify(domain)}>{label.value}</span> }));
 const now = Date.parse('2026-10-11T12:00:00Z');
 const flush = async () => { await act(async () => { await Promise.resolve(); await Promise.resolve(); }); };
 afterEach(() => vi.useRealTimers());
 describe('Live chart lifecycle', () => {
+  it('keeps grid data on its own scale when a solar series in kWh has a large spike', async () => {
+    const timestamp = new Date(now - 60000).toISOString();
+    const request = async () => ({ points: [
+      { id: 'grid', channelId: 'grid', timestamp, value: 6 },
+      { id: 'sharing', channelId: 'sharing', timestamp, value: 1.5 },
+      { id: 'solar', channelId: 'solar', timestamp, value: 4000 },
+    ] });
+    const grid = { unit: 'kWh', axisGroup: 'grid', axisLabel: 'Grid & sharing (kWh)', pairedAxis: 'primary' as const };
+    const series = [
+      { ...grid, id: 'grid', title: 'Grid demand', color: 'teal' },
+      { ...grid, id: 'sharing', title: 'Local sharing', color: 'green' },
+      { id: 'solar', title: 'Solar production', unit: 'kWh', color: 'gold', pairedAxis: 'secondary' as const,
+        axisGroup: 'solar', axisLabel: 'Solar (kWh)', showArea: true },
+    ];
+    const props = { title: 'Community energy', endpoint: '/energy/series', initialEnd: now, request, shaded: true };
+    const view = render(<MeasurementChart {...props} series={series} />);
+    await flush();
+    const gridAxis = screen.getByText('Grid & sharing (kWh)');
+    const solarAxis = screen.getByText('Solar (kWh)');
+    const gridDomain = JSON.parse(gridAxis.getAttribute('data-domain')!);
+    expect(gridDomain[1]).toBeLessThan(20);
+    expect(JSON.parse(solarAxis.getAttribute('data-domain')!)[1]).toBeGreaterThanOrEqual(4000);
+    view.rerender(<MeasurementChart {...props} series={series.slice(0, 2)} />);
+    expect(screen.getByText('Grid & sharing (kWh)')).toHaveAttribute('data-domain', JSON.stringify(gridDomain));
+  });
+
   it('leaves a gap at zero on the reporting line and preserves the interval detail', async () => {
     const timestamps = [now - 3000, now - 2000, now - 1000];
     const point = (channelId: string, timestamp: number, value: number) => ({

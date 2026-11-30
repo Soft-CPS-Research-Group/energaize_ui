@@ -7,7 +7,7 @@ import { TimeseriesPlot } from '../components/charts/TimeseriesPlot';
 import type { MeasurementChannel } from './measurementChannels';
 import { compactPoints, incomplete, loadWindow, mergeWindow, plotRows, splitProvenance, type MeasurementRequest, type MeasurementSeries, type TimeWindow } from './measurementData';
 
-type PlotChannel = MeasurementChannel & { color: string; strokeWidth?: number; showArea?: boolean; breakAtZero?: boolean };
+type PlotChannel = MeasurementChannel & { color: string; strokeWidth?: number; showArea?: boolean; breakAtZero?: boolean; axisGroup?: string; axisLabel?: string };
 
 export interface MeasurementChartProps {
   compactHeader?: boolean; initialDurationMs?: number; startLive?: boolean; inlineHorizon?: boolean; historicalOnly?: boolean;
@@ -28,9 +28,9 @@ const date = (t: number, time = true) => new Date(t).toLocaleString('en-GB', { d
 const clockTime = (t: number) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const localInput = (t: number) => { const d = new Date(t); return new Date(t - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 const batteryEnergyAxis = 'battery-energy';
-const axisId = (channel: Pick<MeasurementChannel, 'id' | 'unit' | 'batteryRole'>) => {
+const axisId = (channel: Pick<PlotChannel, 'id' | 'unit' | 'batteryRole' | 'axisGroup'>) => {
   if (channel.batteryRole === 'charge' || channel.batteryRole === 'discharge') return batteryEnergyAxis;
-  return channel.unit && !/unconfirmed|unknown/i.test(channel.unit) ? channel.unit : channel.id;
+  return channel.axisGroup ?? (channel.unit && !/unconfirmed|unknown/i.test(channel.unit) ? channel.unit : channel.id);
 };
 type AxisDomain = [number, number];
 type LoadedWindow = {range: TimeWindow; data: MeasurementSeries; queryKey?: string; refresh: number; seriesIds?: string[]};
@@ -396,7 +396,7 @@ export function MeasurementChart(props: MeasurementChartProps) {
         onMouseDown={props.inspectIntervals ? undefined : s => { const t = Number(s.activeLabel); if (Number.isFinite(t)) setDrag({ start: t, end: t }); }} onMouseMove={props.inspectIntervals ? undefined : s => { const t = Number(s.activeLabel); if (drag && Number.isFinite(t)) setDrag({ ...drag, end: t }); }} onMouseUp={props.inspectIntervals ? undefined : zoom} onMouseLeave={() => setDrag(null)}>
         <XAxis height={48} label={{ value: `Time (${Intl.DateTimeFormat().resolvedOptions().timeZone})`, position: "insideBottom", offset: -16, fill: "var(--muted)", fontSize: 11 }} type={sensorBars ? "category" : "number"} dataKey="epochMs" scale={sensorBars ? "band" : "time"} ticks={sensorBars ? undefined : ticks}
           domain={sensorBars ? undefined : axisRange ? [axisRange.start, axisRange.end] : ['dataMin', 'dataMax']} allowDataOverflow axisLine={false} tickLine={false} minTickGap={65} tick={{ fontSize: 11, fill: 'var(--muted)' }} tickMargin={14} tickFormatter={v => duration > 86400000 ? date(v, duration <= 3 * 86400000) : new Date(v).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} />
-        <YAxis label={{ value: battery || primary.sourceKind === 'charger-activity' ? "SoC" : primary.unit || "Unit unconfirmed", angle: -90, position: "insideLeft", fill: "var(--muted)", fontSize: 11 }}
+        <YAxis label={{ value: battery || primary.sourceKind === 'charger-activity' ? "SoC" : primary.axisLabel || primary.unit || "Unit unconfirmed", angle: -90, position: "insideLeft", fill: "var(--muted)", fontSize: 11 }}
           width={battery ? 62 : 76} axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: 'var(--muted)' }}
           domain={battery || primary.sourceKind === 'charger-activity' ? [0, 100] : sensorBars && barIds ? [0, Math.max(1, ...barData.map(row => Math.max(
             ...group.filter(series => !barIds.includes(series.id)).map(series => row[series.id] ?? 0),
@@ -409,7 +409,7 @@ export function MeasurementChart(props: MeasurementChartProps) {
           domain={domains.get(batteryEnergyAxis) ?? ['auto', 'auto']} allowDataOverflow
           tickFormatter={v => Number(v).toLocaleString('en-GB', { maximumSignificantDigits: 3 })} />}
         {secondary && <YAxis yAxisId="secondary" orientation="right" width={66} axisLine={false} tickLine={false}
-          label={{ value: fixedSoc ? 'SoC' : secondary.unit, angle: 90, position: 'insideRight', fill: 'var(--muted)', fontSize: 11 }}
+          label={{ value: fixedSoc ? 'SoC' : secondary.axisLabel || secondary.unit, angle: 90, position: 'insideRight', fill: 'var(--muted)', fontSize: 11 }}
           tick={{ fontSize: 11, fill: 'var(--muted)' }} allowDataOverflow
           domain={fixedSoc ? [0, 100] : domains.get(axisId(secondary)) ?? ['auto', 'auto']}
           tickFormatter={value => fixedSoc ? `${value}%` : Number(value).toLocaleString('en-GB', { maximumSignificantDigits: 4 })} />}
@@ -428,8 +428,9 @@ export function MeasurementChart(props: MeasurementChartProps) {
           });
           return <div className="telemetry-tooltip"><small>{date(Number(label))}{isFuture && ' · ' + horizonLabel}</small>{hits.map(({ c, row }) => <div key={c.id}><small style={{ color: c.color }}>{c.title}</small><strong>{row?.value == null ? 'No reading' : row.value.toLocaleString('en-GB', { maximumSignificantDigits: 6 })} <span>{c.unit === 'count' ? '' : c.unit || 'Unit unconfirmed'}</span></strong>{!isFuture && row?.generated && <small>Filled by Percepta</small>}{!isFuture && !row?.generated && row?.source?.status === 'reused' && <small>Delayed source reading{row.source.at ? ' · ' + date(Date.parse(row.source.at)) : ''}</small>}{!isFuture && row?.siteCoverage && <small>{row.siteCoverage.reporting} of {row.siteCoverage.expected} sites reporting{row.siteCoverage.subtotal ? ' · observed subtotal' : ''}</small>}{row?.qualityLabel && !row.siteCoverage && <small>{row.qualityLabel}</small>}</div>)}</div>;
         }} />
-        {props.shaded && group.filter(c => c.showArea !== false && (!secondary || c.pairedAxis === 'primary')).flatMap(c => c.observations.filter(trace => !trace.filled).map(trace =>
+        {props.shaded && group.filter(c => c.showArea !== false && (!secondary || c.pairedAxis === 'primary' || c.showArea === true)).flatMap(c => c.observations.filter(trace => !trace.filled).map(trace =>
           <Area key={trace.key + ':shade'} data={trace.data} dataKey="value" type={c.curve || 'linear'}
+            yAxisId={secondary && c.pairedAxis === 'secondary' ? 'secondary' : 0}
             baseValue={shadeBaseline(c.unit)} fill={c.color} fillOpacity={.12 * trace.opacity} stroke="none"
             tooltipType="none" connectNulls={false} isAnimationActive={false} />))}
         {props.shaded && shadeBaseline(primary.unit) === 0 && group.some(c => c.rows.some(row => row.value != null && row.value < 0)) &&

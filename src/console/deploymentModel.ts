@@ -771,9 +771,10 @@ export function graphLayout(
         const halfPortSpacing = localCollector && collector.width < 160
           ? 60 : Math.min(82, collector.width / 2 - 8);
         const tx = centerX(collector) + (input ? -halfPortSpacing : halfPortSpacing);
-        points = sx === tx ? [[sx, sy], [tx, collector.y]] :
-          [[sx, sy], [sx, railY], [tx, railY], [tx, collector.y]];
-        labelX = (sx + tx) / 2;
+        const targetY = collector.y - (input ? 5 : 0);
+        points = sx === tx ? [[sx, sy], [tx, targetY]] :
+          [[sx, sy], [sx, railY], [tx, railY], [tx, targetY]];
+        labelX = input ? Math.min(sx, tx) - 48 : Math.max(sx, tx) + 56;
       } else {
         const inset = 12;
         const tx = localCollector
@@ -787,7 +788,7 @@ export function graphLayout(
       connect(
         input ? "observations" : "dispatch", input ? terminal : collector, input ? collector : terminal,
         input ? "Readings" : "Command", "http", input ? points : points.reverse(),
-        [labelX, railY], input ? 1 : 6, !input,
+        [labelX, extended ? railY + 8 : railY], input ? 1 : 6, !input,
       );
     }
   }

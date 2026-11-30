@@ -554,6 +554,10 @@ it("keeps the controls on their assigned machines and routes every placement ort
     for (const terminal of layout.terminals) {
       expect(terminal.y + terminal.height).toBeLessThan(percepta.y);
     }
+    const readings = layout.edges.find(edge => edge.id === "observations")!;
+    const [sensor] = layout.terminals;
+    expect(readings.y - (sensor.y + sensor.height)).toBeGreaterThan(18);
+    expect(readings.path.endsWith(" " + (percepta.y - 5))).toBe(true);
     for (const edge of layout.edges) {
       const points = edge.path.slice(2).split(" L ").map(point => point.split(" ").map(Number));
       expect(points.length).toBeGreaterThanOrEqual(2);
