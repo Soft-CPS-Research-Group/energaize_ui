@@ -28,7 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { runtimeRequest } from "../api/runtimeApi";
-import { ModelInputReport, useModelInputs } from "./ModelInputReport";
+import { InferenceBundlePicker } from "./InferenceBundlePicker";
 import { HouseAttention } from "./HouseAttention";
 import { ControlPreview } from "./ControlPreview";
 import { DeploymentSeries } from "./DeploymentSeries";
@@ -190,8 +190,6 @@ function SiteDeployment({
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(""),
     [checking, setChecking] = useState("");
-  const [model, setModel] = useState(""),
-    [device, setDevice] = useState<"cpu" | "gpu">("cpu");
   const [dragging, setDragging] = useState<Service | null>(null),
     [hover, setHover] = useState("");
   const canvas = useRef<HTMLDivElement>(null),
@@ -510,9 +508,23 @@ function SiteDeployment({
       draft.inference_binding?.model_id ||
       (models?.length === 1 ? models[0].inference_model : null);
     await run("Updating " + names[kind] + "…", async () => {
+      let destinationModel = bound;
+      if (bound && kind === "controller") {
+        const current = await runtimeRequest<{model_id: string | null}>(
+          base + "/active-bundle?" + new URLSearchParams({placement: assigned.controller}),
+        );
+        destinationModel = current.model_id || bound;
+      }
       let next = await persist({ ...assigned, [kind]: target });
       if (kind === "forecasting") return;
-      if (bound) next = await bindModel(siteId, next, bound);
+      if (bound && kind === "percepta" && draft.inference_binding) {
+        // Route the new collector to the current activation of the same runner.
+        next = await runtimeRequest<Draft>(base + "/inference-binding", {
+          method: "PUT", body: JSON.stringify({draft_revision: next.revision, model_id: bound}),
+        });
+      } else if (destinationModel) {
+        next = await bindModel(siteId, next, destinationModel);
+      }
       if (collector && (kind === "percepta" || bound))
         await applyCollector(siteId, next, collector);
     });
@@ -626,15 +638,6 @@ function SiteDeployment({
         },
       });
     }
-    if (kind === "controller") {
-      setModel(
-        draft.inference_binding?.model_id ||
-          map.components.find((c) => !c.planned && c.inference_model)
-            ?.inference_model ||
-          "",
-      );
-      setDevice(draft.inference_device || "cpu");
-    }
     select(kind);
   }
   const startupAction=useRef(initialAction);
@@ -710,28 +713,6 @@ function SiteDeployment({
   const selectedHost = map?.destinations.find(
     (d) => d.placement === assigned?.controller,
   );
-  const catalogDevice=selectedHost?.selectable_inference_device ? device : undefined;
-  const [catalog, setCatalog] = useState<{ key: string; models: string[]; error?: string }>();
-  const [catalogAttempt, setCatalogAttempt] = useState(0);
-  const catalogKey = selected === "controller" && assigned
-    ? base + "/model-catalog?" + new URLSearchParams({
-        placement: assigned.controller, ...(catalogDevice ? { device: catalogDevice } : {}),
-      })
-    : "";
-  useEffect(() => {
-    if (!catalogKey) return;
-    const abort = new AbortController();
-    setCatalog(undefined);
-    runtimeRequest<string[]>(catalogKey, { signal: abort.signal }).then(models => {
-      if (!abort.signal.aborted) setCatalog({ key: catalogKey, models });
-    }).catch((err: Error) => {
-      if (!abort.signal.aborted) setCatalog({ key: catalogKey, models: [], error: err.message });
-    });
-    return () => abort.abort();
-  }, [catalogKey, catalogAttempt]);
-  const destinationCatalog = catalog?.key === catalogKey ? catalog : undefined;
-  const selectedBundle = destinationCatalog?.models.includes(model) ? model : "";
-  const inputs = useModelInputs(siteId, assigned?.controller, selectedBundle, catalogDevice);
   const close = () => {
     if (!busy) {
       select(null);
@@ -1075,57 +1056,10 @@ function SiteDeployment({
               </button>
             </>
           ) : selected === "controller" ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (assigned && selectedBundle && inputs?.report?.ready)
-                  void run("Deploying and connecting inference…", async () => {
-                    const saved = await persist(assigned, device);
-                    const bound = await bindModel(siteId, saved, selectedBundle);
-                    if (live.current) setDraft(bound);
-                    if (collector)
-                      await applyCollector(siteId, bound, collector);
-                    if (live.current) select(null);
-                  });
-              }}
-            >
-              <p>
-                {selectedHost?.name} ·{" "}
-                {assigned?.percepta === assigned?.controller
-                  ? "Private Docker network"
-                  : "Private HTTPS route"}
-              </p>
-              <label className="deployment-field">
-                Inference bundle
-                <select required value={selectedBundle} disabled={!destinationCatalog?.models.length}
-                  onChange={e => setModel(e.target.value)}>
-                  <option value="">Select a bundle</option>
-                  {destinationCatalog?.models.map(name => <option key={name} value={name}>{name}</option>)}
-                </select>
-              </label>
-              {!destinationCatalog && <p role="status">Loading bundles for this house…</p>}
-              {destinationCatalog?.error
-                ? <p role="alert">{destinationCatalog.error} <button type="button" className="btn"
-                    onClick={() => setCatalogAttempt(n => n + 1)}>Retry</button></p>
-                : destinationCatalog && !destinationCatalog.models.length &&
-                  <p role="status">No bundles are installed for this house at this destination.</p>}
-              {selectedHost?.selectable_inference_device && (
-                <label className="deployment-field">
-                  Execution
-                  <select
-                    value={device}
-                    onChange={(e) => setDevice(e.target.value as "cpu" | "gpu")}
-                  >
-                    <option value="cpu">CPU</option>
-                    <option value="gpu">GPU · TensorRT</option>
-                  </select>
-                </label>
-              )}
-              {selectedBundle && <ModelInputReport report={inputs?.report} error={inputs?.error} onReview={()=>open("percepta")}/>}
-              <button className="btn primary" disabled={!!busy || !selectedBundle || !inputs?.report?.ready}>
-                Deploy and connect
-              </button>
-            </form>
+            assigned && <InferenceBundlePicker key={siteId + ":" + assigned.controller}
+              site={siteId} placement={assigned.controller}
+              device={selectedHost?.selectable_inference_device ? draft?.inference_device || "cpu" : undefined} />
+
           ) : selected === "telemetry" ? (
             <>
               <p>{sharedServices.telemetry.description}</p>

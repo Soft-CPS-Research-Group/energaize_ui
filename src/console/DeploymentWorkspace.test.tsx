@@ -102,6 +102,7 @@ const initial: Draft = {
 };
 
 function setup(map = data, draft = initial, fail = false, bundles = ["community", "smart"]) {
+  let active = { instance_id: "runner", activation_id: "first", model_id: "community", bundle_revision: "1" };
   const calls = vi.fn(async (url: string, init?: RequestInit) => {
     const path = new URL(url, "http://localhost").pathname;
     const empty = {
@@ -116,9 +117,13 @@ function setup(map = data, draft = initial, fail = false, bundles = ["community"
     if (path === "/access-api/api/health" || path === "/ai-training-api/health")
       return Response.json({ status: "ok" });
     if (path.endsWith("/model-catalog")) return Response.json(bundles);
-    if (path.endsWith("/model-inputs")) return Response.json({
-      bundle: "smart", revision: "1", ready: true, inputs: [],
-    });
+    if (path.endsWith("/active-bundle")) {
+      if (init?.method === "PUT") {
+        if (fail) return Response.json({detail: "Missing meter"}, {status:422});
+        active = {...active, activation_id:"second", model_id:JSON.parse(String(init.body)).model_id};
+      }
+      return Response.json(active);
+    }
     if (path.endsWith("/deployment-draft") && init?.method === "PUT") {
       if (fail)
         return new Response(
@@ -253,11 +258,15 @@ it("exposes model selection, forecast settings and collection setup from the map
   fireEvent.click(await screen.findByRole("button", { name: /^Inference ·/ }));
   const picker = screen.getByRole("combobox", { name: "Inference bundle" });
   expect(await within(picker).findByRole("option", { name: "smart" })).toBeVisible();
-  expect(screen.getByRole("button", { name: "Deploy and connect" })).toBeDisabled();
+  expect(picker).toHaveValue("community");
   fireEvent.change(picker, { target: { value: "smart" } });
-  await waitFor(() => expect(screen.getByRole("button", { name: "Deploy and connect" })).toBeEnabled());
-  expect(calls.mock.calls.some(([url]) => url.includes("/sites/house/model-inputs?") && url.includes("model_id=smart"))).toBe(true);
-  expect(calls.mock.calls.some(([, init]) => ["PUT", "POST"].includes(init?.method || "GET"))).toBe(false);
+  await waitFor(() => expect(screen.getByText("smart", {selector:"strong"})).toBeVisible());
+  const writes = calls.mock.calls.filter(([, init]) => ["PUT", "POST"].includes(init?.method || "GET"));
+  expect(writes).toHaveLength(1);
+  expect(writes[0][0]).toContain("/sites/house/active-bundle?placement=");
+  expect(JSON.parse(String(writes[0][1]?.body))).toEqual({
+    model_id: "smart", instance_id: "runner", expected_activation_id: "first",
+  });
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   fireEvent.click(screen.getByRole("button", { name: /^Forecasting ·/ }));
   expect(
@@ -422,5 +431,15 @@ it("disables deployment when the house destination has no bundles", async () => 
   fireEvent.click(await screen.findByRole("button", { name: /^Inference ·/ }));
   expect(await screen.findByText("No bundles are installed for this house at this destination.")).toBeVisible();
   expect(screen.getByRole("combobox", { name: "Inference bundle" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Deploy and connect" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Deploy and connect" })).toBeNull();
+});
+
+it("shows the confirmed running bundle when the selection fails validation", async () => {
+  setup(data, initial, true);
+  fireEvent.click(await screen.findByRole("button", { name: /^Inference ·/ }));
+  const picker = await screen.findByRole("combobox", {name:"Inference bundle"});
+  await waitFor(() => expect(picker).toHaveValue("community"));
+  fireEvent.change(picker, {target:{value:"smart"}});
+  expect(await screen.findByRole("alert")).toHaveTextContent("Missing meter");
+  await waitFor(() => expect(picker).toHaveValue("community"));
 });

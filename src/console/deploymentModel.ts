@@ -272,7 +272,7 @@ export function graphLayout(
     nodes.push({
       id: component?.id ?? kind,
       kind,
-      name: component?.name || names[kind] || kind,
+      name: kind === "controller" ? names.controller : component?.name || names[kind] || kind,
       destination,
       state,
       component,
