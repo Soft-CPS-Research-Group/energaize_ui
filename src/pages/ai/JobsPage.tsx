@@ -2560,7 +2560,7 @@ export function JobsPage(): JSX.Element {
                     const resolvedConfigAvailable = Boolean(job.job_info.resolved_config_available) && isCompleted;
                     const dispatchedStatus = hasAnyStatus(job.status, ["dispatch", "setup"]);
                     const dispatchSnapshot = readDispatchSnapshot(job);
-                    const gpuTiming = unionTimingLabel(job.status, dispatchSnapshot.details, jobsQuery.dataUpdatedAt);
+                    const gpuTiming = unionTimingLabel(job.status, dispatchSnapshot.details, jobsQuery.dataUpdatedAt, job.dispatched_at);
                     const dispatchTitle = dispatchSnapshot.slurmState
                       ? `Slurm state: ${dispatchSnapshot.slurmState}`
                       : dispatchedStatus
@@ -3893,7 +3893,7 @@ export function JobsPage(): JSX.Element {
           (() => {
             const snapshot = readDispatchSnapshot(dispatchDetailsTarget);
             const isUnion = resolveJobTargetHost(dispatchDetailsTarget) === "union-inesctec";
-            const gpuTiming = unionTimingLabel(dispatchDetailsTarget.status, snapshot.details, jobsQuery.dataUpdatedAt);
+            const gpuTiming = unionTimingLabel(dispatchDetailsTarget.status, snapshot.details, jobsQuery.dataUpdatedAt, dispatchDetailsTarget.dispatched_at);
             return (
               <section className="host-details-modal">
                 <dl className="host-details-grid slurm-details-grid">

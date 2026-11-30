@@ -11,6 +11,7 @@ describe("Union GPU timing", () => {
   });
   it("shows actual execution start and suppresses stale waits", () => {
     expect(unionTimingLabel("finished", { ...wait, union_gpu_running_at: 1700000020 }, now)).toBe(`GPU started ${formatDateTime(1700000020)}`);
+    expect(unionTimingLabel("setup", { ...wait, union_gpu_wait_started_at: null }, now, 1700000000)).toBe("Waiting for GPU · dispatched 1h 0m 0s ago");
     expect(unionTimingLabel("queued", wait, now)).toBeNull();
     expect(unionTimingLabel("stopped", wait, now)).toBeNull();
     expect(unionTimingLabel("setup", null, now)).toBeNull();
