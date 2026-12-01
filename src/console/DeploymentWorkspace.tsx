@@ -877,9 +877,8 @@ function SiteDeployment({
             </>
           ) : flow?.id === "dispatch" ? (
             <p>
-              The planned final step sends validated commands from Percepta to
-              the equipment through its provider. No device dispatch is
-              confirmed for this house.
+              No device dispatch is confirmed by this map. Open the fail-safe panel
+              for the latest supervisor decision and gateway receipts.
             </p>
           ) : selected === "fail_safe" ? (
             <>
@@ -912,7 +911,7 @@ function SiteDeployment({
             flow?.id === "verdict" ? (
             <p>
               {housePlan
-                ? "Review and verdict routes are planned. Deploying the house can start the fail-safe supervisor."
+                ? "Open the fail-safe panel to check the supervisor's status, configured mode and recent decisions."
                 : "The fail-safe supervisor is planned to check proposed actions before dispatch. Deployment is not available for this service yet."}
             </p>
           ) : selected === "community" || flow?.id === "sites" ? (

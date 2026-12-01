@@ -11,7 +11,38 @@ type Evaluation = {
   reasons: {code: string; rule_id: string | null; reference: string | null}[];
   actions: {channel: string; equipment: string; proposed: number; revised: number | null; unit: string}[];
 };
-type History = {latest: Evaluation | null; flags: Evaluation[]};
+const receiptLabels = {
+  gateway_accepted: "Gateway accepted the command",
+  gateway_reported_adjustment: "Gateway reported a different applied value",
+  gateway_rejected: "Gateway rejected the command",
+  http_received_unconfirmed: "HTTP response received, acceptance unconfirmed",
+  timeout_unknown: "Gateway timed out, outcome unknown",
+  expired_unsent: "Authorisation expired before sending",
+  outcome_unknown: "Delivery outcome unknown",
+};
+type DispatchHistory = {
+  state: "not_configured" | "unavailable" | "empty" | "recorded";
+  cycle_end: string | null;
+  actions: {actuator: string; outcome: keyof typeof receiptLabels}[];
+};
+type History = {latest: Evaluation | null; flags: Evaluation[]; dispatch?: DispatchHistory | null};
+
+function GatewayReceipts({dispatch}: {dispatch: DispatchHistory}) {
+  if (dispatch.state !== "recorded") {
+    const status = {
+      not_configured: "No gateway receipt source configured for this house.",
+      unavailable: "Gateway receipts are unavailable.",
+      empty: "No gateway receipts in this period.",
+    };
+    return <p>{status[dispatch.state]}</p>;
+  }
+  return <>
+    <p>Latest gateway receipts {dispatch.cycle_end && <time dateTime={dispatch.cycle_end}>
+      {new Date(dispatch.cycle_end).toLocaleString()}
+    </time>}</p>
+    <ul>{dispatch.actions.map(a => <li key={a.actuator}>{a.actuator} · {receiptLabels[a.outcome] ?? "Unknown gateway response"}</li>)}</ul>
+  </>;
+}
 
 function Decision({entry}: {entry: Evaluation}) {
   return <li>
@@ -59,5 +90,8 @@ export function FailSafeHistory({site, mode}: {site: string; mode: FailSafeMode}
         </>}
         {mode !== "off" && !history.flags.length && <p>No flagged cycles.</p>}
       </>}
+    {mode === "enforce" && !failed && history && (history.dispatch
+      ? <GatewayReceipts dispatch={history.dispatch}/>
+      : <p>Gateway receipt history is unavailable from this Runtime.</p>)}
   </section>;
 }
