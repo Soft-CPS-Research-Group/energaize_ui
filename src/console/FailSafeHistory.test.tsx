@@ -26,3 +26,13 @@ it("distinguishes a journal read failure from no evaluations", async () => {
   expect(await screen.findByText("Supervisor history is unavailable.")).toBeVisible();
   expect(screen.queryByText("No evaluations recorded in this mode.")).toBeNull();
 });
+
+it("shows gateway acceptance and uncertain delivery for their own cycle", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+    latest: null, flags: [], dispatch: {state: "recorded", cycle_end: "2026-12-01T10:00:00Z",
+      actions: [{actuator: "EV1", outcome: "gateway_accepted"}, {actuator: "EV2", outcome: "timeout_unknown"}]},
+  })));
+  render(<FailSafeHistory site="rh01" mode="enforce"/>);
+  expect(await screen.findByText("EV1 · Gateway accepted the command")).toBeVisible();
+  expect(screen.getByText("EV2 · Gateway timed out, outcome unknown")).toBeVisible();
+});
