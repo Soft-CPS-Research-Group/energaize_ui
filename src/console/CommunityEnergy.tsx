@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { readJson } from './DeploymentFlow';
 import { MeasurementChart } from './MeasurementChart';
 import type { MeasurementPoint, MeasurementSeries, SiteCoverage, TimeWindow } from './measurementData';
 
 const energySources = [
-  { id: 'grid-import', title: 'Total grid import', color: '#566f9d', showArea: false, strokeWidth: 1.5, note: 'Total energy the sites drew from the grid.' },
-  { id: 'grid-export', title: 'Total grid export', color: '#a34578', showArea: false, strokeWidth: 1.5, note: 'Total energy the sites sent to the grid.' },
+  { id: 'grid-import', title: 'Total grid import', color: '#566f9d', showArea: false, strokeWidth: 1.5, note: 'Energy drawn from the grid by the sites included in this interval.' },
+  { id: 'grid-export', title: 'Total grid export', color: '#a34578', showArea: false, strokeWidth: 1.5, note: 'Energy sent to the grid by the sites included in this interval.' },
   { id: 'solar-generation', title: 'Solar production', color: '#ac741e', showArea: true, note: 'Total solar energy from reporting sites, shown on its own scale.' },
 ] as const;
 const balanceSeries = [
-  { id: 'external-demand', title: 'Grid demand after sharing', color: '#167779', strokeWidth: 2.6, note: 'How much energy would still be needed from the grid after sharing.' },
-  { id: 'local-sharing', title: 'Estimated local sharing', color: '#278052', note: 'How much surplus other sites could use in the same 15 minutes.' },
+  { id: 'external-demand', title: 'Grid demand after sharing', color: '#167779', strokeWidth: 2.6, note: 'Estimated energy still needed from the grid if sites shared their surplus.' },
+  { id: 'local-sharing', title: 'Estimated local sharing', color: '#278052', note: 'Potential exchange between sites with surplus and sites with demand in the same 15-minute interval.' },
 ] as const;
-const metrics = [...energySources.slice(0, 2), ...balanceSeries, energySources[2]];
+const metrics = [...energySources, ...balanceSeries];
 type SourceMetric = typeof energySources[number]['id'];
 type Metric = typeof metrics[number]['id'];
 
@@ -44,6 +45,7 @@ export interface CommunityEnergySeries {
     site_name?: string | null;
     asset_name?: string | null;
     channel_name?: string | null;
+    reason?: string | null;
     status: 'linked' | 'ambiguous' | 'unbound';
   }[];
   points: (MeasurementPoint & {
@@ -103,34 +105,65 @@ export function communityBalancePoints(rows: GridBalancePoint[]): MeasurementPoi
 
 const channelSeries = [
   { id: 'reporting-channels', title: 'Channels reporting', color: '#34806b', unit: 'count', curve: 'stepAfter' as const, breakAtZero: true },
-  { id: 'incomplete', title: 'Incomplete channels', color: '#bd8b30', unit: 'count' },
-  { id: 'missing', title: 'Missing channels', color: '#bd6459', unit: 'count' },
+  { id: 'incomplete', title: 'Incomplete readings', color: '#bd8b30', unit: 'count' },
+  { id: 'missing', title: 'Missing readings', color: '#bd6459', unit: 'count' },
 ];
 const sensorStatus = { incomplete: 'Incomplete', missing: 'Missing', unverified: 'Unverified' };
 type SensorStatus = keyof typeof sensorStatus;
 
 type SensorSource = {
   id: string;
+  siteId: string;
   site: string;
   asset?: string | null;
   name: string;
 };
 type SensorIssue = SensorSource & { status: SensorStatus; evidence?: SensorEvidence };
 type SensorPoint = MeasurementPoint & { issues: SensorIssue[]; monitoredChannels: number };
+type SensorSetup = { id: string; name: string; measurements: { id: string; label: string; reason: string }[] };
+type SensorScope = { monitoredChannels: number; sitesNeedingSetup: SensorSetup[]; partial?: boolean };
+type SensorView = { sites: CoverageSite[]; onScope: (scope: SensorScope) => void };
+const sensorMetricLabels = { 'grid-import': 'Grid import', 'grid-export': 'Grid export', 'solar-generation': 'Solar production' };
+const setupReasons = new Map([
+  ['no_main_meter', 'Primary grid meter missing'],
+  ['multiple_main_meters', 'Multiple primary grid meters'],
+  ['no_eligible_channel', 'No eligible channel linked'],
+  ['multiple_channels', 'Multiple eligible channels'],
+  ['duplicate_binding', 'Same source linked more than once'],
+]);
 
-export function communitySensorPoints(responses: SensorReportingSeries[], siteNames: Record<string, string> = {}) {
+export function communitySensorPoints(responses: SensorReportingSeries[], sites: CoverageSite[] = []) {
   const eligible = new Map<string, SensorSource>();
+  const knownSites = new Map(sites.map(site => [site.id, site]));
+  const setup = new Map<string, SensorSetup>();
   for (const response of responses) for (const source of response.sources) {
-    if (source.status !== 'linked' || !source.channel_id) continue;
-    const metricTitle = energySources.find(metric => metric.id === response.metric)?.title.replace('Total ', '');
+    const metricTitle = response.metric && sensorMetricLabels[response.metric];
+    const site = knownSites.get(source.site_id);
+    const name = source.site_name || site?.name || 'Site ' + source.site_id.slice(0, 8);
+    if (source.status !== 'linked' || !source.channel_id) {
+      if (response.metric === 'grid-export' && source.status === 'unbound' && site?.zeroExport) continue;
+      const entry = setup.get(source.site_id) ?? { id: source.site_id, name, measurements: [] };
+      entry.measurements.push({
+        id: [response.metric, source.asset_id, source.channel_id].join(':'),
+        label: [metricTitle || 'Energy measurement', source.asset_name].filter(Boolean).join(' · '),
+        reason: setupReasons.get(source.reason || '') ?? (source.status === 'ambiguous' ? 'Source selection needs review' : 'Source not linked'),
+      });
+      setup.set(source.site_id, entry);
+      continue;
+    }
     eligible.set(source.channel_id, {
       id: source.channel_id,
-      site: source.site_name || siteNames[source.site_id] || 'Site ' + source.site_id.slice(0, 8),
+      siteId: source.site_id,
+      site: name,
       asset: source.asset_name,
       name: metricTitle || source.channel_name || 'Energy measurement',
     });
   }
-  if (!eligible.size) return { points: [], hasUnverifiedIntervals: false };
+  const scope: SensorScope = {
+    monitoredChannels: eligible.size,
+    sitesNeedingSetup: [...setup.values()].sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })),
+  };
+  if (!eligible.size) return { points: [], hasUnverifiedIntervals: false, scope };
   const byTimestamp = new Map<string, Map<string, SensorEvidence | 'complete' | 'missing'>>();
   for (const { points, sources } of responses) {
     const mapped = sources.flatMap(source => source.status === 'linked' && source.channel_id ? [source.channel_id] : []);
@@ -166,7 +199,7 @@ export function communitySensorPoints(responses: SensorReportingSeries[], siteNa
       issues, monitoredChannels: eligible.size,
     };
   });
-  return { points, hasUnverifiedIntervals };
+  return { points, hasUnverifiedIntervals, scope };
 }
 
 function withSensorIncidents(point: SensorPoint): MeasurementPoint[] {
@@ -205,13 +238,13 @@ export function recentCommunitySensorPath(communityId: string, now = Date.now())
   return communityEnergyBase(communityId) + 'sensor-reporting/series?' + communityWindowQuery(window);
 }
 
-function useCommunityMeasurements(communityId: string, sensors: boolean, read: typeof readJson, siteNames?: Record<string, string>) {
+function useCommunityMeasurements(communityId: string, read: typeof readJson, sensors?: SensorView) {
   return useCallback(async (path: string, signal: AbortSignal) => {
     const params = new URL(path, 'http://console.local').searchParams;
     const latest = path === '/latest';
     const end = latest ? Date.now() : Date.parse(params.get('until_ts')!);
     const start = latest ? end - 24 * hour : Date.parse(params.get('from_ts')!);
-    const { from, until, bucket } = communityEnergyWindow({ start, end }, sensors);
+    const { from, until, bucket } = communityEnergyWindow({ start, end }, !!sensors);
     if (from >= until) return { points: [] };
     const query = communityWindowQuery({ from, until, bucket });
     const base = communityEnergyBase(communityId);
@@ -237,9 +270,10 @@ function useCommunityMeasurements(communityId: string, sensors: boolean, read: t
           query.set('include_sensor_evidence', 'true');
           return sources(energySources.map(({ id }) => id));
         });
-      if (!available.length) throw new Error(errors.join(' · '));
+      if (!available.length) throw new Error(errors.join(' · ') || 'No sensor source catalogue was returned.');
       if (errors.length) errors.unshift('Counts cover available sources only.');
-      const reporting = communitySensorPoints(available, siteNames);
+      const reporting = communitySensorPoints(available, sensors.sites);
+      if (!latest) sensors.onScope({ ...reporting.scope, partial: !!errors.length || available.length < energySources.length });
       if (reporting.hasUnverifiedIntervals) errors.push('Some channels could not be verified. The line counts only channels with complete readings.');
       points = reporting.points.flatMap(withSensorIncidents);
     } else {
@@ -261,7 +295,7 @@ function useCommunityMeasurements(communityId: string, sensors: boolean, read: t
       return { points: [], point: observed[observed.length - 1] };
     }
     return { points, bucket_seconds: bucket, errors };
-  }, [communityId, read, sensors, siteNames]);
+  }, [communityId, read, sensors]);
 }
 
 interface CoverageSite { id: string; name: string; zeroExport?: boolean }
@@ -336,7 +370,7 @@ function IntervalCoverage({ communityId, sites, at, bucket, coverages, read, onS
 export function CommunityEnergy({ communityId, sites, read = readJson, clearCache, onSite }: {
   communityId: string; sites: CoverageSite[]; read?: typeof readJson; clearCache?: () => void; onSite: (id: string, view: CoverageDestination) => void;
 }) {
-  const [visible, setVisible] = useState<Metric[]>(['external-demand', 'local-sharing', 'solar-generation']);
+  const [visible, setVisible] = useState<Metric[]>(['grid-import', 'grid-export', 'solar-generation']);
   const series = useMemo(() => metrics.filter(metric => visible.includes(metric.id)).map(metric => {
     const solar = metric.id === 'solar-generation';
     return {
@@ -346,7 +380,7 @@ export function CommunityEnergy({ communityId, sites, read = readJson, clearCach
       axisLabel: solar ? 'Solar (kWh)' : 'Grid & sharing (kWh)',
     };
   }), [visible]);
-  const request = useCommunityMeasurements(communityId, false, read);
+  const request = useCommunityMeasurements(communityId, read);
   const inspectIntervals = useMemo(() => ({
     allowZoom: true,
     buttonLabel: 'Site coverage',
@@ -375,18 +409,19 @@ export function CommunityEnergy({ communityId, sites, read = readJson, clearCach
   </section>;
 }
 
-function renderSensorDetail({ points, bucket_seconds }: MeasurementSeries, timestamp: number) {
+function renderSensorDetail({ points, bucket_seconds }: MeasurementSeries, timestamp: number, onSite: (id: string, view: CoverageDestination) => void) {
   const point = points.find(row => row.channelId === 'reporting-channels' && Date.parse(row.timestamp) === timestamp) as SensorPoint | undefined;
   if (!point) return null;
   const { issues } = point;
   const format = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
   return <section className="telemetry-sensor-detail" aria-label="Selected sensor interval" aria-live="polite">
     <header>
-      <h3>{point.value} of {point.monitoredChannels} channels reporting</h3>
+      <h3>{point.value} of {point.monitoredChannels} monitored channels reporting</h3>
       <small>{format.formatRange(timestamp - (bucket_seconds ?? 900) * 1000, timestamp)}</small>
     </header>
     {!!issues.length && <ul>{issues.map(sensor => <li key={sensor.id}>
-      <div><strong>{sensor.site}</strong><span>{[sensor.asset, sensor.name].filter(Boolean).join(' · ')}</span></div>
+      <div><button type="button" className="btn text" onClick={() => onSite(sensor.siteId, 'issues')} title="Open current reading issues">{sensor.site}</button>
+        <span>{[sensor.asset, sensor.name].filter(Boolean).join(' · ')}</span></div>
       <div className="telemetry-sensor-status">
         <strong data-status={sensor.status}>{sensorStatus[sensor.status]}</strong>
         {sensor.status === 'incomplete' && sensor.evidence && <small>{sensor.evidence.complete_slots} of {sensor.evidence.expected_slots} complete readings</small>}
@@ -397,11 +432,31 @@ function renderSensorDetail({ points, bucket_seconds }: MeasurementSeries, times
   </section>;
 }
 
-const sensorIntervals = { renderDetail: renderSensorDetail, barSeries: ['incomplete', 'missing'] };
-
-export function CommunitySensors({ communityId, siteNames, read = readJson, clearCache }: { communityId: string; siteNames?: Record<string, string>; read?: typeof readJson; clearCache?: () => void }) {
-  const request = useCommunityMeasurements(communityId, true, read, siteNames);
+export function CommunitySensors({ communityId, sites, read = readJson, clearCache, onSite }: {
+  communityId: string; sites: CoverageSite[]; read?: typeof readJson; clearCache?: () => void;
+  onSite: (id: string, view: CoverageDestination) => void;
+}) {
+  const [scope, setScope] = useState<SensorScope>();
+  const view = useMemo(() => ({ sites, onScope: setScope }), [sites]);
+  const request = useCommunityMeasurements(communityId, read, view);
+  const sensorIntervals = useMemo(() => ({
+    renderDetail: (result: MeasurementSeries, timestamp: number) => renderSensorDetail(result, timestamp, onSite),
+    barSeries: ['incomplete', 'missing'],
+  }), [onSite]);
+  const setup = scope?.sitesNeedingSetup ?? [];
   return <section className="surface chart-section">
+    {scope && <div className="telemetry-sensor-scope">
+      <span>{scope.monitoredChannels} monitored energy {scope.monitoredChannels === 1 ? 'channel' : 'channels'}{scope.partial ? ' · partial source list' : ''}</span>
+      {!!setup.length && <details>
+        <summary>{setup.length} {setup.length === 1 ? 'site needs' : 'sites need'} setup <ChevronDown size={14} aria-hidden="true"/></summary>
+        <div className="telemetry-sensor-detail telemetry-setup-list">
+          <ul>{setup.map(site => <li key={site.id}>
+            <button type="button" className="btn text" onClick={() => onSite(site.id, 'sensors')} title="Review measurement sources">{site.name}</button>
+            <div>{site.measurements.map(measurement => <span key={measurement.id}>{measurement.label} · {measurement.reason}</span>)}</div>
+          </li>)}</ul>
+        </div>
+      </details>}
+    </div>}
     <div className="telemetry-series-legend telemetry-sensor-legend" role="group" aria-label="Energy sensor channels">
       {channelSeries.map(series => <span key={series.id}><i className={series.id === 'reporting-channels' ? 'reporting-series-key' : ''} style={{ color: series.color }} />{series.title}</span>)}
     </div>

@@ -155,7 +155,7 @@ export function CommunityWorkspace(): JSX.Element {
         root.render(node.dataset.communityEnergy
           ? <CommunityEnergy communityId={node.dataset.communityEnergy} sites={JSON.parse(node.dataset.communityCoverageSites || '[]')} onSite={openReadingDetails} read={readChart} clearCache={clearChartCache}/>
           : node.dataset.communitySensors
-          ? <CommunitySensors communityId={node.dataset.communitySensors} siteNames={JSON.parse(node.dataset.communitySensorSites || '{}')} read={readChart} clearCache={clearChartCache}/>
+          ? <CommunitySensors communityId={node.dataset.communitySensors} sites={JSON.parse(node.dataset.communityCoverageSites || '[]')} onSite={openReadingDetails} read={readChart} clearCache={clearChartCache}/>
           : <CommunityMarketPrice siteId={node.dataset.communityMarketSite!} siteName={node.dataset.communityMarketName!} read={readChart} clearCache={clearChartCache}
               archive={node.dataset.communityMarketArchive ? JSON.parse(node.dataset.communityMarketArchive) : undefined}/>);
       });
