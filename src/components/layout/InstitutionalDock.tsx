@@ -68,12 +68,8 @@ const DOCK_LOGOS: DockLogo[] = [
 export function InstitutionalDock({ collapsible = false }: { collapsible?: boolean }): JSX.Element {
   const [expanded, setExpanded] = useState(true);
   const contentId = "institutional-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  return (
-    <footer className={`institutional-dock${collapsible ? " institutional-dock-collapsible" : ""}`} aria-label="Institutional partners">
-      {collapsible && <button type="button" className="institutional-toggle" aria-expanded={expanded} aria-controls={contentId} aria-label={expanded ? "Minimise footer" : "Show partners and funding"} onClick={() => setExpanded(!expanded)}>
-        <ChevronDown size={17} aria-hidden="true" />
-      </button>}
-      <div className="institutional-inner" id={collapsible ? contentId : undefined} hidden={!expanded}>
+  const content = (
+      <div className="institutional-inner">
         <div className="institutional-note-wrap">
           <p className="institutional-note institutional-note-compact">
             Funded by DEMFLEX, OPEVA, MATISSE and FCT - Fundacao para a Ciencia e a Tecnologia under
@@ -126,6 +122,14 @@ export function InstitutionalDock({ collapsible = false }: { collapsible?: boole
           ))}
         </div>
       </div>
+  );
+  return (
+    <footer className={`institutional-dock${collapsible ? " institutional-dock-collapsible" : ""}`} aria-label="Institutional partners"
+      data-expanded={collapsible ? expanded : undefined}>
+      {collapsible && <button type="button" className="institutional-toggle" aria-expanded={expanded} aria-controls={contentId} aria-label={expanded ? "Minimise footer" : "Show partners and funding"} onClick={() => setExpanded(value => !value)}>
+        <ChevronDown size={17} aria-hidden="true" />
+      </button>}
+      {collapsible ? <div className="institutional-panel" id={contentId} aria-hidden={!expanded} {...(!expanded && { inert: "" })}>{content}</div> : content}
     </footer>
   );
 }

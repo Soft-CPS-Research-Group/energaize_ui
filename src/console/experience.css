@@ -115,7 +115,8 @@
 .tree-sites {
   padding-left: 4px;
 }
-.tree .tree-search { width: 100%; padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--text); background: var(--surface); }
+.tree .tree-status-filter { width: 100%; padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--text); background: var(--surface); font-size: 12px; }
+.tree-no-matches { margin: 5px 4px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .tree .tree-sites > button[hidden] { display: none; }
 .tree-sites > button:not(.child) {
   font-weight: 500;

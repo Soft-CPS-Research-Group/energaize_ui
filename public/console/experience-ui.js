@@ -131,6 +131,25 @@ function kpiPeriod(card) {
   return parts.join(" · ");
 }
 
+function scorecardCoverage(card) {
+  const { coverage, bau } = card;
+  const format = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const period = format.formatRange(new Date(card.period.start), new Date(Date.parse(card.period.end) - 1));
+  const comparison = bau
+    ? [card.scope === 'community' && Number.isFinite(bau.houses_simulated) ? `${bau.houses_simulated} houses` : '',
+      Number.isFinite(bau.days_with_bau) && Number.isFinite(bau.days_expected) ? `${bau.days_with_bau} of ${bau.days_expected} days` : ''].filter(Boolean).join(' · ')
+    : '';
+  const pending = card.bau_recovery?.pending_days;
+  const updated = coverage.updated_at && new Date(coverage.updated_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
+  return `<span>${esc(period)} (UTC)</span><details class="scorecard-coverage"><summary>${comparison ? `BAU coverage <span>${esc(comparison)}</span>` : 'Data coverage'}</summary><div class="scorecard-coverage-detail"><dl>
+    ${card.scope === 'community' ? `<div><dt>Houses in the scorecard</dt><dd>${esc(coverage.houses_reporting)} of ${esc(coverage.houses_total)} reporting</dd></div>` : ''}
+    <div><dt>Measured hours</dt><dd>${esc(coverage.hours_with_data)} of ${esc(coverage.hours_expected)}</dd></div>
+    <div><dt>BAU comparison</dt><dd>${comparison ? esc(comparison) : 'Coverage unavailable'}</dd></div>
+    ${pending ? `<div><dt>Additional BAU requested</dt><dd>${esc(pending)} ${pending === 1 ? 'day' : 'days'}</dd></div>` : ''}
+    ${updated ? `<div><dt>Scorecard updated</dt><dd>${esc(updated)} UTC</dd></div>` : ''}
+    </dl><small>BAU compares the same houses and hours with a simulation without a controller.</small></div></details>`;
+}
+
 function kpiSupporting(kpis, showAll = false, showTrends = false) {
   const groups = KPI_GROUPS.map(([name, items]) => [name, items.filter(([key]) => showAll || key in kpis)])
     .filter(([, items]) => items.length);
@@ -147,7 +166,7 @@ function kpiSupporting(kpis, showAll = false, showTrends = false) {
 function energyIndicators(scope = "community", compact = false, site = null) {
   const days = state.kpiDays || 7, recId = comm()?.recId, siteId = scope === "site" ? (site?.backendId || site?.id) : null;
   const key = kpiScorecardKey(recId, siteId, days);
-  const head = (subtitle, toggle = "") => `<div class="sectionhead rec-section-heading"><div><div class="kpi-section-title"><h2>Scorecard</h2>${toggle}</div><p class="subtitle">${subtitle}</p></div><div class="pilltabs" role="group" aria-label="KPI period">${[7, 30].map((n) => `<button data-kpi-days="${n}" aria-pressed="${n === days}" class="${n === days ? "active" : ""}">Last ${n} days</button>`).join("")}</div></div>`;
+  const head = (subtitle, toggle = "") => `<div class="sectionhead rec-section-heading"><div><div class="kpi-section-title"><h2>Scorecard</h2>${toggle}</div><div class="subtitle scorecard-context">${subtitle}</div></div><div class="pilltabs" role="group" aria-label="KPI period">${[7, 30].map((n) => `<button data-kpi-days="${n}" aria-pressed="${n === days}" class="${n === days ? "active" : ""}">Last ${n} days</button>`).join("")}</div></div>`;
   const shell = (status, body) => `<section class="energy-indicators${compact ? " overview-scorecard" : ""}" data-values="${status}" data-kpi-scorecard="${esc(key)}" data-kpi-compact="${compact}"${siteId ? ` data-kpi-site="${esc(siteId)}"` : ""} aria-label="${scope === "site" ? "Site" : "Community"} energy indicators">${body}</section>`;
   if (!recId) return shell("absent", head("Measured KPIs") + `<p class="muted">KPIs are calculated for communities registered in the platform.</p>`);
   const entry = kpiScorecard(recId, siteId, days);
@@ -178,7 +197,7 @@ function energyIndicators(scope = "community", compact = false, site = null) {
     toggle = `<button type="button" class="scorecard-expand" data-kpi-expand="${esc(scopeKey)}" aria-expanded="${expanded}" aria-controls="${detailsId}"><span>${expanded ? KPI_COLLAPSE_LABEL : KPI_EXPAND_LABEL}</span>${icon("down")}</button>`;
     details = `<div class="scorecard-details" id="${detailsId}"${expanded ? "" : " hidden"}>${supporting}</div>`;
   }
-  const body = head(kpiPeriod(card) + updated, toggle) + `<div class="energy-indicator-row">${cards}</div>` + details;
+  const body = head(compact ? scorecardCoverage(card) : kpiPeriod(card) + updated, toggle) + `<div class="energy-indicator-row">${cards}</div>` + details;
   return shell("measured", body);
 }
 function identityIcon(label, action, symbol='edit') {
@@ -222,19 +241,19 @@ function siteReportingState(siteId, showReviews = false) {
     if (!missing.length) tone = 'review';
     label += ` · ${pending} inventory ${pending === 1 ? 'change' : 'changes'} awaiting review`;
   }
-  return { tone, label, issues: [...missing, ...gaps, ...unknown] };
+  return { tone, label, missing: missing.length, gaps: gaps.length, pending, issues: [...missing, ...gaps, ...unknown] };
 }
 function reportingMarker(siteId, reporting = siteReportingState(siteId, true), withLabel = false) {
   return `<span class="site-reporting-marker" data-reporting-marker="${esc(siteId)}" data-tone="${reporting.tone}" title="${esc(reporting.label)}" ${withLabel ? '' : 'aria-hidden="true"'}><i aria-hidden="true"></i>${withLabel ? `<span>${esc(reporting.label)}</span>` : ''}</span>`;
 }
-function reportingDetails(reporting) {
+function reportingDetails(reporting, siteId) {
   const manager = person().role === 'manager';
   const states = { missing: 'No readings in the last hour', gaps: 'Gaps in the last hour', unknown: 'Could not be checked' };
-  return `<h3>Equipment reporting</h3><p>${esc(reporting.label)}</p>${reporting.issues.length ? `<ul class="site-reporting-issues">${reporting.issues.map(item=>`<li><strong>${esc(item.name)}</strong><small>${states[item.state]}</small></li>`).join('')}</ul>` : ''}${manager ? '<button class="btn text" data-tab="deployment">View deployment</button>' : ''}`;
+  return `<h3>Equipment reporting</h3><p>${esc(reporting.label)}</p>${reporting.issues.length ? `<ul class="site-reporting-issues">${reporting.issues.map(item=>`<li><strong>${esc(item.name)}</strong><small>${states[item.state]}${Number.isInteger(item.channels) ? ` · ${item.complete_channels} of ${item.channels} channels reporting` : ''}</small></li>`).join('')}</ul>` : ''}${manager ? reporting.issues.length ? `<button class="btn text" data-deployment-readings="${esc(siteId)}">Inspect reading issues</button>` : '<button class="btn text" data-tab="deployment">View deployment</button>' : ''}`;
 }
 function siteReportingNotice(site) {
   const reporting = siteReportingState(site.id);
-  return `<details class="configuration-notice site-reporting-notice" data-reporting-notice="${esc(site.id)}" data-tone="${reporting.tone}"><summary aria-label="${esc('Equipment reporting · ' + reporting.label)}" title="${esc(reporting.label)}">${icon('reporting')}</summary><div class="configuration-popover">${reportingDetails(reporting)}</div></details>`;
+  return `<details class="configuration-notice site-reporting-notice" data-reporting-notice="${esc(site.id)}" data-tone="${reporting.tone}"><summary aria-label="${esc('Equipment reporting · ' + reporting.label)}" title="${esc(reporting.label)}">${icon('reporting')}</summary><div class="configuration-popover">${reportingDetails(reporting, site.id)}</div></details>`;
 }
 function syncReportingIndicators() {
   document.querySelectorAll('[data-reporting-marker]').forEach(node => {
@@ -252,8 +271,9 @@ function syncReportingIndicators() {
     summary.title = reporting.label;
     summary.setAttribute('aria-label', 'Equipment reporting · ' + reporting.label);
     const popover = node.querySelector('.configuration-popover');
-    if (!node.open || !popover.contains(document.activeElement)) popover.innerHTML = reportingDetails(reporting);
+    if (!node.open || !popover.contains(document.activeElement)) popover.innerHTML = reportingDetails(reporting, node.dataset.reportingNotice);
   });
+  document.querySelectorAll('.tree').forEach(applyTreeFilter);
 }
 async function refreshEquipmentReporting() {
   if (connection.loading || connection.error || !state.loggedIn || state.page === 'communities' || document.hidden) return;
@@ -363,33 +383,70 @@ personalSiteView = function () {
     );
   if (state.personalSiteTab !== "topology" && selectedPersonalSite()) {
     const tail = html.lastIndexOf("</div>");
-    html = html.slice(0, tail) + personalChargingPlan(site) + `<div data-resident-services="${esc(site.id)}"></div>` + html.slice(tail);
+    html = html.slice(0, tail) + (html.includes(' data-home-plan-summary') ? '' : personalChargingPlan(site)) + `<div data-resident-services="${esc(site.id)}"></div>` + html.slice(tail);
   }
   return html;
 };
+const treeFilters = new Map();
+const treeStatusOptions = [['all', 'All sites'], ['missing', 'No readings'], ['gaps', 'Reading gaps'], ['pending', 'Changes to review']];
+function applyTreeFilter(tree) {
+  const selector = tree.querySelector('.tree-status-filter');
+  if (!selector) return;
+  const filter = selector.value;
+  const counts = { all: 0, missing: 0, gaps: 0, pending: 0 };
+  let visible = true, matches = 0;
+  for (const button of tree.querySelectorAll('.tree-sites > button')) {
+    if (button.hasAttribute('data-site')) {
+      const reporting = siteReportingState(button.dataset.site, true);
+      counts.all++;
+      for (const key of ['missing', 'gaps', 'pending']) if (reporting[key]) counts[key]++;
+      visible = filter === 'all' || !!reporting[filter];
+      if (visible) matches++;
+    }
+    button.hidden = !visible;
+  }
+  const entry = reportingByScope.get(reportingScope().id);
+  for (const option of selector.options) {
+    const key = option.value;
+    const showCount = key === 'pending' ? configurationWork.loaded && !configurationWork.error : key === 'all' || entry?.sites;
+    const text = option.dataset.label + (showCount ? ` (${counts[key]})` : '');
+    if (option.textContent !== text) option.textContent = text;
+  }
+  const empty = tree.querySelector('.tree-no-matches');
+  if (!empty) return;
+  empty.hidden = matches > 0;
+  empty.textContent = filter === 'pending' && !configurationWork.loaded ? 'Checking inventory reviews…'
+    : filter === 'pending' && configurationWork.error ? configurationWork.error
+    : ['missing', 'gaps'].includes(filter) && !entry?.sites
+      ? entry?.failed ? 'Reading status unavailable.' : 'Checking recent readings…'
+      : 'No sites match these filters.';
+}
+
 // Community is the parent label, never a sibling of the sites.
 tree = function () {
-  const visibleSites=person().role==='manager'?scoped():availableSites().filter(s=>s.rec_id===comm().recId);
-  const allowed=person().role==='manager'?null:new Set(availableAssets().map(a=>a.id));
-  return `<aside class="tree" aria-label="Sites in ${esc(communityLabel())}"><button class="tree-community" data-action="all-sites" aria-label="Open site inventory"><strong>Sites</strong><span class="tree-site-count">${visibleSites.length}</span>${icon("right")}</button>${visibleSites.length>6?'<input class="tree-search" type="search" aria-label="Find a house" placeholder="Find a house">':''}<div class="tree-sites">${visibleSites
+  const manager = person().role === 'manager';
+  const visibleSites=manager?scoped():availableSites().filter(s=>s.rec_id===comm().recId);
+  const allowed=manager?null:new Set(availableAssets().map(a=>a.id));
+  const status = treeFilters.get(comm().recId);
+  const filterMarkup = manager && visibleSites.length ? `<select class="tree-status-filter" aria-label="Filter sites by status">${treeStatusOptions.map(([key,label])=>`<option value="${key}" data-label="${label}" ${key === status ? 'selected' : ''}>${label}</option>`).join('')}</select>` : '';
+  return `<aside class="tree" aria-label="Sites in ${esc(communityLabel())}"><button class="tree-community" data-action="all-sites" aria-label="Open site inventory"><strong>Sites</strong><span class="tree-site-count">${visibleSites.length}</span>${icon("right")}</button>${filterMarkup}<div class="tree-sites">${visibleSites
     .map(
       (s) => {
         const reporting = siteReportingState(s.id, true);
         return `<button data-site="${esc(s.id)}" class="${state.site === s.id ? "selected" : ""}" aria-description="${esc(reporting.label)}" ${state.site === s.id ? 'aria-current="page"' : ""}>${productArt(siteIllustration(s.sourcePayload?.subtype || s.type))}<span class="tree-site-name">${esc(s.name)}</span>${reportingMarker(s.id, reporting)}</button>${state.site === s.id ? s.assets.filter(a=>!allowed||allowed.has(a.backendId||a.id)).map((a) => `<button class="child ${state.equipment === a.id ? "selected" : ""}" data-asset="${esc(a.id)}">${icon(a.icon)}${esc(a.name)}</button>`).join("") : ""}`;
       },
     )
-    .join("")}</div></aside>`;
+    .join("")}</div><p class="tree-no-matches" role="status" hidden></p></aside>`;
 };
-document.addEventListener("input", event => {
-  const search=event.target.closest(".tree-search");
-  if(!search)return;
-  const normalize=value=>value.normalize("NFD").replace(/\p{Diacritic}/gu,"").toLowerCase();
-  const query=normalize(search.value.trim());
-  let visible=true;
-  for (const button of search.closest(".tree").querySelectorAll(".tree-sites > button")) {
-    if(button.hasAttribute("data-site"))visible=normalize(button.textContent).includes(query);
-    button.hidden=!visible;
-  }
+document.addEventListener('change', event => {
+  const selector = event.target.closest('.tree-status-filter');
+  if (!selector) return;
+  treeFilters.set(comm().recId, selector.value);
+  applyTreeFilter(selector.closest('.tree'));
+});
+document.addEventListener('click', event => {
+  const action = event.target.closest('[data-deployment-readings]');
+  if (action) action.dispatchEvent(new CustomEvent('site-reading-issues', { detail: action.dataset.deploymentReadings, bubbles: true }));
 });
 const experienceInventory = siteList;
 siteList = function () {

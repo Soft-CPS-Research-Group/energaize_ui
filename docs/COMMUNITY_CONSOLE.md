@@ -51,6 +51,11 @@ missing; energy and power retain their configured units. Source-generated marker
 are preserved. Live mode polls stored readings rather than subscribing to RabbitMQ.
 Refresh failures and historical data must remain distinguishable from fresh data.
 
+The community energy chart separates meter readings from estimates of local
+sharing. Select **Site coverage** to see which sites contributed to an interval.
+The **Sensors** view counts linked grid and PV channels. Its setup list shows
+sites with unresolved sources separately from missing or incomplete readings.
+
 The Measurement explorer previews authorized sources without assigning them to a
 site. Linking or unlinking a stored-reading source is a separate configuration
 operation. Source availability, an enabled collection channel and a valid
@@ -97,10 +102,6 @@ It reads `/runtime-api/api/runtime/percepta/sites/{site_id}/messages`. The backe
 resolves the source from the authorized site, using its `percepta-mongo` external
 reference or applied configuration. The browser does not select a database or
 receive broker credentials.
-
-For the Matisse configuration, the mapped presentation sites are RH01–RH04 and
-i-charging HQ. Their current receipt status must be checked in the viewer; a
-previous successful check does not establish continued delivery.
 
 The message timestamp belongs to the stored Percepta output. A successful refresh
 does not prove that every measurement is valid or that inference consumed it.

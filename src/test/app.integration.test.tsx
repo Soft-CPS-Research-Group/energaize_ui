@@ -884,7 +884,12 @@ describe("App integration", () => {
     expect(screen.getByRole('link',{name:'MATISSE'})).toHaveAttribute('href','https://matisse-kdt.eu/');
     await user.click(screen.getByRole('button',{name:'Minimise footer'}));
     expect(screen.queryByRole('link',{name:'MATISSE'})).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button',{name:'Show partners and funding'}));
+    const showFooter = screen.getByRole('button',{name:'Show partners and funding'});
+    expect(showFooter).toHaveFocus();
+    expect(showFooter).toHaveAttribute('aria-expanded','false');
+    expect(document.getElementById(showFooter.getAttribute('aria-controls')!)).toHaveAttribute('inert');
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('link',{name:'MATISSE'})).toBeVisible();
     expect(await view.findByRole('img',{name:'REC Manager'})).toHaveAttribute('src','data:image/jpeg;base64,community-photo');
     await user.click(view.getByRole('button',{name:/Connected community/}));
     expect(await view.findByRole('heading',{name:'Connected community'})).toBeInTheDocument();

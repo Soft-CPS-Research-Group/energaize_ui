@@ -529,6 +529,15 @@ test('site navigation shows reporting independently of inventory reviews and kee
   assert.match(run('tree()'),/data-tone="gaps".*reading gaps in the last hour/);
   await run('showConfigurationWork()');
   assert.match(run('tree()'),/data-tone="review".*1 inventory change awaiting review/);
+  const tree = w.document.createElement('div');
+  tree.innerHTML = run('tree()');
+  const filter = tree.querySelector('.tree-status-filter');
+  assert.equal(tree.querySelector('input[type="search"]'), null);
+  for (const status of ['gaps', 'pending', 'missing']) {
+   filter.value = status;
+   run('applyTreeFilter')(tree.firstElementChild);
+   assert.equal(tree.querySelector('[data-site="home-1"]').hidden, status === 'missing');
+  }
   assert.match(run(`configurationNotice(siteConfiguration(chosen()),chosen().name,'','',pendingInventoryReviews(chosen().id))`),/Review changes/);
   assert.match(w.document.querySelector('.configuration-work-list').textContent,/Percepta reviewed.*Applied configuration verified/s);
   assert.equal(w.document.querySelector('[data-review-target="percepta"]'),null);
