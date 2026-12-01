@@ -70,3 +70,33 @@ it("shows the missing measurement for the selected observation policy", async ()
   expect(await screen.findByRole("alert")).toHaveTextContent("Missing installation channel binding for site_load");
   expect(screen.getByText("live")).toBeVisible();
 });
+
+it("refreshes a stale RBC choice without applying its replacement", async () => {
+  let replaced = false;
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+    const path = new URL(url, "http://localhost").pathname;
+    if (path.endsWith("/training-policies")) return Response.json([
+      {id: replaced ? "new-binding" : "old-binding", name: "Smart", device: "cpu", job: "run", revision: "1"},
+    ]);
+    if (path.endsWith("/active-bundle")) return Response.json({instance_id: "runner", model_id: "active-controller"});
+    if (path.endsWith("/observation-policy")) {
+      if (init?.method === "PUT") {
+        replaced = true;
+        expect(JSON.parse(String(init.body)).choice).toBe("old-binding");
+        return Response.json({detail: "House mapping changed"}, {status: 409});
+      }
+      return Response.json({instance_id: "runner", selection: null});
+    }
+    return Response.json([]);
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(<InferenceBundlePicker site="house" placement="local" role="primary" instance="runner" machine="Server" state="Running" />);
+  const label = {name: "Smart · Preview · run"};
+  await waitFor(() => expect(screen.getByRole("option", label)).toBeEnabled());
+  fireEvent.change(screen.getByLabelText("Inference bundle"), {target: {value: "training:old-binding"}});
+  await waitFor(() => expect(screen.getByRole("option", label)).toHaveValue("training:new-binding"));
+  expect(screen.getByRole("alert")).toBeVisible();
+  expect(screen.getByText("None selected")).toBeVisible();
+  expect(screen.getByText("active-controller")).toBeVisible();
+  expect(fetch.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(1);
+});
