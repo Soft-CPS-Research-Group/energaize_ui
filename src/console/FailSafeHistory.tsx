@@ -90,6 +90,8 @@ export function FailSafeHistory({site, mode}: {site: string; mode: FailSafeMode}
         </>}
         {mode !== "off" && !history.flags.length && <p>No flagged cycles.</p>}
       </>}
-    {mode === "enforce" && !failed && history?.dispatch && <GatewayReceipts dispatch={history.dispatch}/>}
+    {mode === "enforce" && !failed && history && (history.dispatch
+      ? <GatewayReceipts dispatch={history.dispatch}/>
+      : <p>Gateway receipt history is unavailable from this Runtime.</p>)}
   </section>;
 }

@@ -911,7 +911,7 @@ function SiteDeployment({
             flow?.id === "verdict" ? (
             <p>
               {housePlan
-                ? "The supervisor evaluates each proposal using the configured house limits. Open the fail-safe panel for its status and recent decisions."
+                ? "Open the fail-safe panel to check the supervisor's status, configured mode and recent decisions."
                 : "The fail-safe supervisor is planned to check proposed actions before dispatch. Deployment is not available for this service yet."}
             </p>
           ) : selected === "community" || flow?.id === "sites" ? (
