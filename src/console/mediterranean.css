@@ -51,6 +51,13 @@
 .ceramic-facts{margin:16px 0 22px;display:grid;gap:0;font-size:12px}
 .ceramic-facts>div{display:flex;align-items:baseline;gap:16px;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
 .ceramic-facts dt{color:var(--muted)}.ceramic-facts dd{margin:0;font-weight:500;text-align:right;overflow-wrap:anywhere}.ceramic-facts small{font-weight:400;color:var(--muted)}
+.ceramic-energy-today { margin: 8px 0 0; }
+.ceramic-energy-today strong { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
+.ceramic-energy-today small { display: block; }
+.ceramic-next-departure { display: grid; gap: 4px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+.ceramic-next-departure[hidden] { display: none; }
+.ceramic-next-departure span, .ceramic-next-departure small { color: var(--muted); }
+.ceramic-next-departure .btn.text { width: fit-content; min-height: 28px; justify-content: flex-start; margin: 0; padding: 0; }
 .ceramic-inspector .btn{width:100%;justify-content:center;min-height:42px;border-radius:12px;font-size:12px}.ceramic-inspector .btn.text{margin-top:8px}
 .ceramic-hotspot{position:absolute;transform:translate(-50%,-50%);width:34px;height:34px;display:grid;place-items:center;border:1px solid #fff;border-radius:50%;box-shadow:0 0 0 8px #ffffff42,0 3px 16px #18332933;background:#ffffff4d;animation:ceramic-marker .45s ease-out}
 .ceramic-hotspot i{width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 2px 8px #1a34283b}

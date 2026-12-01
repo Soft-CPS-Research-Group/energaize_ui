@@ -52,7 +52,10 @@ function communityMeasurementViews() {
  if(energyCoverage && totals.length)tabs.push(['power','Power totals']);
  const view=tabs.some(([key])=>key===state.communityChartView)?state.communityChartView:'totals';
  const nav=`<nav class="tabs" aria-label="Community measurements" data-community-measurements-scope="${esc(community.recId)}">${tabs.map(([key,label])=>`<button type="button" aria-pressed="${view===key}" class="${view===key?'active':''}" data-community-chart-view="${key}">${label}</button>`).join('')}</nav>`;
- if(view==='totals' && energyCoverage)return nav+`<div data-community-energy="${esc(community.recId)}"></div>`;
+ if(view==='totals' && energyCoverage){
+  const sites=scoped().map(site=>({id:site.id,name:site.name,zeroExport:site.sourcePayload?.external_references?.some(reference=>reference.system==='energaize-grid-export'&&reference.identifier==='assumed-zero')}));
+  return nav+`<div data-community-energy="${esc(community.recId)}" data-community-coverage-sites="${esc(JSON.stringify(sites))}"></div>`;
+ }
  if(view==='sensors' && energyCoverage)return nav+`<div data-community-sensors="${esc(community.recId)}" data-community-sensor-sites="${esc(JSON.stringify(Object.fromEntries(scoped().map(site=>[site.id,site.name]))))}"></div>`;
  if(view==='prices' && marketSite){
   const source=perceptaHouseArchive(marketSite,marketSite.assets);

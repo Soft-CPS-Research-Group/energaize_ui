@@ -202,6 +202,7 @@
 }
 
 .overview-scorecard {
+  overflow: visible;
   padding: 12px 0 22px;
   margin: 0 0 22px;
   border: 0;
@@ -217,6 +218,19 @@
 }
 .overview-scorecard .sectionhead > div:first-child { min-width: 0; }
 .overview-scorecard .pilltabs { flex-shrink: 0; }
+.scorecard-context { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 14px; }
+.scorecard-coverage { position: relative; }
+.scorecard-coverage summary { cursor: pointer; color: var(--text); font-weight: 600; }
+.scorecard-coverage summary span { color: var(--muted); font-weight: 400; margin-left: 4px; }
+.scorecard-coverage-detail {
+  position: absolute; z-index: 6; top: calc(100% + 6px); left: 0;
+  width: min(335px, 72vw); padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--surface); color: var(--text); box-shadow: 0 8px 24px #12180f20;
+}
+.scorecard-coverage-detail dl { margin: 0 0 8px; }
+.scorecard-coverage-detail dl div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.scorecard-coverage-detail dd { margin: 0; text-align: right; }
+.scorecard-coverage-detail small { color: var(--muted); }
 .overview-scorecard .pilltabs button.active {
   background: var(--tint);
   color: var(--brand-strong);
@@ -678,12 +692,12 @@
   filter: brightness(.75) saturate(.84);
 }
 
-:host([data-theme="dark"]) :is(.community-select-controls .search, .community-select-controls select, .tree-search) {
+:host([data-theme="dark"]) :is(.community-select-controls .search, .community-select-controls select, .tree-status-filter) {
   background: var(--surface);
   border-color: var(--line);
   color: var(--text);
 }
-:host([data-theme="dark"]) :is(.community-select-controls input, .tree-search)::placeholder { color: var(--muted); }
+:host([data-theme="dark"]) .community-select-controls input::placeholder { color: var(--muted); }
 
 :host([data-theme="dark"]) .topbar .profile-avatar {
   background: var(--tint);

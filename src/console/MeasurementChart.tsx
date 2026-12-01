@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, History, Link2, Radio, RefreshCw, X } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { CalendarDays, ChevronLeft, ChevronRight, History, Link2, ListChecks, Radio, RefreshCw, X } from 'lucide-react';
 import { DayPicker, type DateRange } from 'react-day-picker';
 import { Area, Bar, Line, ReferenceArea, ReferenceLine, Tooltip, XAxis, YAxis, useXAxisScale, type BarShapeProps } from 'recharts';
 import { resolveAxisTickStepMs } from '../utils/timeseriesGranularity';
@@ -15,7 +15,7 @@ export interface MeasurementChartProps {
   batteryLayout?: boolean;
   overlayPoints?: MeasurementSeries['points'];
   markLastReading?: boolean;
-  inspectIntervals?: { barSeries?: readonly string[]; renderDetail: (result: MeasurementSeries, timestamp: number) => ReactNode };
+  inspectIntervals?: { barSeries?: readonly string[]; allowZoom?: boolean; buttonLabel?: string; renderDetail: (result: MeasurementSeries, timestamp: number) => ReactNode };
   liveRefreshSeconds?: number;
   showLatest?: boolean; forecastLabel?: string; forecastEndpoint?: string; forecastRequest?: MeasurementRequest; activityEndpoint?: string; onWindowChange?: (range: TimeWindow | null) => void;
   incremental?: boolean; queryKey?: string; series?: readonly PlotChannel[];
@@ -94,7 +94,9 @@ export function MeasurementChart(props: MeasurementChartProps) {
   const [liveStarted, setLiveStarted] = useState<number | null>(null);
   const [retainedHistory, setRetainedHistory] = useState<LoadedWindow | null>(null);
   const [drag, setDrag] = useState<{ start: number; end: number } | null>(null);
+  const draggedInterval = useRef(false);
   const [selectedInterval, setSelectedInterval] = useState<number | null>(null);
+  const intervalDetailsId = useId();
   const [scale, setScale] = useState<{ window: string; domains: Map<string, AxisDomain> }>({window:'',domains:new Map()});
   const cache = useRef<LoadedWindow>();
   const latestRequest = useRef<AbortController>();
@@ -260,7 +262,7 @@ export function MeasurementChart(props: MeasurementChartProps) {
   }, [matchingWindow, scaleWindow, scale, domains]);
   const ticks = useMemo(() => { if (!axisRange) return []; const step = resolveAxisTickStepMs(axisRange.start, axisRange.end, 60000); const values: number[] = []; for (let t = Math.ceil(axisRange.start / step) * step; t < axisRange.end; t += step) values.push(t); return values; }, [axisRange?.start, axisRange?.end]);
   const numeric = rows.filter(r => r.value !== null), last = numeric[numeric.length - 1];
-  const intervals = props.inspectIntervals ? [...new Set(numeric.map(row => row.epochMs))] : [];
+  const intervals = props.inspectIntervals ? [...new Set(numeric.map(row => row.epochMs))].sort((a, b) => a - b) : [];
   const barIds = props.inspectIntervals?.barSeries;
   const barData = useMemo(() => {
     const combined = barIds?.length ? plotSeries : props.batteryLayout ? plotSeries.filter(series => series.batteryRole) : [];
@@ -278,6 +280,7 @@ export function MeasurementChart(props: MeasurementChartProps) {
     return [...categories.values()].sort((a, b) => Number(a.epochMs) - Number(b.epochMs));
   }, [barIds, plotSeries, props.batteryLayout]);
   const currentSelection = selectedInterval !== null && intervals.includes(selectedInterval) ? selectedInterval : null;
+  const canZoom = !props.inspectIntervals || props.inspectIntervals.allowZoom;
   const hasFuture = plotSeries.some(series => series.forecastRows.some(row => row.value !== null));
   const stale = live && (!last || Date.now() - last.epochMs > Math.max(props.expectedSeconds || 15, displayResult.bucket_seconds || 0) * 3000);
   const historyPending = !cache.current || cache.current.queryKey!==props.queryKey || cache.current.range!==range;
@@ -329,7 +332,15 @@ export function MeasurementChart(props: MeasurementChartProps) {
   };
   const validDraft = Date.parse(to) > Date.parse(from) && Date.parse(to) - Date.parse(from) <= 31 * 86400000;
   const applyDates = () => { if (!validDraft) return; cancelLatest(); setLive(false); setRange({ start: Date.parse(from), end: Date.parse(to) }); setDuration(Date.parse(to) - Date.parse(from)); setPicker(false); };
-  const zoom = () => { cancelLatest(); if (drag && Math.abs(drag.end - drag.start) >= 1000) { setLive(false); const next = { start: Math.min(drag.start, drag.end), end: Math.max(drag.start, drag.end) }; setRange(next); setDuration(next.end - next.start); } setDrag(null); };
+  const zoom = () => {
+    cancelLatest();
+    draggedInterval.current = !!drag && Math.abs(drag.end - drag.start) >= 1000;
+    if (drag && draggedInterval.current) {
+      const next = { start: Math.min(drag.start, drag.end), end: Math.max(drag.start, drag.end) };
+      setLive(false); setRange(next); setDuration(next.end - next.start);
+    }
+    setDrag(null);
+  };
   return <div className="telemetry-workspace" role="region" aria-label={`${props.title} chart`}
     data-measurements-settled={(!historyPending && !loading || !!error) ? 'true' : undefined}>
     <div className="telemetry-toolbar"><div className="telemetry-presets" role="group" aria-label="Time window">{presets.map(p => <button key={p.label} className={duration === p.ms ? 'is-active' : ''} onClick={() => choose(p.ms)}>{p.label}</button>)}</div>
@@ -339,7 +350,8 @@ export function MeasurementChart(props: MeasurementChartProps) {
         <button aria-label="Latest stored window" title="Latest stored window" onClick={() => void latestWindow()} disabled={!props.latestEndpoint}><History size={15} /></button>
         <button title={props.contractSchedule ? 'Fixed tariff from the saved contract' : live ? (stale ? "Waiting for new readings" : "Receiving source updates") + " · checking every " + refreshSeconds + " seconds" : "Follow incoming readings"} className={live ? 'is-active' : ''} aria-pressed={live} onClick={toggleLive} disabled={!props.endpoint || props.contractSchedule}><Radio size={15} />Live</button>
         <button aria-label={props.contractSchedule ? 'Recalculate tariff' : 'Refresh measurements'} disabled={loading || !props.endpoint} onClick={refreshMeasurements}><RefreshCw size={15} className={loading ? 'is-refreshing' : ''} /></button>
-      </>}</div>
+      </>}{props.inspectIntervals?.buttonLabel && <button aria-expanded={currentSelection !== null} aria-controls={currentSelection !== null ? intervalDetailsId : undefined} disabled={!intervals.length}
+        onClick={() => setSelectedInterval(currentSelection === null ? intervals[intervals.length - 1] : null)}><ListChecks size={15}/>{props.inspectIntervals.buttonLabel}</button>}</div>
       {picker && <div className="telemetry-calendar"><div className="telemetry-calendar-head"><strong>Choose a time window</strong><button aria-label="Close calendar" onClick={() => setPicker(false)}><X size={16} /></button></div>
         <p className="telemetry-calendar-hint">{selectingEnd ? 'Select the last day. Both days are included.' : 'Select a start day, then an end day.'}</p>
         <DayPicker mode="range" weekStartsOn={1} selected={draft} defaultMonth={draft?.from} onSelect={() => {}} onDayClick={selectDay} />
@@ -389,11 +401,11 @@ export function MeasurementChart(props: MeasurementChartProps) {
         const plotData = battery || sensorBars ? barData : null;
         return <div className="telemetry-unit-plot" key={battery ? 'battery' : axisId(primary)}>
 
-      <TimeseriesPlot data={plotData ?? group.flatMap(c => [...c.rows, ...c.forecastRows]).sort((a, b) => a.epochMs - b.epochMs)} height={chartHeight} verticalGrid={!props.inspectIntervals} margin={{ top: 18, right: 24, left: 14, bottom: 28 }} onClick={props.inspectIntervals ? state => {
+      <TimeseriesPlot data={plotData ?? group.flatMap(c => [...c.rows, ...c.forecastRows]).sort((a, b) => a.epochMs - b.epochMs)} height={chartHeight} verticalGrid={!props.inspectIntervals || canZoom} margin={{ top: 18, right: 24, left: 14, bottom: 28 }} onClick={props.inspectIntervals ? state => {
           const timestamp = Number(state.activeLabel);
-          if (intervals.includes(timestamp)) setSelectedInterval(timestamp);
+          if (!draggedInterval.current && intervals.includes(timestamp)) setSelectedInterval(timestamp);
         } : undefined}
-        onMouseDown={props.inspectIntervals ? undefined : s => { const t = Number(s.activeLabel); if (Number.isFinite(t)) setDrag({ start: t, end: t }); }} onMouseMove={props.inspectIntervals ? undefined : s => { const t = Number(s.activeLabel); if (drag && Number.isFinite(t)) setDrag({ ...drag, end: t }); }} onMouseUp={props.inspectIntervals ? undefined : zoom} onMouseLeave={() => setDrag(null)}>
+        onMouseDown={canZoom ? s => { draggedInterval.current = false; const t = Number(s.activeLabel); if (Number.isFinite(t)) setDrag({ start: t, end: t }); } : undefined} onMouseMove={canZoom ? s => { const t = Number(s.activeLabel); if (drag && Number.isFinite(t)) setDrag({ ...drag, end: t }); } : undefined} onMouseUp={canZoom ? zoom : undefined} onMouseLeave={() => setDrag(null)}>
         <XAxis height={48} label={{ value: `Time (${Intl.DateTimeFormat().resolvedOptions().timeZone})`, position: "insideBottom", offset: -16, fill: "var(--muted)", fontSize: 11 }} type={sensorBars ? "category" : "number"} dataKey="epochMs" scale={sensorBars ? "band" : "time"} ticks={sensorBars ? undefined : ticks}
           domain={sensorBars ? undefined : axisRange ? [axisRange.start, axisRange.end] : ['dataMin', 'dataMax']} allowDataOverflow axisLine={false} tickLine={false} minTickGap={65} tick={{ fontSize: 11, fill: 'var(--muted)' }} tickMargin={14} tickFormatter={v => duration > 86400000 ? date(v, duration <= 3 * 86400000) : new Date(v).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} />
         <YAxis label={{ value: battery || primary.sourceKind === 'charger-activity' ? "SoC" : primary.axisLabel || primary.unit || "Unit unconfirmed", angle: -90, position: "insideLeft", fill: "var(--muted)", fontSize: 11 }}
@@ -450,19 +462,19 @@ export function MeasurementChart(props: MeasurementChartProps) {
           activeDot={{ r: 4, cursor: 'pointer' }} connectNulls={false} isAnimationActive={false} />)
           : group.filter(c => !battery || c.batteryRole === 'soc').flatMap(c => c.observations.map(({ key, data, filled, opacity }) =>
           <Line key={key} data={data} name={c.title} type={c.curve || "linear"} dataKey={c.id} yAxisId={secondary && c.pairedAxis === 'secondary' ? 'secondary' : 0}
-            stroke={c.color} strokeWidth={c.strokeWidth ?? 2.2} strokeOpacity={opacity} strokeDasharray={filled ? '3 3' : props.inspectIntervals ? '6 4' : undefined}
+            stroke={c.color} strokeWidth={c.strokeWidth ?? 2.2} strokeOpacity={opacity} strokeDasharray={filled ? '3 3' : undefined}
             dot={data.some((_, i) => isolatedReading(data, i)) ? ({index,cx,cy}) =>
               isolatedReading(data, index) ? <circle className="telemetry-isolated-reading" key={index} cx={cx} cy={cy} r={2.6}
                 fill={filled ? 'var(--surface)' : c.color} stroke={c.color} opacity={opacity} strokeDasharray={filled ? '2 1' : undefined} /> : null : false}
             activeDot={props.inspectIntervals ? { r: 4, cursor: 'pointer' } : false} connectNulls={false} isAnimationActive={false} />))}
         {props.inspectIntervals && currentSelection !== null && <ReferenceLine x={currentSelection} stroke="var(--muted)" strokeDasharray="2 3" />}
         {forecastEnd && group.map(c => c.forecastRows.length ? <Line key={c.id+':forecast'} data={c.forecastRows} name={horizonLabel} type={c.curve || "stepAfter"} dataKey={c.id} stroke={c.color} strokeDasharray="6 5" strokeOpacity={.65} strokeWidth={2} dot={c.forecastRows.filter(row => row.value !== null).length === 1} connectNulls={false} isAnimationActive={false}/> : null)}
-        {!props.inspectIntervals && live && !showingRetained && displayRange && (!props.markLastReading || last) && <ReferenceLine x={props.markLastReading ? last?.epochMs : displayRange.end} stroke="var(--muted)" strokeDasharray="3 3"
+        {canZoom && live && !showingRetained && displayRange && (!props.markLastReading || last) && <ReferenceLine x={props.markLastReading ? last?.epochMs : displayRange.end} stroke="var(--muted)" strokeDasharray="3 3"
           label={{ value:props.markLastReading && last ? `Last reading · ${clockTime(last.epochMs)}` : 'Now', position:'insideTopRight', fill:'var(--muted)', fontSize:11 }} />}
         {drag && <ReferenceArea x1={Math.min(drag.start, drag.end)} x2={Math.max(drag.start, drag.end)} fill="var(--brand)" fillOpacity={0.1} strokeOpacity={0} />}
       </TimeseriesPlot></div>;
       })}{hasFuture && <div className="price-horizon-key" title="Future intervals from the latest source update."><span>{horizonLabel==="Forecast"?"Recorded":"Recorded prices"}</span><span>{horizonLabel}</span></div>}</div>}
-    {props.inspectIntervals && currentSelection !== null && !error && <div className="telemetry-interval-details">
+    {props.inspectIntervals && currentSelection !== null && !error && <div className="telemetry-interval-details" id={intervalDetailsId}>
       {props.inspectIntervals.renderDetail(displayResult, currentSelection)}
     </div>}
     <span className="chart-sr-only" role="status">{!error && props.endpoint && (!props.series || props.series.length > 0) && waitingForPlot ? 'Loading measurements' : ''}</span>

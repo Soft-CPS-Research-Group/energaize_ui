@@ -89,7 +89,7 @@ editSession = async (id = null, assetId = null, vehicleId = null, occurrence = n
   return planEditSession(id, assetId || (!id && FlexPlan.asset) || null, vehicleId, occurrence);
 };
 
-personalChargingPlan = function (site) {
+personalChargingPlan = function (site, compact = false) {
   const ids = availableAssets().filter(a => a.site_id === site.id && a.asset_type === 'ev_charger').map(a => a.id);
   if (!ids.length) return '';
   const now = new Date(), bucket = Math.floor(+now / 900000), key = [person().id, site.id, bucket, ...ids.sort()].join('|');
@@ -103,6 +103,7 @@ personalChargingPlan = function (site) {
       .finally(() => { if (sequence === FlexHomePlan.sequence && document.querySelector('[data-home-plan]')?.dataset.homePlan === site.id) render(); });
   }
   const next = (FlexHomePlan.rows || []).filter(e => e.session_type === 'ev_charging' && Date.parse(e.ends_at) > +now).sort((a, b) => Date.parse(a.ends_at) - Date.parse(b.ends_at))[0];
+  if (compact) return `<div data-home-plan="${esc(site.id)}" class="ceramic-next-departure"${next ? ' data-home-plan-summary' : ' hidden'}>${next ? `<span>Next requested departure</span><strong>${esc(flexDateTime(next.ends_at))}</strong><small>${esc(flexRequirement(next))}</small><button type="button" class="btn text" data-op-page="sessions">View charging plan ${icon('right')}</button>` : ''}</div>`;
   const text = FlexHomePlan.error ? 'The charging plan could not be loaded. Open Flexibility to retry.' : FlexHomePlan.rows === null ? 'Loading your saved charging plan…' : next ? flexDateTime(next.ends_at) + ' · ' + flexRequirement(next) : 'No applicable charging request in the next 31 days. Review any conflicts in Flexibility.';
   return `<section class="personal-next-plan" data-home-plan="${esc(site.id)}"><span class="plan-product-art">${productArt('charger')}</span><div><h2>${next ? 'Next departure' : 'Your charging plan'}</h2><p>${esc(text)}</p><small>Requested target · charging completion is not confirmed</small></div><button class="btn" data-op-page="sessions">View plan</button></section>`;
 };

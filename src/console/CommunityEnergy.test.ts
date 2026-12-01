@@ -1,7 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { communityBalancePoints, communityEnergyPoints, communityEnergyWindow, communitySensorPoints, type CommunityEnergySeries } from './CommunityEnergy';
+import { communityBalancePoints, communityEnergyPoints, communityEnergyWindow, communitySensorPoints, gridCoverageEvidence, type CommunityEnergySeries } from './CommunityEnergy';
 
 describe('Community energy', () => {
+  it('keeps an explicit zero-export site in the cohort and links missing meter evidence to its site', () => {
+    const timestamp = '2026-11-28T10:15:00Z';
+    const metric = (sources: CommunityEnergySeries['sources'], contributor_ids: string[]): CommunityEnergySeries => ({
+      sources, points: [{ id: 'interval', timestamp, value: 0, observed_subtotal_kwh: 0, contributor_ids }],
+    });
+    const incoming = metric([
+      { site_id: 'configured', channel_id: 'import-a', status: 'linked' },
+      { site_id: 'missing', channel_id: 'import-b', status: 'linked' },
+    ], ['import-a', 'import-b']);
+    const outgoing = metric([
+      { site_id: 'configured', channel_id: null, status: 'unbound' },
+      { site_id: 'missing', channel_id: 'export-b', status: 'linked' },
+    ], []);
+    expect(gridCoverageEvidence(incoming, outgoing, Date.parse(timestamp), [{ id: 'configured', name: 'Site A', zeroExport: true }]))
+      .toEqual([{ id: 'missing', name: undefined, notes: ['Export readings incomplete or missing'], unresolved: false }]);
+  });
+
   it('keeps measured directions and estimated external demand on the paired site cohort', () => {
     const values = communityBalancePoints([{
       timestamp: '2026-11-28T10:15:00Z', grid_import_kwh: 4, grid_export_kwh: 6,

@@ -1,7 +1,7 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { readJson } from './DeploymentFlow';
 import { MeasurementChart } from './MeasurementChart';
-import type { MeasurementPoint, MeasurementSeries, TimeWindow } from './measurementData';
+import type { MeasurementPoint, MeasurementSeries, SiteCoverage, TimeWindow } from './measurementData';
 
 const energySources = [
   { id: 'grid-import', title: 'Total grid import', color: '#566f9d', showArea: false, strokeWidth: 1.5, note: 'Total energy the sites drew from the grid.' },
@@ -72,13 +72,15 @@ export function communityEnergyPoints(metric: SourceMetric, { points, sources }:
     channels.push(source.status === 'linked' ? source.channel_id : null);
     sites.set(source.site_id, channels);
   }
+  const unresolvedSiteIds = [...sites].filter(([, channels]) => channels.includes(null)).map(([id]) => id);
   return points.map(({ contributor_ids, observed_subtotal_kwh, ...point }): MeasurementPoint => {
     const present = new Set(contributor_ids);
-    const reporting = [...sites.values()].filter(channels => channels.every(id => id !== null && present.has(id))).length;
+    const missingSiteIds = [...sites].filter(([, channels]) => channels.some(id => id === null || !present.has(id))).map(([id]) => id);
     return {
       ...point, id: metric + ':' + point.id, channelId: metric,
       value: point.value ?? observed_subtotal_kwh,
-      siteCoverage: { reporting, expected: sites.size, subtotal: point.value == null && observed_subtotal_kwh != null },
+      siteCoverage: { reporting: sites.size - missingSiteIds.length, expected: sites.size, subtotal: point.value == null && observed_subtotal_kwh != null,
+        missingSiteIds, unresolvedSiteIds },
     };
   });
 }
@@ -262,7 +264,78 @@ function useCommunityMeasurements(communityId: string, sensors: boolean, read: t
   }, [communityId, read, sensors, siteNames]);
 }
 
-export function CommunityEnergy({ communityId, read = readJson, clearCache }: { communityId: string; read?: typeof readJson; clearCache?: () => void }) {
+interface CoverageSite { id: string; name: string; zeroExport?: boolean }
+type CoverageDestination = 'issues' | 'sensors';
+
+export function gridCoverageEvidence(incoming: CommunityEnergySeries, outgoing: CommunityEnergySeries, at: number, sites: CoverageSite[]) {
+  const assumedZero = new Set(sites.filter(site => site.zeroExport).map(site => site.id));
+  const contributorIds = (series: CommunityEnergySeries) => new Set(series.points.find(point => Date.parse(point.timestamp) === at)?.contributor_ids);
+  const imports = contributorIds(incoming), exports = contributorIds(outgoing);
+  const exportSources = new Map(outgoing.sources.map(source => [source.site_id, source]));
+  return incoming.sources.flatMap(source => {
+    const exportSource = exportSources.get(source.site_id);
+    const importLinked = source.status === 'linked' && !!source.channel_id;
+    const exportLinked = exportSource?.status === 'linked' && !!exportSource.channel_id;
+    const zeroExport = exportSource?.status === 'unbound' && assumedZero.has(source.site_id);
+    const shared = !!source.channel_id && source.channel_id === exportSource?.channel_id;
+    const notes = [
+      importLinked ? imports.has(source.channel_id!) ? '' : 'Import readings incomplete or missing' : 'Import source unresolved',
+      exportLinked ? exports.has(exportSource.channel_id!) ? '' : 'Export readings incomplete or missing' : zeroExport ? '' : 'Export source unresolved',
+      shared ? 'Same channel configured for import and export' : '',
+    ].filter(Boolean);
+    const unresolved = !importLinked || !exportLinked && !zeroExport || shared;
+    return notes.length ? [{ id: source.site_id, name: source.site_name, notes, unresolved }] : [];
+  });
+}
+
+function IntervalCoverage({ communityId, sites, at, bucket, coverages, read, onSite }: {
+  communityId: string; sites: CoverageSite[]; at: number; bucket: number;
+  coverages: { label: string; coverage: SiteCoverage }[]; read: typeof readJson; onSite: (id: string, view: CoverageDestination) => void;
+}) {
+  const [detail, setDetail] = useState<{ evidence?: ReturnType<typeof gridCoverageEvidence>; error?: true }>();
+  const needsGridEvidence = coverages.some(({ coverage }) => coverage.reporting < coverage.expected && !coverage.missingSiteIds);
+  useEffect(() => {
+    if (!needsGridEvidence) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
+    const query = communityWindowQuery({ from: at - bucket * 1000, until: at, bucket });
+    const base = communityEnergyBase(communityId);
+    const direction = (metric: SourceMetric) => read<CommunityEnergySeries>(base + metric + '/series?' + query, signal);
+    void Promise.all([direction('grid-import'), direction('grid-export')]).then(([incoming, outgoing]) => {
+      if (!controller.signal.aborted) setDetail({ evidence: gridCoverageEvidence(incoming, outgoing, at, sites) });
+    }).catch(() => { if (!controller.signal.aborted) setDetail({ error: true }); });
+    return () => controller.abort();
+  }, [needsGridEvidence, communityId, at, bucket, sites, read]);
+  const siteNames = new Map(sites.map(site => [site.id, site.name]));
+  const time = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+  return <section className="telemetry-sensor-detail telemetry-site-coverage" aria-label="Site coverage for selected interval">
+    <header><h3>Site coverage</h3><small>{time.formatRange(at - bucket * 1000, at)}</small></header>
+    {coverages.map(({ label, coverage }) => {
+      const missing = coverage.expected - coverage.reporting;
+      const evidence = coverage.missingSiteIds?.map(id => {
+        const unresolved = coverage.unresolvedSiteIds?.includes(id) ?? false;
+        return { id, name: undefined, unresolved, notes: [unresolved ? 'Source unresolved' : 'Readings incomplete or missing'] };
+      }) ?? detail?.evidence;
+      return <div key={label} className="telemetry-coverage-group">
+        <strong>{label}</strong> <span>{coverage.reporting} of {coverage.expected} sites reporting</span>
+        {missing > 0 && <div aria-live="polite">
+          {!evidence ? <small>{detail?.error ? 'Site details could not be loaded.' : 'Checking which sites were missing…'}</small> : <>
+            {!coverage.missingSiteIds && evidence.length !== missing && <small>The grid total excludes {missing} {missing === 1 ? 'site' : 'sites'}. The available channel evidence {evidence.length ? 'is listed below' : 'does not identify them'}.</small>}
+            {!!evidence.length && <ul>{[...evidence].sort((a, b) => (a.name || siteNames.get(a.id) || a.id).localeCompare(b.name || siteNames.get(b.id) || b.id, 'en', { numeric: true })).map(site => <li key={site.id}>
+              <button type="button" className="btn text" title={site.unresolved ? 'Review measurement sources' : 'Open current reading issues'}
+                onClick={() => onSite(site.id, site.unresolved ? 'sensors' : 'issues')}>{site.name || siteNames.get(site.id) || 'Site ' + site.id.slice(0, 8)}</button>
+              {!!site.notes.length && <small>{site.notes.join(' · ')}</small>}
+            </li>)}</ul>}
+          </>}
+        </div>}
+      </div>;
+    })}
+  </section>;
+}
+
+export function CommunityEnergy({ communityId, sites, read = readJson, clearCache, onSite }: {
+  communityId: string; sites: CoverageSite[]; read?: typeof readJson; clearCache?: () => void; onSite: (id: string, view: CoverageDestination) => void;
+}) {
   const [visible, setVisible] = useState<Metric[]>(['external-demand', 'local-sharing', 'solar-generation']);
   const series = useMemo(() => metrics.filter(metric => visible.includes(metric.id)).map(metric => {
     const solar = metric.id === 'solar-generation';
@@ -274,6 +347,21 @@ export function CommunityEnergy({ communityId, read = readJson, clearCache }: { 
     };
   }), [visible]);
   const request = useCommunityMeasurements(communityId, false, read);
+  const inspectIntervals = useMemo(() => ({
+    allowZoom: true,
+    buttonLabel: 'Site coverage',
+    renderDetail(result: MeasurementSeries, timestamp: number) {
+      const rows = result.points.filter(point => Date.parse(point.timestamp) === timestamp && point.siteCoverage && visible.includes(point.channelId as Metric));
+      const coverages = rows.flatMap(point => {
+        const coverage = point.siteCoverage!;
+        const label = coverage.missingSiteIds ? metrics.find(metric => metric.id === point.channelId)?.title : 'Grid balance';
+        return label ? [{ label, coverage }] : [];
+      }).filter((entry, index, list) => list.findIndex(item => item.label === entry.label) === index);
+      const bucket = result.bucket_seconds || 900;
+      return <IntervalCoverage key={timestamp + ':' + bucket} at={timestamp} bucket={bucket} coverages={coverages}
+        communityId={communityId} sites={sites} read={read} onSite={onSite}/>;
+    },
+  }), [visible, sites, communityId, read, onSite]);
   return <section className="surface chart-section">
     <div className="telemetry-series-legend" role="group" aria-label="Visible measurements">
       {metrics.map(metric => <button key={metric.id} type="button" aria-pressed={visible.includes(metric.id)} title={metric.note}
@@ -281,7 +369,7 @@ export function CommunityEnergy({ communityId, read = readJson, clearCache }: { 
         <i style={{ background: metric.color }} />{metric.title}
       </button>)}
     </div>
-    <MeasurementChart title="Community energy" series={series} compactHeader shaded startLive markLastReading onRefresh={clearCache}
+    <MeasurementChart title="Community energy" series={series} compactHeader shaded startLive markLastReading inspectIntervals={inspectIntervals} onRefresh={clearCache}
       liveRefreshSeconds={60} initialDurationMs={24 * hour} incremental={false} expectedSeconds={900}
       queryKey={communityId} request={request} endpoint="/series" latestEndpoint="/latest" />
   </section>;

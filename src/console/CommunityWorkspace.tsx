@@ -35,6 +35,7 @@ import deploymentCss from './deployment.css?inline';
 import { FlexibilityCalendar, type CalendarEquipment } from './FlexibilityCalendar';
 import availabilityCss from './flexibility-calendar.css?inline';
 import { ResidentServices } from './ResidentServices';
+import { SiteEnergySummary } from './SiteEnergySummary';
 import runtimeCss from './runtime.css?inline';
 import perceptaCss from './percepta.css?inline';
 import messagesCss from './percepta-messages.css?inline';
@@ -106,6 +107,12 @@ export function CommunityWorkspace(): JSX.Element {
     };
     body.addEventListener('pointerover', warmSensors, { signal: chartLifetime.signal });
     body.addEventListener('focusin', warmSensors, { signal: chartLifetime.signal });
+    const openReadingDetails = (siteId: string, view: 'issues' | 'sensors') => navigation.current('/app/community/inventory?' + new URLSearchParams({
+      site: siteId, tab: 'deployment', deploymentView: view,
+    }));
+    body.addEventListener('site-reading-issues', event => {
+      if (session.role === 'rec_manager' && event instanceof CustomEvent && typeof event.detail === 'string') openReadingDetails(event.detail, 'issues');
+    }, { signal: chartLifetime.signal });
     const charts={mount(node:HTMLElement,props:ChartProps,key:string){
       let root=roots.get(node);if(!root){root=createRoot(node);roots.set(node,root);}
       root.render(props.channels?<MeasurementWorkspace key={key} {...props} channels={props.channels}/>:<MeasurementChart key={key} {...props}/>);
@@ -131,6 +138,11 @@ export function CommunityWorkspace(): JSX.Element {
         const root=createRoot(node);roots.set(node,root);
         root.render(<HouseEnergy archive={JSON.parse(node.dataset.houseEnergy!)}/>);
       });
+      shadow.querySelectorAll<HTMLElement>('[data-site-energy-summary]').forEach(node=>{
+        if(roots.has(node))return;
+        const root=createRoot(node);roots.set(node,root);
+        root.render(<SiteEnergySummary inputs={JSON.parse(node.dataset.siteEnergySummary!)} read={readChart}/>);
+      });
       shadow.querySelectorAll<HTMLElement>('[data-community-energy],[data-community-market-site],[data-community-sensors]').forEach(node=>{
         if(roots.has(node)){
           if(!settledCommunityCharts.has(node) && node.querySelector('[data-measurements-settled]')){
@@ -141,7 +153,7 @@ export function CommunityWorkspace(): JSX.Element {
         }
         const root=createRoot(node);roots.set(node,root);
         root.render(node.dataset.communityEnergy
-          ? <CommunityEnergy communityId={node.dataset.communityEnergy} read={readChart} clearCache={clearChartCache}/>
+          ? <CommunityEnergy communityId={node.dataset.communityEnergy} sites={JSON.parse(node.dataset.communityCoverageSites || '[]')} onSite={openReadingDetails} read={readChart} clearCache={clearChartCache}/>
           : node.dataset.communitySensors
           ? <CommunitySensors communityId={node.dataset.communitySensors} siteNames={JSON.parse(node.dataset.communitySensorSites || '{}')} read={readChart} clearCache={clearChartCache}/>
           : <CommunityMarketPrice siteId={node.dataset.communityMarketSite!} siteName={node.dataset.communityMarketName!} read={readChart} clearCache={clearChartCache}
