@@ -30,7 +30,7 @@ it("shows both selections independently and delivers the training choice to the 
   expect(chosen).toBe(false);
   fireEvent.change(select, {target: {value: "training:typed"}});
   await screen.findByText("TI-MARL V2 · torch_cpu");
-  expect(screen.getByText("Waiting for recorded frames")).toBeVisible();
+  expect(screen.getByText("Waiting for house telemetry")).toBeVisible();
   expect(screen.getByText("baseline · 1")).toBeVisible();
   await waitFor(() => expect(fetch.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(1));
 });
@@ -54,4 +54,19 @@ it("shows a flat recording selector with the saved policy and hides live choices
   expect(screen.getByRole("combobox")).toHaveValue("training:one");
   expect(screen.queryByRole("option", {name: /native-live/})).toBeNull();
   expect(screen.getByRole("option", {name: "Community RBC"}).parentElement).toBe(screen.getByRole("combobox"));
+});
+
+it("shows the missing measurement for the selected observation policy", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    const path = new URL(url, "http://localhost").pathname;
+    if (path.endsWith("/observation-policy")) return Response.json({instance_id: "runner", selection: {
+      choice: "one", name: "RBC", digest: "revision", backend: "cpu",
+      status: "input_error", last_error: "Missing installation channel binding for site_load",
+    }});
+    if (path.endsWith("/active-bundle")) return Response.json({instance_id: "runner", model_id: "live"});
+    return Response.json([]);
+  }));
+  render(<InferenceBundlePicker site="house" placement="local" role="primary" instance="runner" machine="Jetson" state="Running" />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Missing installation channel binding for site_load");
+  expect(screen.getByText("live")).toBeVisible();
 });
