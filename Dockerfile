@@ -9,7 +9,9 @@ RUN npm ci
 COPY . .
 ARG VITE_AI_TRAINING_ENABLED=false
 ENV VITE_AI_TRAINING_ENABLED=$VITE_AI_TRAINING_ENABLED
-RUN npm run build
+RUN npm run build \
+    && find dist/assets -type f \( -name '*.js' -o -name '*.css' \) \
+       -exec sh -ec 'for asset do gzip -9c "$asset" > "$asset.gz"; done' sh {} +
 
 FROM nginx:1.27-alpine
 # Override at container startup; one image works with local or server APIs.
