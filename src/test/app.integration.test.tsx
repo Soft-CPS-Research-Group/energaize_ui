@@ -898,7 +898,7 @@ describe("App integration", () => {
       const shadow = document.querySelector("[data-community-workspace]")!.shadowRoot!;
       const chart = () => shadow.querySelector("[data-community-energy]");
       await waitFor(() => expect(chart()).not.toBeNull());
-      await userEvent.click(view.getByRole("button", { name: "Inventory", exact: true }));
+      await userEvent.click(view.getByRole("button", { name: "Inventory" }));
       await waitFor(() => expect(profilesRequested).toHaveBeenCalledOnce());
       expect(screen.getByLabelText("Current route")).toHaveTextContent("/app/community/inventory");
       await userEvent.click(screen.getByRole("button", { name: "Browser back" }));
@@ -929,7 +929,7 @@ describe("App integration", () => {
     renderApp("/app/community/dashboard");
     const view = await communityScreen();
     expect(await view.findByRole("alert")).toHaveTextContent(/permissions|session|sign in/i);
-    expect(view.queryByRole("button", { name: "My connected home", exact: true })).not.toBeInTheDocument();
+    expect(view.queryByRole("button", { name: "My connected home" })).not.toBeInTheDocument();
     expect(view.queryByRole("button", { name: "Edit community" })).not.toBeInTheDocument();
   });
 
@@ -948,10 +948,10 @@ describe("App integration", () => {
     try {
       renderApp("/app/community/inventory");
       const view = await communityScreen();
-      const site = await view.findByRole("button", { name: "My connected home", exact: true });
+      const site = await view.findByRole("button", { name: "My connected home" });
       await act(async () => releaseReviews());
       await waitFor(() => expect(site).toHaveAttribute("aria-description", expect.stringContaining("1 inventory change awaiting review")));
-      expect(view.getByRole("button", { name: "Another member’s home", exact: true }))
+      expect(view.getByRole("button", { name: "Another member’s home" }))
         .not.toHaveAttribute("aria-description", expect.stringContaining("awaiting review"));
     } finally {
       releaseReviews();
