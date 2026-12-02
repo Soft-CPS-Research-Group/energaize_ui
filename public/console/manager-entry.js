@@ -8,6 +8,20 @@ function mountManagerEntry(bridge, disposed) {
  let requestedReviews;
  let invalidModel = false;
  const empty = {recs:[], sites:[], assets:[], profiles:[], users:[], roles:[], grants:[], events:[], calendars:[], permissions:{}};
+ const profileKey = id => 'profile:'+id;
+
+ async function read(key) {
+  if (!key.startsWith('profile:')) return readBackendResource(key);
+  const assetId = key.slice('profile:'.length);
+  try {
+   const profile = await B.request('telemetry','/api/telemetry-profiles/by-asset/'+encodeURIComponent(assetId));
+   if (profile?.asset_id !== assetId || !Array.isArray(profile.capabilities)) throw Error('Telemetry returned an invalid equipment profile.');
+   return profile;
+  } catch (error) {
+   if (error.status === 404 && error.message.endsWith('Telemetry profile not found for this asset')) return null;
+   throw error;
+  }
+ }
 
  function need(key) {
   if (resources.has(key)) return resources.get(key);
@@ -15,9 +29,9 @@ function mountManagerEntry(bridge, disposed) {
   resources.set(key, entry);
   // Retry a timed-out catalogue read once while its screen is still open.
   // Never retry a write, an authorization refusal, or a request from an old session.
-  entry.request = readBackendResource(key).catch(error => {
+  entry.request = read(key).catch(error => {
    if (error.name !== 'TimeoutError' || disposed() || resources.get(key) !== entry || !visibleKeys.has(key)) throw error;
-   return readBackendResource(key);
+   return read(key);
   }).then(value => {
    entry.value = value;
   }, error => {
@@ -33,14 +47,17 @@ function mountManagerEntry(bridge, disposed) {
  function applyRows() {
   if (modelVersion === version || !resources.get('recs')?.value) return;
   const rows = {...empty};
-  for (const [key, entry] of resources) if (entry.value) rows[key] = entry.value;
+  for (const key of Object.keys(rows)) if (resources.get(key)?.value) rows[key] = resources.get(key).value;
+  if (!resources.get('profiles')?.value) {
+   rows.profiles = [...resources].filter(([key,entry]) => key.startsWith('profile:') && entry.value).map(([,entry]) => entry.value);
+  }
   const selected = sessionStorage.getItem('console-community') || comm()?.recId;
   const completePeople = ['users','roles','grants'].every(key => resources.get(key)?.value);
   applyBackendModel(rows, selected, completePeople ? null : bridge.session);
   modelVersion = version;
  }
 
- function keysForView() {
+ function keysForView(siteRoute = false) {
   const keys = ['recs','sites','permissions'];
   if (state.page === 'overview' && !state.operationsPage) {
    const otherChart = state.communityChartView === 'prices' || state.communityChartView === 'power'
@@ -52,8 +69,15 @@ function mountManagerEntry(bridge, disposed) {
    keys.push('assets','profiles');
    return keys;
   }
+  if (state.page === 'sites' && !state.operationsPage && (siteRoute || state.site || state.inventory !== 'vehicles')) {
+   keys.push('assets');
+   // The list needs all channel definitions only when filtering by configuration.
+   if (!siteRoute && !state.site && state.filter !== 'all') keys.push('profiles');
+   return keys;
+  }
   keys.push('assets','profiles','users','roles','grants');
-  if (state.operationsPage === 'sessions' || state.page === 'sites' && state.site) keys.push('events','calendars');
+  if (state.operationsPage === 'sessions') keys.push('events','calendars');
+  else if (state.page === 'sites' && state.inventory === 'vehicles' && state.vehicleDetail && state.vehicleTab !== 'channels') keys.push('events');
   return keys;
  }
 
@@ -94,9 +118,7 @@ function mountManagerEntry(bridge, disposed) {
   need('recs');
   try {
    applyRows();
-   const keys = keysForView();
-   // A deep link names the site before the inventory has resolved.
-   if (siteRoute && !keys.includes('events')) keys.push('events','calendars');
+   const keys = keysForView(siteRoute);
    visibleKeys = new Set(keys);
    const entries = keys.map(need);
    const failedKey = keys.find(key => resources.get(key)?.error);
@@ -120,6 +142,37 @@ function mountManagerEntry(bridge, disposed) {
   }
   return false;
  }
+
+ function completeProfiles(site) {
+  return !!resources.get('profiles')?.value || site.assets.every(a => resources.get(profileKey(a.id))?.value !== undefined);
+ }
+ connection.siteProfilesKnown = completeProfiles;
+
+ function renderSiteProfiles() {
+  if (state.page !== 'sites' || !state.site || state.operationsPage || (!state.equipment && state.tab === 'deployment') || resources.get('profiles')?.value) return false;
+  const site = chosen();
+  if (!site || site.id !== state.site) return false;
+  const asset = site.assets.find(a => a.id === state.equipment);
+  const keys = (asset ? [asset] : site.assets).map(a => profileKey(a.id));
+  keys.forEach(key => visibleKeys.add(key));
+  const entries = keys.map(need);
+  if (entries.every(entry => entry.value !== undefined)) return false;
+  const failure = entries.find(entry => entry.error);
+  const status = failure ? '<p role="alert">Equipment telemetry: '+esc(failure.error.message)+'</p><button class="btn" data-retry-view>Try again</button>'
+   : '<p role="status">Loading equipment telemetry…</p>';
+  const title = asset ? asset.name : site.name;
+  const navigation = asset ? '<button class="btn text" data-action="back-to-equipment-list">'+esc(site.name)+' · Equipment</button>' : runtimeSiteSections(siteSections());
+  const settings = asset ? identityIcon('Equipment settings','edit-equipment','gear') : identityIcon('Edit site','edit-site');
+  const details = asset ? equipmentDetails(asset,site) : state.tab === 'summary'
+   ? '<p class="subtitle">'+esc(DomainForm.label(site.sourcePayload?.subtype || site.type))+' · '+site.assets.length+' equipment</p>'+energyIndicators('site',true,site)
+   : '';
+  app.innerHTML = managerWorkspaceHeader(false,null)+'<div class="shell"><main class="main site-main content"><div class="workspace">'+tree()
+   +'<div class="detail"><div class="sitehead"><h1>'+esc(title)+'</h1>'+settings+'</div>'+navigation+details+status+'</div></div></main></div>';
+  document.body.classList.remove('connecting');
+  void refreshEquipmentReporting();
+  return true;
+ }
+ document.addEventListener('change', event => { if (event.target.id === 'site-filter') render(); });
 
  document.addEventListener('click', event => {
   if (event.target.closest('[data-retry-view]')) {
@@ -162,18 +215,30 @@ function mountManagerEntry(bridge, disposed) {
    if (!disposed() && comm()) updateInventoryReviewIndicators(true);
   }
  }
- async function withConfiguration(open) {
-  const page = state.page, rec = comm()?.recId, generation = resources;
-  const keys = ['assets','profiles'];
+ async function withResources(keys, open) {
+  const page = state.page, rec = comm()?.recId, site = state.site, equipment = state.equipment, generation = resources;
   for (const key of keys) if (resources.get(key)?.error) resources.delete(key);
   const entries = keys.map(need);
   await Promise.all(entries.map(entry => entry.request));
-  if (disposed() || resources !== generation || page !== state.page || rec !== comm()?.recId) return;
+  if (disposed() || resources !== generation || page !== state.page || rec !== comm()?.recId || site !== state.site || equipment !== state.equipment) return;
   const failed = entries.find(entry => entry.error);
   if (failed) throw failed.error;
   applyRows();
   return open();
  }
+ const withConfiguration = open => withResources(['assets','profiles'], open);
+ const verifyPermission = checkPermission;
+ checkPermission = async (...args) => {
+  if (!person()?.id) {
+   const resolved = await withResources(['users','roles','grants'], () => person()?.id);
+   if (!resolved) throw Error('Could not verify the current account.');
+  }
+  return verifyPermission(...args);
+ };
+ const openSession = editSession;
+ editSession = (...args) => state.page === 'sites' && !state.operationsPage
+  ? withResources(['users','roles','grants','events','calendars'], () => openSession(...args))
+  : openSession(...args);
  const originalCharts = chartSettings;
  chartSettings = () => withConfiguration(originalCharts);
  const originalNotice = communityNotice;
@@ -185,5 +250,5 @@ function mountManagerEntry(bridge, disposed) {
  // Real data only, including the first render before the directory arrives.
  communities.splice(0);
  loadBackend = refresh;
- return {prepare};
+ return {prepare,renderSiteProfiles};
 }
