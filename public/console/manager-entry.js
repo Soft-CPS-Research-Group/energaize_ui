@@ -13,7 +13,12 @@ function mountManagerEntry(bridge, disposed) {
   if (resources.has(key)) return resources.get(key);
   const entry = {};
   resources.set(key, entry);
-  entry.request = readBackendResource(key).then(value => {
+  // Retry a timed-out catalogue read once while its screen is still open.
+  // Never retry a write, an authorization refusal, or a request from an old session.
+  entry.request = readBackendResource(key).catch(error => {
+   if (error.name !== 'TimeoutError' || disposed() || resources.get(key) !== entry || !visibleKeys.has(key)) throw error;
+   return readBackendResource(key);
+  }).then(value => {
    entry.value = value;
   }, error => {
    entry.error = error;
@@ -64,20 +69,27 @@ function mountManagerEntry(bridge, disposed) {
   else if (state.page === 'overview') heading = communityLabel(rec) || 'Overview';
   else if (state.page === 'sites') heading = 'Inventory';
   else if (state.page === 'admin') heading = 'Administration';
-  const status = error ? '<p role="alert">'+esc(error.message)+'</p><button class="btn" data-retry-view>Try again</button>'
-   : '<p role="status">Loading '+(state.page === 'overview' ? 'community data' : 'workspace data')+'…</p>';
   const list = select && hasDirectory ? '<div class="community-select-list">'+communities.map((c,i)=>
    '<button class="community-select-item" data-community="'+i+'"><strong>'+esc(communityLabel(c))+'</strong> '+esc(c.place)+'</button>').join('')+demoCommunityShortcut()+'</div>' : '';
   const accountError = invalidModel || resources.get('permissions')?.error;
-  const scorecard = !accountError && rec && state.page === 'overview' && !state.operationsPage ? energyIndicators('community',true) : '';
+  const showEnergy = !accountError && resources.get('permissions')?.value && rec?.recId === demflexCommunity
+   && state.page === 'overview' && !state.operationsPage && (!state.communityChartView || state.communityChartView === 'totals');
+  const loading = showEnergy ? 'site inventory' : state.page === 'overview' ? 'community data' : 'workspace data';
+  const status = error ? '<p role="alert">'+esc(error.message)+'</p><button class="btn" data-retry-view>Try again</button>'
+   : '<p role="status">Loading '+loading+'…</p>';
+  const scorecard = !showEnergy && !accountError && rec && state.page === 'overview' && !state.operationsPage ? energyIndicators('community',true) : '';
   const canShowSites = !accountError && rec && resources.get('sites')?.value && resources.get('permissions')?.value;
   const navigator = canShowSites && state.page === 'sites' ? tree() : '';
-  const content = '<h1>'+esc(heading)+'</h1>'+scorecard+list+status;
+  const content = showEnergy ? overview(true)+status : '<h1>'+esc(heading)+'</h1>'+scorecard+list+status;
   app.innerHTML = header+'<div class="shell"><main class="main content">'+(navigator ? '<div class="workspace">'+navigator+'<div class="detail">'+content+'</div></div>' : content)+'</main></div>';
   app.querySelector('[data-action="new-community"]')?.remove();
   document.body.classList.remove('connecting');
  }
 
+ function keysForError(key) {
+  return ({recs:'Community directory',sites:'Site inventory',assets:'Equipment',permissions:'Workspace permissions',
+   profiles:'Telemetry profiles',users:'People',roles:'Roles',grants:'Access grants',events:'Flexibility events',calendars:'Calendars'})[key];
+ }
  function prepare(siteRoute) {
   need('recs');
   try {
@@ -87,9 +99,9 @@ function mountManagerEntry(bridge, disposed) {
    if (siteRoute && !keys.includes('events')) keys.push('events','calendars');
    visibleKeys = new Set(keys);
    const entries = keys.map(need);
-   const failure = entries.find(entry => entry.error);
+   const failedKey = keys.find(key => resources.get(key)?.error);
    connection.loading = !entries.every(entry => entry.value !== undefined);
-   connection.error = failure?.error.message || null;
+   connection.error = failedKey ? keysForError(failedKey)+': '+resources.get(failedKey).error.message : null;
    if (!connection.loading) {
     if (comm() && state.page !== 'communities' && !requestedReviews) {
      requestedReviews = refreshConfigurationWork().then(() => {
@@ -98,7 +110,7 @@ function mountManagerEntry(bridge, disposed) {
     }
     return true;
    }
-   showPending(failure?.error);
+   showPending(connection.error ? {message:connection.error} : null);
   } catch (error) {
    invalidModel = true;
    connection.error = error.message;

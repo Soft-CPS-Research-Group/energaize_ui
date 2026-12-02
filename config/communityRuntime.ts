@@ -43,6 +43,7 @@ export function communityRuntime(): Plugin {
         const siteTabs=['summary','topology','assets','deployment','settings'];
         render=function(){
           if(environment.disposed())return;
+          const previousEnergy = app.querySelector('[data-community-energy]');
           const isDemo = state.page === 'demo' && bridge.demoCommunity;
           const ready = isDemo || !managerEntry || managerEntry.prepare(requestedSite);
           if(requestedSite&&ready&&!connection.loading&&!connection.error){
@@ -61,6 +62,12 @@ export function communityRuntime(): Plugin {
           const previousDemo = app.querySelector('[data-ermesinde-demo]');
           if(isDemo)demoEntry.renderDemo();
           else if(ready)workspaceRender();
+          const energy = app.querySelector('[data-community-energy]');
+          if(previousEnergy && energy && previousEnergy!==energy && energy.dataset.communityEnergy===previousEnergy.dataset.communityEnergy){
+            if(energy.dataset.communityCoverageSites===undefined)delete previousEnergy.dataset.communityCoverageSites;
+            else previousEnergy.dataset.communityCoverageSites=energy.dataset.communityCoverageSites;
+            energy.replaceWith(previousEnergy);
+          }
           const demo = app.querySelector('[data-ermesinde-demo]');
           if(demo){
             if(previousDemo)demo.replaceWith(previousDemo);

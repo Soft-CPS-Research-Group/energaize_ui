@@ -368,7 +368,7 @@ function IntervalCoverage({ communityId, sites, at, bucket, coverages, read, onS
 }
 
 export function CommunityEnergy({ communityId, sites, read = readJson, clearCache, onSite }: {
-  communityId: string; sites: CoverageSite[]; read?: typeof readJson; clearCache?: () => void; onSite: (id: string, view: CoverageDestination) => void;
+  communityId: string; sites?: CoverageSite[]; read?: typeof readJson; clearCache?: () => void; onSite: (id: string, view: CoverageDestination) => void;
 }) {
   const [visible, setVisible] = useState<Metric[]>(['grid-import', 'grid-export', 'solar-generation']);
   const series = useMemo(() => metrics.filter(metric => visible.includes(metric.id)).map(metric => {
@@ -385,6 +385,7 @@ export function CommunityEnergy({ communityId, sites, read = readJson, clearCach
     allowZoom: true,
     buttonLabel: 'Site coverage',
     renderDetail(result: MeasurementSeries, timestamp: number) {
+      if (!sites) return <p role="status">Site coverage is waiting for the site inventory.</p>;
       const rows = result.points.filter(point => Date.parse(point.timestamp) === timestamp && point.siteCoverage && visible.includes(point.channelId as Metric));
       const coverages = rows.flatMap(point => {
         const coverage = point.siteCoverage!;

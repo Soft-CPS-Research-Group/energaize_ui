@@ -138,18 +138,18 @@ siteGraph = function(site) {
     </section>
   </div>`;
 };
-overview = function() {
+overview = function(inventoryPending = false) {
   const community = comm();
   return `<header class="community-identity rec-community-banner">
     <div class="rec-banner-image" aria-hidden="true"><img src="/assets/mediterranean/login-community.webp" alt="" width="1536" height="1024" decoding="async"></div>
     <div class="rec-banner-title"><h1>${esc(communityLabel(community))}</h1>${community.place ? `<p>${esc(community.place)}</p>` : ''}</div>
-    <div class="identity-actions">${communityNotice()}${identityIcon('Edit community', 'edit-community-details')}</div>
+    <div class="identity-actions">${inventoryPending ? '' : communityNotice()+identityIcon('Edit community', 'edit-community-details')}</div>
   </header>
   <div class="energy-overview rec-overview">
     ${energyIndicators('community', true)}
     <section class="rec-overview-data" aria-labelledby="community-energy-title">
       <div class="sectionhead rec-section-heading"><h2 id="community-energy-title">Community energy</h2></div>
-      ${communityMeasurementViews()}
+      ${communityMeasurementViews(inventoryPending)}
     </section>
   </div>`;
 };
