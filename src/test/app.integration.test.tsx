@@ -822,13 +822,14 @@ describe("App integration", () => {
       renderApp("/app/community/demo/ermesinde?site=garden-house");
       const view = await communityScreen();
       expect(await view.findByRole("heading", { name: "Casa do Jardim" })).toBeVisible();
-      await user.click(view.getByRole("button", { name: "Inventory", exact: true }));
+      await user.click(view.getByRole("button", { name: "Inventory" }));
       expect(await view.findByRole("region", { name: "Inventory" })).toBeVisible();
-      expect(calls.filter(path => !path.startsWith("/community-api/api/identity/"))).toEqual([]);
+      expect(calls).toContain("/community-api/api/identity/me");
+      expect(calls.filter(path => path !== "/community-api/api/identity/me")).toEqual([]);
 
       await user.click(view.getByRole("button", { name: "Select community" }));
       const real = await view.findByRole("button", { name: /Connected community/ });
-      expect(calls.filter(path => !path.startsWith("/community-api/api/identity/"))).toEqual(["/community-api/api/recs/"]);
+      expect(calls.filter(path => path !== "/community-api/api/identity/me")).toEqual(["/community-api/api/recs/"]);
       await user.click(real);
       expect(await view.findByRole("heading", { name: "Connected community" })).toBeVisible();
       expect(calls).toContain("/community-api/api/sites/");
