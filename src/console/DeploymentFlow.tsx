@@ -1,3 +1,5 @@
+import { readJson } from "./readJson";
+export { readJson } from "./readJson";
 import { useEffect, useRef, useState } from "react";
 import {Radio} from "lucide-react";
 import { runtimeRequest } from "../api/runtimeApi";
@@ -89,14 +91,6 @@ export function useObservation<T>(
   return state?.key === key ? state : undefined;
 }
 
-export async function readJson<T>(
-  url: string,
-  signal: AbortSignal,
-): Promise<T> {
-  const response = await fetch(url, { signal, cache: "no-store" });
-  if (!response.ok) throw Error("Read failed (" + response.status + ")");
-  return response.json();
-}
 export async function feed(
   site: string,
   archive: boolean,

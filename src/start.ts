@@ -1,7 +1,11 @@
+import { currentAccount } from './api/identityApi';
+
 // Keep the initial status visible while Vite loads the application and its styles.
 async function start() {
+  const session = currentAccount().catch(() => null);
   try {
-    await import('./main');
+    const { mountApp } = await import('./main');
+    mountApp(session);
   } catch {
     const message = document.querySelector('#app-loading span');
     if (message) message.textContent = 'Could not load EnergAIze.';

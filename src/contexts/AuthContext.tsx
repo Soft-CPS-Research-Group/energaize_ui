@@ -11,12 +11,12 @@ interface AuthContextValue {
   refreshProfile:()=>Promise<void>;switchRole:(role:UserRole)=>Promise<void>;
 }
 const AuthContext=createContext<AuthContextValue|undefined>(undefined);
-export function AuthProvider({children}:{children:ReactNode}):JSX.Element{
+export function AuthProvider({children,initialSession}:{children:ReactNode;initialSession?:Promise<Session|null>}):JSX.Element{
   const [session,setSession]=useState<Session|null>(null);const [isLoading,setLoading]=useState(true);
   useEffect(()=>{let active=true;
     localStorage.removeItem(STORAGE_KEYS.session);sessionStorage.removeItem(STORAGE_KEYS.session);sessionStorage.removeItem('console-session-email');
-    currentAccount().then(value=>{if(active)setSession(value);}).catch(()=>{if(active)setSession(null);}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};
-  },[]);
+    (initialSession ?? currentAccount()).then(value=>{if(active)setSession(value);}).catch(()=>{if(active)setSession(null);}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};
+  },[initialSession]);
   const login=useCallback(async(payload:{email:string;password:string;remember:boolean})=>{const value=await authenticateWorkspace(payload.email,payload.password,payload.remember);setSession(value);return value;},[]);
   const logout=useCallback(async()=>{await identity('/logout','POST');setSession(null);sessionStorage.removeItem('console-session-email');},[]);
   const refreshProfile=useCallback(async()=>{setSession(await currentAccount());},[]);

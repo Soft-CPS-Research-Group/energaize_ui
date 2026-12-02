@@ -109,9 +109,12 @@ describe("App integration", () => {
   it("cycles dataset sorting through ascending, descending and original order", async () => {
     seedAiSession();
     const user = userEvent.setup();
+    let requestStarted!: () => void;
+    const started = new Promise<void>(resolve => { requestStarted = resolve; });
     let respond!: () => void;
     const pending = new Promise<void>(resolve => { respond = resolve; });
     server.use(http.get(`${JOB_ORCHESTRATOR_API_URL}/datasets`, async () => {
+      requestStarted();
       await pending;
       return HttpResponse.json([
         { name: "site10", format: "csv" },
@@ -121,6 +124,8 @@ describe("App integration", () => {
       ]);
     }));
     renderApp("/app/ai/datasets");
+    await started;
+    expect(await screen.findByRole("heading", { name: "Datasets" })).toBeVisible();
     expect(await screen.findByText("Loading datasets…")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "No datasets" })).not.toBeInTheDocument();
     respond();

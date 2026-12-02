@@ -1,8 +1,9 @@
 import { AuthTransitionProvider } from "./contexts/AuthTransitionContext";
 import { lazy, Suspense, useState, type ComponentType } from "react";
+import { deferredView } from "./components/ui/deferredView";
 import { EVChargingLoader } from "./components/ui/EVChargingLoader";
+import { TrainingListSkeleton } from "./components/training/TrainingListSkeleton";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
-import { CommunityConsoleEntry } from "./routes/CommunityConsoleEntry";
 import { ERMESINDE_DEMO_PATH } from "../config/communityConsolePaths";
 import { usesCommunityConsole } from "./routes/communityConsole";
 import { AppShell } from "./components/layout/AppShell";
@@ -13,7 +14,6 @@ import { PeoplePage } from "./pages/PeoplePage";
 import { AccountPage } from "./pages/AccountPage";
 import { CommunitiesPage } from "./pages/CommunitiesPage";
 import { LoginPage } from "./pages/LoginPage";
-import { LogsPage } from "./pages/LogsPage";
 import { NotificationsPage } from "./pages/NotificationsPage";
 import { KpiManagerWorkspacePage } from "./pages/KpiManagerWorkspacePage";
 import { KPI_LEGACY_REDIRECTS } from "./pages/kpi-manager/kpiSections";
@@ -24,6 +24,9 @@ import { AppIndexRedirect } from "./routes/AppIndexRedirect";
 import { AuthGuard, RoleGuard, RootRedirect } from "./routes/guards";
 import type { EnergyCommunity } from "./models/energy.model";
 import type { SelectedEquipment } from "./models/energy.selectedEquipment";
+
+const LogsPage = deferredView(() => import("./pages/LogsPage").then(module => module.LogsPage));
+const CommunityConsoleEntry = deferredView(() => import("./routes/CommunityConsoleEntry").then(module => module.CommunityConsoleEntry));
 
 function lazyPage(load: () => Promise<ComponentType>) {
     return lazy(async () => ({ default: await load() }));
@@ -43,7 +46,11 @@ const ConfigsPage = lazyPage(() => import("./pages/ai/ConfigsPage").then(module 
 const DatasetsPage = lazyPage(() => import("./pages/ai/DatasetsPage").then(module => module.DatasetsPage));
 const JobDetailPage = lazyPage(() => import("./pages/ai/JobDetailPage").then(module => module.JobDetailPage));
 const JobKpiComparePage = lazyPage(() => import("./pages/ai/JobKpiComparePage").then(module => module.JobKpiComparePage));
-const JobsPage = lazyPage(() => import("./pages/ai/JobsPage").then(module => module.JobsPage));
+const JobsPage = lazyPage(() => {
+    // Prepare the repeat navigation from the jobs list without holding the list open.
+    void import("./pages/ai/JobDetailPage").catch(() => {});
+    return import("./pages/ai/JobsPage").then(module => module.JobsPage);
+});
 const MapBuildings = lazy(() => import("./pages/community/CommunityMap/map"));
 
 function WorkspacePageOutlet(): JSX.Element {
@@ -126,7 +133,7 @@ function AppRoutes(): JSX.Element {
                                 <Route path="jobs" element={<JobsPage />} />
                                 <Route path="jobs/compare" element={<JobKpiComparePage />} />
                                 <Route path="jobs/:jobId" element={<JobDetailPage />} />
-                                <Route path="datasets" element={<DatasetsPage />} />
+                                <Route path="datasets" element={<Suspense fallback={<TrainingListSkeleton kind="datasets" />}><DatasetsPage /></Suspense>} />
                                 <Route path="configs" element={<ConfigsPage />} />
                                 <Route path="deploy/*" element={<Navigate to="/app/ai/jobs" replace />} />
                             </Route>

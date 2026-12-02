@@ -1,6 +1,7 @@
+import { deferredView } from '../components/ui/deferredView';
 import { useEffect, useRef, useState } from 'react';
 import {History, Moon, Sun} from 'lucide-react';
-import {ActivityPanel,type ActivityScope} from './ActivityPanel';
+import type { ActivityScope } from './ActivityPanel';
 import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -15,27 +16,22 @@ import './community-shell.css';
 import recOverviewCss from './rec-overview.css?inline';
 import { EVChargingLoader } from '../components/ui/EVChargingLoader';
 import { AUTH_SCENE_STORAGE_KEY } from '../constants';
-import { MeasurementChart, type MeasurementChartProps } from './MeasurementChart';
-import { MeasurementWorkspace, type MeasurementWorkspaceProps } from './MeasurementWorkspace';
+import type { MeasurementChartProps } from './MeasurementChart';
+import type { MeasurementWorkspaceProps } from './MeasurementWorkspace';
 import { createWorkspaceEnvironment } from './runtime-environment';
 import { ermesindeCommunity } from './ermesindeDemoData';
-import { ErmesindeDemoContent } from './ErmesindeDemoWorkspace';
 import demoCss from './ermesinde-demo.css?inline';
 import { mountWorkspace } from 'virtual:community-runtime';
 import baseCss from 'virtual:community-styles';
 import calendarCss from 'react-day-picker/style.css?inline';
 import telemetryCss from './telemetry.css?inline';
-import { PerceptaSetup } from './PerceptaSetup';
-import { RuntimePanel } from './RuntimePanel';
-import {CommunityMarketPrice, HouseEnergy} from './HouseEnergy';
+
+
 import { CommunityEnergy, CommunitySensors, recentCommunitySensorPath } from './CommunityEnergy';
-import { readJson } from './DeploymentFlow';
-import { DeploymentWorkspace } from './DeploymentWorkspace';
+import { readJson } from './readJson';
 import deploymentCss from './deployment.css?inline';
-import { FlexibilityCalendar, type CalendarEquipment } from './FlexibilityCalendar';
+import type { CalendarEquipment } from './FlexibilityCalendar';
 import availabilityCss from './flexibility-calendar.css?inline';
-import { ResidentServices } from './ResidentServices';
-import { SiteEnergySummary } from './SiteEnergySummary';
 import runtimeCss from './runtime.css?inline';
 import perceptaCss from './percepta.css?inline';
 import messagesCss from './percepta-messages.css?inline';
@@ -43,6 +39,19 @@ import presentationCss from './presentation.css?inline';
 import experienceCss from './experience.css?inline';
 import mediterraneanCss from './mediterranean.css?inline';
 import loaderCss from '../components/ui/EVChargingLoader.css?inline';
+
+const ActivityPanel = deferredView(() => import('./ActivityPanel').then(module => module.ActivityPanel));
+const MeasurementChart = deferredView(() => import('./MeasurementChart').then(module => module.MeasurementChart));
+const MeasurementWorkspace = deferredView(() => import('./MeasurementWorkspace').then(module => module.MeasurementWorkspace));
+const ErmesindeDemoContent = deferredView(() => import('./ErmesindeDemoWorkspace').then(module => module.ErmesindeDemoContent));
+const PerceptaSetup = deferredView(() => import('./PerceptaSetup').then(module => module.PerceptaSetup));
+const RuntimePanel = deferredView(() => import('./RuntimePanel').then(module => module.RuntimePanel));
+const DeploymentWorkspace = deferredView(() => import('./DeploymentWorkspace').then(module => module.DeploymentWorkspace));
+const FlexibilityCalendar = deferredView(() => import('./FlexibilityCalendar').then(module => module.FlexibilityCalendar));
+const ResidentServices = deferredView(() => import('./ResidentServices').then(module => module.ResidentServices));
+const SiteEnergySummary = deferredView(() => import('./SiteEnergySummary').then(module => module.SiteEnergySummary));
+const CommunityMarketPrice = deferredView(() => import('./HouseEnergy').then(module => module.CommunityMarketPrice));
+const HouseEnergy = deferredView(() => import('./HouseEnergy').then(module => module.HouseEnergy));
 
 const communityConsoleStyles = [deploymentCss,baseCss,calendarCss,telemetryCss,presentationCss,runtimeCss,experienceCss,loaderCss,mediterraneanCss,profileCss,perceptaCss,messagesCss,availabilityCss,recOverviewCss,demoCss].join('\n')
   .replaceAll(':root', ':host').replace(/\bbody\b(?=[\s.{:#])/g, '.console-root');
