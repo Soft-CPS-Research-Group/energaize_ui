@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { MemoryRouter, useNavigate } from "react-router-dom";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { JOB_ORCHESTRATOR_API_URL } from "../api/client";
@@ -15,7 +15,9 @@ import { server } from "./server";
 
 function HistoryBack() {
   const navigate = useNavigate();
-  return <button onClick={() => navigate(-1)}>Browser back</button>;
+  const { pathname, search } = useLocation();
+  return <><button onClick={() => navigate(-1)}>Browser back</button>
+    <output aria-label="Current route">{pathname}{search}</output></>;
 }
 
 function renderApp(initialRoute: string, withHistoryBack = false) {
@@ -811,6 +813,151 @@ describe("App integration", () => {
     return within(document.querySelector('[data-community-workspace]')!.shadowRoot! as unknown as HTMLElement);
   }
 
+  it("opens DEMFLEX and lets the manager enter Inventory while site and permission requests are pending", async () => {
+    const { recs } = useCommunityBackendFixture();
+    // The energy chart uses DEMFLEX's registered ID to select the community archive.
+    const demflex = { ...recs[0], id: "51ddd34d-99d0-5bf4-b4df-0e851292c167", name: "DEMFLEX Operacional" };
+    recs.push(demflex);
+    seedCommunitySession("rec_manager");
+    sessionStorage.setItem("console-community", demflex.id);
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    server.use(
+      http.get("*/community-api/api/sites/", async () => {
+        await pending;
+        return HttpResponse.json([{ id: "owned-site", name: "RH01", site_type: "residential", assigned_rec_id: demflex.id, external_references: [] }]);
+      }),
+      http.get("*/community-api/api/identity/permissions", async () => {
+        await pending;
+        return HttpResponse.json({ read_site: ["owned-site"] });
+      }),
+      http.get("*/telemetry-api/api/measurements/communities/:id/energy/:metric/series", async () => {
+        await pending;
+        return HttpResponse.json({ points: [], sources: [] });
+      }),
+      http.get("*/community-api/api/recs/:id/kpi-scorecard", () => HttpResponse.json({}, { status: 404 }))
+    );
+    const requests: string[] = [];
+    const record = ({ request }: { request: Request }) => requests.push(new URL(request.url).pathname);
+    server.events.on("request:start", record);
+    try {
+      renderApp("/app/community/dashboard");
+      await communityScreen();
+      const workspace = document.querySelector("[data-community-workspace]")!.shadowRoot!;
+      const view = within(workspace.getElementById("app")!);
+      expect(await view.findByRole("heading", { name: "DEMFLEX" })).toBeVisible();
+      const nav = within(view.getByRole("navigation", { name: "Primary navigation" }));
+      expect(nav.getByRole("button", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+      expect(view.queryByText("RH01")).not.toBeInTheDocument();
+      expect(view.queryByText(/Simulated data|No sites registered|Living Lab|São Mamede/i)).not.toBeInTheDocument();
+      const edit = view.queryByRole("button", { name: "Edit community" });
+      if (edit) expect(edit).toBeDisabled();
+      for (const path of [
+        "/community-api/api/users/", "/access-api/api/roles/", "/access-api/api/grants/",
+        "/telemetry-api/api/telemetry-profiles/", "/flexibility-api/api/flexibility-events/", "/flexibility-api/api/calendars/"
+      ]) expect(requests).not.toContain(path);
+
+      await userEvent.click(nav.getByRole("button", { name: "Inventory" }));
+      await act(async () => release());
+      expect(await view.findByRole("heading", { name: "Inventory" })).toBeVisible();
+      expect(await view.findByRole("button", { name: "RH01" })).toBeVisible();
+    } finally {
+      release();
+      server.events.removeListener("request:start", record);
+    }
+  });
+
+  it("updates the inventory URL immediately and preserves the DEMFLEX chart when a late inventory response arrives", async () => {
+    const { recs } = useCommunityBackendFixture();
+    const id = "51ddd34d-99d0-5bf4-b4df-0e851292c167";
+    recs.push({ ...recs[0], id, name: "DEMFLEX Operacional" });
+    seedCommunitySession("rec_manager");
+    sessionStorage.setItem("console-community", id);
+    let releaseProfiles!: () => void;
+    const pending = new Promise<void>(resolve => { releaseProfiles = resolve; });
+    const profilesRequested = vi.fn();
+    let profilesDelivered!: () => void;
+    const delivered = new Promise<void>(resolve => { profilesDelivered = resolve; });
+    const profilePath = "/telemetry-api/api/telemetry-profiles/";
+    const onResponse = ({ request }: { request: Request }) => {
+      if (new URL(request.url).pathname === profilePath) profilesDelivered();
+    };
+    server.events.on("response:mocked", onResponse);
+    server.use(
+      http.get("*" + profilePath, async () => {
+        profilesRequested();
+        await pending;
+        return HttpResponse.json([]);
+      }),
+      http.get("*/telemetry-api/api/measurements/communities/:id/energy/:metric/series", () => HttpResponse.json({ points: [], sources: [] })),
+      http.get("*/community-api/api/recs/:id/kpi-scorecard", () => HttpResponse.json({}, { status: 404 }))
+    );
+    try {
+      renderApp("/app/community/dashboard", true);
+      const view = await communityScreen();
+      const shadow = document.querySelector("[data-community-workspace]")!.shadowRoot!;
+      const chart = () => shadow.querySelector("[data-community-energy]");
+      await waitFor(() => expect(chart()).not.toBeNull());
+      await userEvent.click(view.getByRole("button", { name: "Inventory", exact: true }));
+      await waitFor(() => expect(profilesRequested).toHaveBeenCalledOnce());
+      expect(screen.getByLabelText("Current route")).toHaveTextContent("/app/community/inventory");
+      await userEvent.click(screen.getByRole("button", { name: "Browser back" }));
+      await waitFor(() => expect(chart()).not.toBeNull());
+      expect(screen.getByLabelText("Current route")).toHaveTextContent("/app/community/dashboard");
+      const visibleChart = chart();
+      await act(async () => {
+        releaseProfiles();
+        await delivered;
+        // Let fetch decode the delivered body and run the resource completion handler.
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+      expect(chart()).toBe(visibleChart);
+      expect(screen.getByLabelText("Current route")).toHaveTextContent("/app/community/dashboard");
+    } finally {
+      releaseProfiles();
+      server.events.removeListener("response:mocked", onResponse);
+    }
+  });
+
+  it.each([
+    { user_id: "another-user", role: "rec_manager" },
+    { user_id: "manager", role: "prosumer" }
+  ])("closes the live manager view when permissions belong to $user_id with role $role", async permissions => {
+    useCommunityBackendFixture();
+    seedMockSession({ id: "manager", email: "rec@energaize.io", name: "REC Manager", role: "rec_manager", remember: true });
+    server.use(http.get("*/community-api/api/identity/permissions", () => HttpResponse.json({ ...permissions, read_site: ["owned-site"] })));
+    renderApp("/app/community/dashboard");
+    const view = await communityScreen();
+    expect(await view.findByRole("alert")).toHaveTextContent(/permissions|session|sign in/i);
+    expect(view.queryByRole("button", { name: "My connected home", exact: true })).not.toBeInTheDocument();
+    expect(view.queryByRole("button", { name: "Edit community" })).not.toBeInTheDocument();
+  });
+
+  it("publishes pending configuration reviews on the first inventory visit", async () => {
+    useCommunityBackendFixture();
+    seedCommunitySession("rec_manager");
+    let releaseReviews!: () => void;
+    const pending = new Promise<void>(resolve => { releaseReviews = resolve; });
+    server.use(
+      http.get("*/telemetry-api/api/measurements/communities/rec-live/energy/equipment-reporting/series", () => HttpResponse.json([])),
+      http.get("*/community-api/api/configuration-reviews", async () => {
+        await pending;
+        return HttpResponse.json([{ id: "review", rec_id: "rec-live", site_id: "owned-site", status: "pending" }]);
+      })
+    );
+    try {
+      renderApp("/app/community/inventory");
+      const view = await communityScreen();
+      const site = await view.findByRole("button", { name: "My connected home", exact: true });
+      await act(async () => releaseReviews());
+      await waitFor(() => expect(site).toHaveAttribute("aria-description", expect.stringContaining("1 inventory change awaiting review")));
+      expect(view.getByRole("button", { name: "Another member’s home", exact: true }))
+        .not.toHaveAttribute("aria-description", expect.stringContaining("awaiting review"));
+    } finally {
+      releaseReviews();
+    }
+  });
+
   it("opens Ermesinde directly without real data and loads it only when switching to a real community", async () => {
     useCommunityBackendFixture();
     seedCommunitySession("rec_manager");
@@ -820,7 +967,9 @@ describe("App integration", () => {
     try {
       const user = userEvent.setup();
       renderApp("/app/community/demo/ermesinde?site=garden-house");
-      const view = await communityScreen();
+      await communityScreen();
+      const workspace = document.querySelector("[data-community-workspace]")!.shadowRoot!;
+      const view = within(workspace.getElementById("app")!);
       expect(await view.findByRole("heading", { name: "Casa do Jardim" })).toBeVisible();
       await user.click(view.getByRole("button", { name: "Inventory" }));
       expect(await view.findByRole("region", { name: "Inventory" })).toBeVisible();
@@ -832,9 +981,7 @@ describe("App integration", () => {
       expect(calls.filter(path => path !== "/community-api/api/identity/me")).toEqual(["/community-api/api/recs/"]);
       await user.click(real);
       expect(await view.findByRole("heading", { name: "Connected community" })).toBeVisible();
-      expect(calls).toContain("/community-api/api/sites/");
-      expect(calls).toContain("/telemetry-api/api/telemetry-profiles/");
-      expect(calls).toContain("/community-api/api/identity/permissions");
+      await waitFor(() => expect(calls).toContain("/community-api/api/sites/"));
     } finally {
       server.events.removeListener("request:start", record);
     }

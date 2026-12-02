@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
-export const communityModules = ['inventory-model', 'app', 'inventory-ui', 'people-model', 'people-ui', 'backend-client', 'connected-ui', 'telemetry-ui', 'domain-form', 'operations-ui', 'price-rules', 'community-charts', 'workspace-refinement', 'equipment-wizard', 'runtime-ui', 'experience-ui', 'product-art', 'flexibility-calendar', 'flexibility-planning', 'community-management', 'mediterranean-scenes', 'mediterranean-ui', 'percepta-demo', 'ermesinde-entry'];
+export const communityModules = ['inventory-model', 'app', 'inventory-ui', 'people-model', 'people-ui', 'backend-client', 'connected-ui', 'telemetry-ui', 'domain-form', 'operations-ui', 'price-rules', 'community-charts', 'workspace-refinement', 'equipment-wizard', 'runtime-ui', 'experience-ui', 'product-art', 'flexibility-calendar', 'flexibility-planning', 'community-management', 'mediterranean-scenes', 'mediterranean-ui', 'percepta-demo', 'ermesinde-entry', 'manager-entry'];
 const exportsByFile: Record<string, string> = {'inventory-model':'InventoryModel','people-model':'PeopleModel','backend-client':'ConsoleBackend','domain-form':'DomainForm','price-rules':'PriceRules'};
 
 /** Compile the existing workspace into a normal module, inside the React app.
@@ -38,16 +38,20 @@ export function communityRuntime(): Plugin {
         userMenu=()=>state.userOpen?'<div data-shared-user-menu></div>':'';
         const workspaceRender=render;
         const demoEntry=mountDemoEntry(bridge, environment.disposed);
+        const managerEntry=bridge.session.role==='rec_manager'?mountManagerEntry(bridge, environment.disposed):null;
         let requestedSite=null;
         const siteTabs=['summary','topology','assets','deployment','settings'];
         render=function(){
           if(environment.disposed())return;
-          if(requestedSite&&!connection.loading&&!connection.error){
+          const isDemo = state.page === 'demo' && bridge.demoCommunity;
+          const ready = isDemo || !managerEntry || managerEntry.prepare(requestedSite);
+          if(requestedSite&&ready&&!connection.loading&&!connection.error){
             const {site,tab,equipment,deviceTab}=requestedSite;
             requestedSite=null;
             const index=communities.findIndex(c=>c.sites.some(s=>s.id===site));
             if(index!==-1){
               state.community=index;
+              sessionStorage.setItem('console-community',communities[index].recId);
               state.site=site;
               state.tab=siteTabs.includes(tab)?tab:'summary';
               state.equipment=chosen().assets.some(asset=>asset.id===equipment)?equipment:null;
@@ -55,9 +59,8 @@ export function communityRuntime(): Plugin {
             }
           }
           const previousDemo = app.querySelector('[data-ermesinde-demo]');
-          const isDemo = state.page === 'demo' && bridge.demoCommunity;
           if(isDemo)demoEntry.renderDemo();
-          else workspaceRender();
+          else if(ready)workspaceRender();
           const demo = app.querySelector('[data-ermesinde-demo]');
           if(demo){
             if(previousDemo)demo.replaceWith(previousDemo);
@@ -66,11 +69,12 @@ export function communityRuntime(): Plugin {
             ));
           }
           bridge.onRoute(workspacePath());
-          if(isDemo || !connection.loading)bridge.onReady?.();
+          if(isDemo || managerEntry || !connection.loading)bridge.onReady?.();
         };
         function workspacePath(){
-          if(!state.loggedIn||connection.loading||connection.error||state.page==='demo')return null;
-          if(person().role!=='manager')return '/app/community/'+(state.personalAsset?(availableAssets().find(a=>a.id===state.personalAsset)?.asset_type==='ev'?'vehicles':'equipment'):state.operationsPage==='sessions'?'flexibility':({sites:'equipment',vehicles:'vehicles'}[state.personalPage]||'dashboard'));
+          if(state.page==='demo'||requestedSite)return null;
+          if(!managerEntry&&(!state.loggedIn||connection.loading||connection.error))return null;
+          if(!managerEntry&&person().role!=='manager')return '/app/community/'+(state.personalAsset?(availableAssets().find(a=>a.id===state.personalAsset)?.asset_type==='ev'?'vehicles':'equipment'):state.operationsPage==='sessions'?'flexibility':({sites:'equipment',vehicles:'vehicles'}[state.personalPage]||'dashboard'));
           if(state.operationsPage)return '/app/community/'+(state.operationsPage==='sessions'?'flexibility':'contracts');
           if(state.page==='sites'&&state.site){
             const query=new URLSearchParams({site:state.site,tab:state.tab});
@@ -107,7 +111,7 @@ export function communityRuntime(): Plugin {
             if(part==='insights')state.page='overview';
           }
           if(part==='topology')state.view='topology';
-          if(state.page!=='demo')demoEntry.loadLiveWorkspace();
+          if(state.page!=='demo'&&!managerEntry)demoEntry.loadLiveWorkspace();
           render();
         }
         setPath(bridge.path);

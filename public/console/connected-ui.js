@@ -8,15 +8,36 @@ async function checkPermission(kind,id,action='manage'){
  const answer=await B.request('access','/api/access/check?'+new URLSearchParams({user_id:person().id,scope_type:kind,scope_id:id,action,resource_type:kind}));
  if(!answer.allowed)throw Error('You no longer have permission for this resource.');return answer;
 }
+const backendResources={
+ recs:['community','/api/recs/'], sites:['community','/api/sites/'], assets:['community','/api/assets/'],
+ users:['community','/api/users/'], profiles:['telemetry','/api/telemetry-profiles/'],
+ roles:['access','/api/roles/'], grants:['access','/api/grants/'], permissions:['community','/api/identity/permissions'],
+ events:['flexibility','/api/flexibility-events/'], calendars:['flexibility','/api/calendars/']
+};
+async function readBackendResource(key){
+ const [service,path]=backendResources[key];
+ try{
+  const result=await B.request(service,path,'GET',undefined,key==='profiles'?AbortSignal.timeout(45000):undefined);
+  connection.status[service]='Connected';
+  return result;
+ }catch(error){connection.status[service]=error.message;throw error;}
+}
 async function loadBackend(){
  const selected=sessionStorage.getItem('console-community')||communities[state.community]?.recId;
- const tasks={recs:['community','/api/recs/'],sites:['community','/api/sites/'],assets:['community','/api/assets/'],users:['community','/api/users/'],profiles:['telemetry','/api/telemetry-profiles/'],roles:['access','/api/roles/'],grants:['access','/api/grants/'],events:['flexibility','/api/flexibility-events/'],calendars:['flexibility','/api/calendars/']};
- const result={};await Promise.all(Object.entries(tasks).map(async([key,[service,path]])=>{try{result[key]=await B.request(service,path,'GET',undefined,key==='profiles'?AbortSignal.timeout(45000):undefined);connection.status[service]='Connected';}catch(e){connection.status[service]=e.message;throw e;}}));
+ const result={};await Promise.all(Object.keys(backendResources).map(async key=>{result[key]=await readBackendResource(key);}));
+ applyBackendModel(result,selected);
+ connection.loading=false;connection.error=null;document.body.classList.remove('connecting');render();
+}
+function applyBackendModel(result,selected,managerSession){
+ const account=window.AppBridge?.session, effective=result.permissions;
+ if(account && ((effective.role && effective.role!==account.role) || (account.id && effective.user_id && account.id!==effective.user_id)))
+  throw Error('Your workspace permissions have changed. Sign out and sign in again.');
  connection.raw=result;
  const managers=new Set(result.roles.filter(r=>r.role_name==='rec_manager').map(r=>r.role_id||r.id)),today=P.today();
  const managerIds=new Set(result.grants.filter(g=>managers.has(g.role_id)&&g.grant_status==='active'&&g.validity.start<=today&&today<=g.validity.end).map(g=>g.user_id));
  communities.splice(0,communities.length,...B.model(result.recs,result.sites,result.assets,result.profiles));
- people.splice(0,people.length,...result.users.map(u=>({...u,role:managerIds.has(u.id)?'manager':'member'})));
+ const members=managerSession ? [{...managerSession,id:managerSession.id || result.permissions.user_id || null,role:'manager',rec_memberships:[],site_accesses:[],asset_ownerships:[]}] : result.users.map(u=>({...u,role:managerIds.has(u.id)?'manager':'member'}));
+ people.splice(0,people.length,...members);
  demoVehicles.splice(0,demoVehicles.length,...result.assets.filter(a=>a.asset_type==='ev').map(a=>({id:a.id,name:a.data.name,asset_type:'ev',site_id:null,capacity:a.data.battery_capacity_kwh,sourcePayload:a.data})));
  for(const c of communities)c.vehicles=demoVehicles.filter(a=>people.some(u=>u.rec_memberships.some(m=>m.rec_id===c.recId&&m.membership_status==='active')&&u.asset_ownerships.some(o=>o.energy_asset_id===a.id)));
  state.community=Math.max(0,communities.findIndex(c=>c.recId===selected));
@@ -26,10 +47,8 @@ async function loadBackend(){
  state.loggedIn=!!current;state.personId=current?.id||null;
  connection.permissions.clear();
  if(current){
-  const effective=await B.request('community','/api/identity/permissions');
   for(const kind of ['site','asset'])for(const action of ['read','manage','control','request'])for(const id of effective[action+'_'+kind]||[])connection.permissions.set(permissionKey(kind,id,action),true);
  }
- connection.loading=false;connection.error=null;document.body.classList.remove('connecting');render();
 }
 availableSites=function(u=person()){return peopleCatalog().sites.filter(s=>P.sitePermission(u,s.id)&&(u.id!==state.personId||connection.permissions.get(permissionKey('site',s.id,'read'))===true));};
 availableAssets=function(u=person()){return peopleCatalog().assets.filter(a=>P.assetPermission(u,a)&&(u.id!==state.personId||connection.permissions.get(permissionKey('asset',a.id,'read'))===true));};
