@@ -43,7 +43,7 @@ async function chartSettings(){const c=comm(),defs=await operationSchemas('commu
 // DEMFLEX uses RH01’s verified OMIE archive for its market-reference view.
 const demflexCommunity = '51ddd34d-99d0-5bf4-b4df-0e851292c167';
 const demflexMarketSite = 'ab7a6c88-f6fb-50a9-8c87-332ba47f6d2a';
-function communityMeasurementViews() {
+function communityMeasurementViews(inventoryPending = false) {
  const community=comm(), energyCoverage=community.recId===demflexCommunity;
  const marketSite=energyCoverage?scoped().find(site=>site.id===demflexMarketSite):undefined;
  const totals=totalChannels();
@@ -55,7 +55,7 @@ function communityMeasurementViews() {
  if(energyCoverage && (view==='totals'||view==='sensors')){
   const sites=scoped().map(site=>({id:site.id,name:site.name,zeroExport:site.sourcePayload?.external_references?.some(reference=>reference.system==='energaize-grid-export'&&reference.identifier==='assumed-zero')}));
   const slot = view === 'totals' ? 'data-community-energy' : 'data-community-sensors';
-  return nav+`<div ${slot}="${esc(community.recId)}" data-community-coverage-sites="${esc(JSON.stringify(sites))}"></div>`;
+  return nav+`<div ${slot}="${esc(community.recId)}" ${inventoryPending ? '' : 'data-community-coverage-sites="'+esc(JSON.stringify(sites))+'"'}></div>`;
  }
  if(view==='prices' && marketSite){
   const source=perceptaHouseArchive(marketSite,marketSite.assets);

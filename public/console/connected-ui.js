@@ -17,7 +17,8 @@ const backendResources={
 async function readBackendResource(key){
  const [service,path]=backendResources[key];
  try{
-  const result=await B.request(service,path,'GET',undefined,key==='profiles'?AbortSignal.timeout(45000):undefined);
+  const largeCatalogue=['profiles','sites','assets'].includes(key);
+  const result=await B.request(service,path,'GET',undefined,largeCatalogue?AbortSignal.timeout(45000):undefined);
   connection.status[service]='Connected';
   return result;
  }catch(error){connection.status[service]=error.message;throw error;}

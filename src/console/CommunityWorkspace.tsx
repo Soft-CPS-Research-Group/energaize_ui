@@ -78,6 +78,7 @@ export function CommunityWorkspace(): JSX.Element {
     shadow.replaceChildren(sheet,body);
     const roots=new Map<HTMLElement,Root>();
     const settledCommunityCharts = new WeakSet<HTMLElement>();
+    const chartSiteCatalogues = new WeakMap<HTMLElement,string | undefined>();
     const chartCache = new Map<string, { at: number; data: unknown }>();
     const chartRequests = new Map<string, Promise<unknown>>();
     const chartLifetime = new AbortController();
@@ -144,16 +145,19 @@ export function CommunityWorkspace(): JSX.Element {
         root.render(<SiteEnergySummary inputs={JSON.parse(node.dataset.siteEnergySummary!)} read={readChart}/>);
       });
       shadow.querySelectorAll<HTMLElement>('[data-community-energy],[data-community-market-site],[data-community-sensors]').forEach(node=>{
-        if(roots.has(node)){
+        const siteCatalogue=node.dataset.communityCoverageSites;
+        const updateSites=node.dataset.communityEnergy && chartSiteCatalogues.get(node)!==siteCatalogue;
+        if(roots.has(node) && !updateSites){
           if(!settledCommunityCharts.has(node) && node.querySelector('[data-measurements-settled]')){
             settledCommunityCharts.add(node);
             node.dispatchEvent(new CustomEvent('community-measurements-settled',{bubbles:true}));
           }
           return;
         }
-        const root=createRoot(node);roots.set(node,root);
+        const root=roots.get(node) || createRoot(node);roots.set(node,root);
+        chartSiteCatalogues.set(node,siteCatalogue);
         root.render(node.dataset.communityEnergy
-          ? <CommunityEnergy communityId={node.dataset.communityEnergy} sites={JSON.parse(node.dataset.communityCoverageSites || '[]')} onSite={openReadingDetails} read={readChart} clearCache={clearChartCache}/>
+          ? <CommunityEnergy communityId={node.dataset.communityEnergy} sites={siteCatalogue ? JSON.parse(siteCatalogue) : undefined} onSite={openReadingDetails} read={readChart} clearCache={clearChartCache}/>
           : node.dataset.communitySensors
           ? <CommunitySensors communityId={node.dataset.communitySensors} sites={JSON.parse(node.dataset.communityCoverageSites || '[]')} onSite={openReadingDetails} read={readChart} clearCache={clearChartCache}/>
           : <CommunityMarketPrice siteId={node.dataset.communityMarketSite!} siteName={node.dataset.communityMarketName!} read={readChart} clearCache={clearChartCache}

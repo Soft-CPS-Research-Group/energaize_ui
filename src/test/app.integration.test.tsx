@@ -867,6 +867,61 @@ describe("App integration", () => {
     }
   });
 
+  it("plots DEMFLEX energy before the site catalogue and adds site coverage without loading the curves again", async () => {
+    const { recs } = useCommunityBackendFixture();
+    const id = "51ddd34d-99d0-5bf4-b4df-0e851292c167";
+    recs.push({ ...recs[0], id, name: "DEMFLEX Operacional" });
+    seedCommunitySession("rec_manager");
+    sessionStorage.setItem("console-community", id);
+    let releaseSites!: () => void;
+    const catalogue = new Promise<void>(resolve => { releaseSites = resolve; });
+    const base = `*/telemetry-api/api/measurements/communities/${id}/energy/`;
+    const timestamp = new Date(Math.floor(Date.now() / 900000) * 900000 - 900000).toISOString();
+    const solar = vi.fn(() => HttpResponse.json({
+      sources: [{ site_id: "owned-site", channel_id: "pv-1", status: "linked" }, { site_id: "other-site", channel_id: "pv-2", status: "linked" }],
+      points: [{ id: "solar", timestamp, value: null, observed_subtotal_kwh: 2.5, contributor_ids: ["pv-2"] }]
+    }));
+    const grid = vi.fn(() => HttpResponse.json({ points: [{
+      timestamp, grid_import_kwh: 4, grid_export_kwh: 1, estimated_shared_kwh: 1, reporting_sites: 2, expected_sites: 2, generated: false
+    }] }));
+    server.use(
+      http.get("*/community-api/api/sites/", async () => {
+        await catalogue;
+        const house = { site_type: "residential", assigned_rec_id: id, external_references: [] };
+        return HttpResponse.json([{ ...house, id: "owned-site", name: "RH01" }, { ...house, id: "other-site", name: "RH02" }]);
+      }),
+      http.get(base + "solar-generation/series", solar),
+      http.get(base + "grid-balance/series", grid),
+      http.get(base + "equipment-reporting/series", () => HttpResponse.json([])),
+      http.get("*/community-api/api/recs/:id/kpi-scorecard", () => HttpResponse.json({}, { status: 404 }))
+    );
+    try {
+      renderApp("/app/community/dashboard");
+      await communityScreen();
+      const workspace = document.querySelector("[data-community-workspace]")!.shadowRoot!;
+      const view = within(workspace.getElementById("app")!);
+      const chart = await view.findByRole("region", { name: "Community energy chart" });
+      await waitFor(() => {
+        expect(solar).toHaveBeenCalledOnce();
+        expect(grid).toHaveBeenCalledOnce();
+        expect(chart).toHaveAttribute("data-measurements-settled", "true");
+      });
+      fireEvent.click(within(chart).getByRole("button", { name: "Site coverage" }));
+      expect(within(chart).getByText(/coverage is waiting for the site inventory/i)).toBeInTheDocument();
+      expect(chart.querySelector(".telemetry-interval-details button")).toBeNull();
+
+      await act(async () => releaseSites());
+      const missingSite = await within(chart).findByText("RH01", { selector: "button" });
+      expect(workspace.querySelector('[aria-label="Community energy chart"]')).toBe(chart);
+      expect(missingSite).toBeEnabled();
+      expect(missingSite.closest('[aria-label="Site coverage for selected interval"]')).toHaveTextContent("1 of 2 sites reporting");
+      expect(solar).toHaveBeenCalledOnce();
+      expect(grid).toHaveBeenCalledOnce();
+    } finally {
+      releaseSites();
+    }
+  });
+
   it("updates the inventory URL immediately and preserves the DEMFLEX chart when a late inventory response arrives", async () => {
     const { recs } = useCommunityBackendFixture();
     const id = "51ddd34d-99d0-5bf4-b4df-0e851292c167";
@@ -931,6 +986,34 @@ describe("App integration", () => {
     expect(await view.findByRole("alert")).toHaveTextContent(/permissions|session|sign in/i);
     expect(view.queryByRole("button", { name: "My connected home" })).not.toBeInTheDocument();
     expect(view.queryByRole("button", { name: "Edit community" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { failure: "timeout", attempts: 2 },
+    { failure: "forbidden", attempts: 1 }
+  ])("limits retries when the site catalogue responds with $failure", async ({ failure, attempts }) => {
+    useCommunityBackendFixture();
+    seedCommunitySession("rec_manager");
+    const fetchResource = globalThis.fetch;
+    const readSites = vi.fn();
+    const transport = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path = new URL(input instanceof Request ? input.url : String(input), location.origin).pathname;
+      if (path !== "/community-api/api/sites/") return fetchResource(input, init);
+      readSites(init?.method);
+      if (failure === "timeout") throw new DOMException("Site catalogue timed out", "TimeoutError");
+      return HttpResponse.json({ detail: "Site catalogue forbidden" }, { status: 403 });
+    });
+    try {
+      renderApp("/app/community/inventory");
+      await communityScreen();
+      const workspace = document.querySelector("[data-community-workspace]")!.shadowRoot!;
+      const view = within(workspace.getElementById("app")!);
+      expect(await view.findByRole("alert")).toHaveTextContent(/site catalogue/i);
+      expect(view.getByRole("button", { name: "Try again" })).toBeVisible();
+      expect(readSites.mock.calls).toEqual(Array.from({ length: attempts }, () => ["GET"]));
+    } finally {
+      transport.mockRestore();
+    }
   });
 
   it("publishes pending configuration reviews on the first inventory visit", async () => {
