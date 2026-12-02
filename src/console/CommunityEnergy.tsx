@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { readJson } from './DeploymentFlow';
-import { MeasurementChart } from './MeasurementChart';
+import { readJson } from './readJson';
+import { deferredView } from '../components/ui/deferredView';
 import type { MeasurementPoint, MeasurementSeries, SiteCoverage, TimeWindow } from './measurementData';
+
+const MeasurementChart = deferredView(() => import('./MeasurementChart').then(module => module.MeasurementChart));
 
 const energySources = [
   { id: 'grid-import', title: 'Total grid import', color: '#566f9d', showArea: false, strokeWidth: 1.5, note: 'Energy drawn from the grid by the sites included in this interval.' },

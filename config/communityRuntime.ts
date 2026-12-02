@@ -45,7 +45,7 @@ export function communityRuntime(): Plugin {
           if(environment.disposed())return;
           const previousEnergy = app.querySelector('[data-community-energy]');
           const isDemo = state.page === 'demo' && bridge.demoCommunity;
-          const ready = isDemo || !managerEntry || managerEntry.prepare(requestedSite);
+          const ready = isDemo || !managerEntry || managerEntry.prepare(!!requestedSite);
           if(requestedSite&&ready&&!connection.loading&&!connection.error){
             const {site,tab,equipment,deviceTab}=requestedSite;
             requestedSite=null;
@@ -61,7 +61,7 @@ export function communityRuntime(): Plugin {
           }
           const previousDemo = app.querySelector('[data-ermesinde-demo]');
           if(isDemo)demoEntry.renderDemo();
-          else if(ready)workspaceRender();
+          else if(ready && !managerEntry?.renderSiteProfiles())workspaceRender();
           const energy = app.querySelector('[data-community-energy]');
           if(previousEnergy && energy && previousEnergy!==energy && energy.dataset.communityEnergy===previousEnergy.dataset.communityEnergy){
             if(energy.dataset.communityCoverageSites===undefined)delete previousEnergy.dataset.communityCoverageSites;
@@ -111,7 +111,7 @@ export function communityRuntime(): Plugin {
             if(part==='inventory'&&query){
               const params=new URLSearchParams(query);
               const site=params.get('site');
-              if(site)requestedSite={site,tab:params.get('tab'),equipment:params.get('equipment'),deviceTab:params.get('deviceTab')};
+              if(site){state.inventory='sites';requestedSite={site,tab:params.get('tab'),equipment:params.get('equipment'),deviceTab:params.get('deviceTab')};}
             }
             if(part==='flexibility')state.operationsPage='sessions';
             if(part==='contracts'||part==='settings')state.page='settings';

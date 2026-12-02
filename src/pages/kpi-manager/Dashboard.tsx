@@ -2,7 +2,7 @@ import { useId, useState, useMemo, useEffect, useRef } from "react";
 import { fetchKpis, fetchKpiHistory } from "../../api/kpiApi";
 import type { KpiDataPayload } from "../../types/kpi";
 import { KpiStats } from "../../components/kpi/KpiStats";
-import { KpiChart } from "../../components/kpi/KpiChart";
+import { deferredView } from "../../components/ui/deferredView";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Search, Loader2, BarChart2, Radio } from "lucide-react";
@@ -10,7 +10,7 @@ import { COMMUNITY_FALLBACK } from "../../constants/kpiCommunities";
 import { useCommunities } from "../../hooks/useCommunities";
 import { kpiDisplayName, kpiSelectOptions, useKpiMetadata } from "../../hooks/useKpiMetadata";
 import type { ProcessResponse } from "../../workers/dataProcessor.worker";
-import { LiveDashboard } from "./LiveDashboard";
+
 import { KpiPageHeader } from "../../components/kpi/KpiPageHeader";
 import { KpiSegmented } from "../../components/kpi/KpiSegmented";
 import {
@@ -18,6 +18,9 @@ import {
 } from "../../components/kpi/KpiFilters";
 import { KpiError, KpiLoading } from "../../components/kpi/KpiStates";
 
+
+const KpiChart = deferredView(() => import("../../components/kpi/KpiChart").then(module => module.KpiChart));
+const LiveDashboard = deferredView(() => import("./LiveDashboard").then(module => module.LiveDashboard));
 
 // ── Chart data types produced by the data-processor worker ─────────────────
 

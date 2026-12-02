@@ -1,4 +1,4 @@
-import { CommunityDatasetGenerator } from '../../components/training/CommunityDatasetGenerator';
+import { deferredView } from '../../components/ui/deferredView';
 import { useTrainingWorkspace } from '../../contexts/TrainingWorkspaceContext';
 import { TRAINING_ENABLED } from '../../api/trainingContext';
 import { jobOrchestratorHttp } from '../../api/client';
@@ -99,6 +99,8 @@ function buildCityLearnConfigs(
     validation
   };
 }
+
+const CommunityDatasetGenerator = deferredView(() => import('../../components/training/CommunityDatasetGenerator').then(module => module.CommunityDatasetGenerator));
 
 export function DatasetsPage(): JSX.Element {
   const folderState = useResourceFolders("dataset");

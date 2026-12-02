@@ -26,6 +26,22 @@ export default defineConfig(({ mode }) => {
     }
   }],
   assetsInclude: ["**/*.onnx"],
+  build: {
+    rollupOptions: {
+      output: {
+        onlyExplicitManualChunks: true,
+        manualChunks(id) {
+          if (id.includes('vite/preload-helper')) return 'module-preload';
+          if (id.endsWith('/src/api/identityApi.ts')) return 'identity-api';
+          if (/\/node_modules\/(framer-motion|motion-dom|motion-utils)\//.test(id)) return 'motion';
+          if (/\/node_modules\/@tanstack\/(query-core|react-query)\//.test(id)) return 'query';
+          if (id === '\0virtual:community-runtime') return 'community-console';
+          if (id === '\0virtual:community-styles' || (id.includes('/src/console/') && id.endsWith('.css?inline'))) return 'community-styles';
+          if (id.includes('commonjsHelpers.js') || /\/node_modules\/(react|react-dom|scheduler|react-router|react-router-dom|@remix-run\/router)\//.test(id)) return 'react-runtime';
+        }
+      }
+    }
+  },
   server: {
 
     proxy: {

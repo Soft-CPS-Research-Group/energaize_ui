@@ -109,9 +109,12 @@ describe("App integration", () => {
   it("cycles dataset sorting through ascending, descending and original order", async () => {
     seedAiSession();
     const user = userEvent.setup();
+    let requestStarted!: () => void;
+    const started = new Promise<void>(resolve => { requestStarted = resolve; });
     let respond!: () => void;
     const pending = new Promise<void>(resolve => { respond = resolve; });
     server.use(http.get(`${JOB_ORCHESTRATOR_API_URL}/datasets`, async () => {
+      requestStarted();
       await pending;
       return HttpResponse.json([
         { name: "site10", format: "csv" },
@@ -121,6 +124,8 @@ describe("App integration", () => {
       ]);
     }));
     renderApp("/app/ai/datasets");
+    await started;
+    expect(await screen.findByRole("heading", { name: "Datasets" })).toBeVisible();
     expect(await screen.findByText("Loading datasets…")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "No datasets" })).not.toBeInTheDocument();
     respond();
@@ -922,25 +927,169 @@ describe("App integration", () => {
     }
   });
 
+  it("opens RH01 and its equipment with slow site telemetry, and isolates a failed sibling profile", async () => {
+    const { recs } = useCommunityBackendFixture();
+    const id = "51ddd34d-99d0-5bf4-b4df-0e851292c167";
+    recs.push({ ...recs[0], id, name: "DEMFLEX Operacional" });
+    seedCommunitySession("rec_manager");
+    sessionStorage.setItem("console-community", id);
+    const equipment = [
+      { id: "meter", name: "Grid meter RH01", type: "grid_meter" },
+      { id: "battery", name: "Battery RH01", type: "battery" },
+      { id: "solar", name: "PV RH01", type: "pv_system" },
+      { id: "charger", name: "Charger RH01", type: "ev_charger" }
+    ];
+    const catalogues = [
+      "/community-api/api/users/", "/access-api/api/roles/", "/access-api/api/grants/",
+      "/telemetry-api/api/telemetry-profiles/", "/flexibility-api/api/flexibility-events/", "/flexibility-api/api/calendars/"
+    ];
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const requested: string[] = [];
+    const globalRead = vi.fn(({ request }: { request: Request }) => HttpResponse.json({ detail: new URL(request.url).pathname + " unavailable" }, { status: 503 }));
+    const verify = vi.fn(() => HttpResponse.json({ allowed: false }));
+    const update = vi.fn(() => HttpResponse.json({}));
+    server.use(
+      ...catalogues.map(path => http.get("*" + path, globalRead)),
+      http.get("*/community-api/api/sites/", () => HttpResponse.json([
+        { id: "owned-site", name: "RH01", site_type: "residential", assigned_rec_id: id },
+        { id: "other-site", name: "RH02", site_type: "residential", assigned_rec_id: id }
+      ])),
+      http.get("*/community-api/api/assets/", () => HttpResponse.json([
+        ...equipment.map(a => ({ id: a.id, asset_type: a.type, version: "3".repeat(64), data: { site_id: "owned-site", name: a.name, model_name: "RH01 unit" } })),
+        { id: "remote", asset_type: "battery", data: { site_id: "other-site", name: "RH02 unit" } }
+      ])),
+      http.get("*/community-api/api/identity/permissions", () => HttpResponse.json({ user_id: "manager", role: "rec_manager", read_site: ["owned-site"], manage_asset: ["battery"] })),
+      http.get("*/telemetry-api/api/telemetry-profiles/by-asset/:id", async ({ params }) => {
+        const asset = String(params.id);
+        requested.push(asset);
+        await pending;
+        if (asset === "meter" && requested.filter(a => a === asset).length === 1)
+          return HttpResponse.json({ detail: "Meter readings unavailable" }, { status: 503 });
+        if (asset !== "battery") return HttpResponse.json({ detail: "Telemetry profile not found for this asset" }, { status: 404 });
+        return HttpResponse.json({ asset_id: asset, profile_id: "profile-battery", capabilities: [
+          { name: "charge", capability_id: "charge-1", capability_type: "sensor", description: "Recorded state of charge", tag: "charge", unit: "%", enabled: true }
+        ] });
+      }),
+      http.get("*/community-api/openapi.json", () => HttpResponse.json({ components: { schemas: { BatteryUpdate: { type: "object", properties: { name: { type: "string" } } } } } })),
+      http.get("*/access-api/api/access/check", verify),
+      http.patch("*/community-api/api/assets/batteries/battery", update),
+      http.get("*/community-api/api/recs/:id/kpi-scorecard", () => HttpResponse.json({}, { status: 404 })),
+      http.get("*/telemetry-api/api/measurements/communities/:id/energy/equipment-reporting/series", () => HttpResponse.json([]))
+    );
+    try {
+      renderApp("/app/community/inventory", true);
+      await communityScreen();
+      const shadow = document.querySelector("[data-community-workspace]")!.shadowRoot!;
+      const view = within(shadow.getElementById("app")!);
+      const site = await view.findByRole("button", { name: "RH01" });
+      await waitFor(() => expect(view.getByRole("row", { name: "Open RH01" })).toHaveTextContent("Open site for channel details"));
+      expect(requested).toEqual([]);
+      await userEvent.click(site);
+      expect(await view.findByRole("heading", { name: "RH01" })).toBeVisible();
+      for (const asset of equipment) expect(view.getByRole("button", { name: asset.name })).toBeEnabled();
+      await waitFor(() => expect([...requested].sort()).toEqual(equipment.map(a => a.id).sort()));
+      await userEvent.click(view.getByRole("button", { name: "Battery RH01" }));
+      expect(await view.findByRole("heading", { name: "Battery RH01" })).toBeVisible();
+      expect(view.getByRole("heading", { name: "Technical details" })).toBeVisible();
+      expect(view.getByText("RH01 unit")).toBeVisible();
+      expect(view.getByText(/loading equipment telemetry/i)).toBeVisible();
+      expect(view.queryByText(/no measurement channels|no source linked/i)).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Current route")).toHaveTextContent("equipment=battery");
+      await act(async () => release());
+      await userEvent.click(await view.findByRole("button", { name: "Channels" }));
+      expect(await view.findByText("Recorded state of charge")).toBeVisible();
+      await userEvent.click(view.getByRole("button", { name: "Equipment settings" }));
+      const drawer = within(shadow.getElementById("overlay")!);
+      const form = await drawer.findByRole("dialog", { name: "Battery RH01 · Equipment settings" });
+      fireEvent.submit(form.querySelector("form")!);
+      expect(await within(form).findByRole("alert")).toHaveTextContent(/permission/i);
+      expect(verify).toHaveBeenCalledOnce();
+      expect(update).not.toHaveBeenCalled();
+      await userEvent.click(within(form).getByRole("button", { name: "Close" }));
+      await userEvent.click(view.getByRole("button", { name: "RH01" }));
+      expect(await view.findByRole("alert")).toHaveTextContent(/meter readings unavailable/i);
+      await userEvent.click(view.getByRole("button", { name: "Settings" }));
+      expect(await view.findByRole("heading", { name: "Site configuration" })).toBeVisible();
+      expect(view.getByRole("button", { name: "Inventory reviews" })).toBeVisible();
+      expect(view.queryByText(/equipment telemetry:/i)).not.toBeInTheDocument();
+      await userEvent.click(within(view.getByRole("navigation", { name: "Site sections" })).getByRole("button", { name: "Overview" }));
+      await userEvent.click(view.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(view.queryByText(/equipment telemetry:/i)).not.toBeInTheDocument());
+      await waitFor(() => expect(view.queryByText(/loading equipment telemetry/i)).not.toBeInTheDocument());
+      expect(view.getByRole("button", { name: "Edit site" })).toBeVisible();
+      expect([...requested].sort()).toEqual([...equipment.map(a => a.id), "meter"].sort());
+      expect(globalRead).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+      await userEvent.click(view.getByRole("button", { name: "Flexibility" }));
+      await waitFor(() => {
+        const paths = globalRead.mock.calls.map(([{ request }]) => new URL(request.url).pathname);
+        expect(paths).toContain("/flexibility-api/api/flexibility-events/");
+        expect(paths).toContain("/flexibility-api/api/calendars/");
+      });
+    } finally {
+      release();
+    }
+  });
+
+  it("opens a linked device with only its profile and resolves a legacy manager identity before saving", async () => {
+    useCommunityBackendFixture();
+    seedCommunitySession("rec_manager");
+    const scoped = vi.fn(({ params }: { params: Record<string, unknown> }) =>
+      HttpResponse.json({ asset_id: params.id, profile_id: "battery-signals", capabilities: [] }));
+    const verify = vi.fn(({ request }: { request: Request }) =>
+      HttpResponse.json({ allowed: new URL(request.url).searchParams.get("user_id") === "manager" }));
+    const saved = vi.fn();
+    server.use(
+      http.get("*/community-api/api/assets/", () => HttpResponse.json(["battery", "spare"].map(id =>
+        ({ id, version: "a".repeat(64), asset_type: "battery", data: { name: id, site_id: "owned-site" } })))),
+      http.get("*/telemetry-api/api/telemetry-profiles/by-asset/:id", scoped),
+      http.get("*/community-api/openapi.json", () => HttpResponse.json({ components: { schemas: {
+        BatteryUpdate: { type: "object", properties: { name: { type: "string" } } }
+      } } })),
+      http.get("*/access-api/api/access/check", verify),
+      http.patch("*/community-api/api/assets/batteries/battery", async ({ request }) => {
+        saved(await request.json());
+        return HttpResponse.json({});
+      }),
+      http.get("*/telemetry-api/api/measurements/communities/:id/energy/equipment-reporting/series", () => HttpResponse.json([]))
+    );
+    renderApp("/app/community/inventory?site=owned-site&tab=summary&equipment=battery&deviceTab=sensors");
+    await communityScreen();
+    const shadow = document.querySelector("[data-community-workspace]")!.shadowRoot!;
+    const view = within(shadow.getElementById("app")!);
+    expect(await view.findByRole("button", { name: "Add channel" })).toBeVisible();
+    expect(scoped.mock.calls.map(([{ params }]) => params.id)).toEqual(["battery"]);
+    await userEvent.click(view.getByRole("button", { name: "Equipment settings" }));
+    const drawer = within(shadow.getElementById("overlay")!);
+    const dialog = await drawer.findByRole("dialog", { name: "battery · Equipment settings" });
+    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Battery room" } });
+    fireEvent.submit(dialog.querySelector("form")!);
+    await waitFor(() => expect(saved).toHaveBeenCalledWith({ name: "Battery room", expected_version: "a".repeat(64) }));
+    await waitFor(() => expect(drawer.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(verify).toHaveBeenCalledOnce();
+    expect(scoped.mock.calls.every(([{ params }]) => params.id === "battery")).toBe(true);
+  });
+
   it("updates the inventory URL immediately and preserves the DEMFLEX chart when a late inventory response arrives", async () => {
     const { recs } = useCommunityBackendFixture();
     const id = "51ddd34d-99d0-5bf4-b4df-0e851292c167";
     recs.push({ ...recs[0], id, name: "DEMFLEX Operacional" });
     seedCommunitySession("rec_manager");
     sessionStorage.setItem("console-community", id);
-    let releaseProfiles!: () => void;
-    const pending = new Promise<void>(resolve => { releaseProfiles = resolve; });
-    const profilesRequested = vi.fn();
-    let profilesDelivered!: () => void;
-    const delivered = new Promise<void>(resolve => { profilesDelivered = resolve; });
-    const profilePath = "/telemetry-api/api/telemetry-profiles/";
+    let releaseAssets!: () => void;
+    const pending = new Promise<void>(resolve => { releaseAssets = resolve; });
+    const assetsRequested = vi.fn();
+    let assetsDelivered!: () => void;
+    const delivered = new Promise<void>(resolve => { assetsDelivered = resolve; });
+    const assetPath = "/community-api/api/assets/";
     const onResponse = ({ request }: { request: Request }) => {
-      if (new URL(request.url).pathname === profilePath) profilesDelivered();
+      if (new URL(request.url).pathname === assetPath) assetsDelivered();
     };
     server.events.on("response:mocked", onResponse);
     server.use(
-      http.get("*" + profilePath, async () => {
-        profilesRequested();
+      http.get("*" + assetPath, async () => {
+        assetsRequested();
         await pending;
         return HttpResponse.json([]);
       }),
@@ -954,14 +1103,14 @@ describe("App integration", () => {
       const chart = () => shadow.querySelector("[data-community-energy]");
       await waitFor(() => expect(chart()).not.toBeNull());
       await userEvent.click(view.getByRole("button", { name: "Inventory" }));
-      await waitFor(() => expect(profilesRequested).toHaveBeenCalledOnce());
+      await waitFor(() => expect(assetsRequested).toHaveBeenCalledOnce());
       expect(screen.getByLabelText("Current route")).toHaveTextContent("/app/community/inventory");
       await userEvent.click(screen.getByRole("button", { name: "Browser back" }));
       await waitFor(() => expect(chart()).not.toBeNull());
       expect(screen.getByLabelText("Current route")).toHaveTextContent("/app/community/dashboard");
       const visibleChart = chart();
       await act(async () => {
-        releaseProfiles();
+        releaseAssets();
         await delivered;
         // Let fetch decode the delivered body and run the resource completion handler.
         await new Promise(resolve => setTimeout(resolve, 0));
@@ -969,7 +1118,7 @@ describe("App integration", () => {
       expect(chart()).toBe(visibleChart);
       expect(screen.getByLabelText("Current route")).toHaveTextContent("/app/community/dashboard");
     } finally {
-      releaseProfiles();
+      releaseAssets();
       server.events.removeListener("response:mocked", onResponse);
     }
   });
