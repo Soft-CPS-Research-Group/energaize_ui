@@ -811,6 +811,35 @@ describe("App integration", () => {
     return within(document.querySelector('[data-community-workspace]')!.shadowRoot! as unknown as HTMLElement);
   }
 
+  it("opens Ermesinde directly without real data and loads it only when switching to a real community", async () => {
+    useCommunityBackendFixture();
+    seedCommunitySession("rec_manager");
+    const calls: string[] = [];
+    const record = ({ request }: { request: Request }) => calls.push(new URL(request.url).pathname);
+    server.events.on("request:start", record);
+    try {
+      const user = userEvent.setup();
+      renderApp("/app/community/demo/ermesinde?site=garden-house");
+      const view = await communityScreen();
+      expect(await view.findByRole("heading", { name: "Casa do Jardim" })).toBeVisible();
+      await user.click(view.getByRole("button", { name: "Inventory" }));
+      expect(await view.findByRole("region", { name: "Inventory" })).toBeVisible();
+      expect(calls).toContain("/community-api/api/identity/me");
+      expect(calls.filter(path => path !== "/community-api/api/identity/me")).toEqual([]);
+
+      await user.click(view.getByRole("button", { name: "Select community" }));
+      const real = await view.findByRole("button", { name: /Connected community/ });
+      expect(calls.filter(path => path !== "/community-api/api/identity/me")).toEqual(["/community-api/api/recs/"]);
+      await user.click(real);
+      expect(await view.findByRole("heading", { name: "Connected community" })).toBeVisible();
+      expect(calls).toContain("/community-api/api/sites/");
+      expect(calls).toContain("/telemetry-api/api/telemetry-profiles/");
+      expect(calls).toContain("/community-api/api/identity/permissions");
+    } finally {
+      server.events.removeListener("request:start", record);
+    }
+  });
+
   it("opens the simulated Ermesinde community from the REC chooser and browses its inventory", async () => {
     useCommunityBackendFixture();
     const runtimeCall = vi.fn();

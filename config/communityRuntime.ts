@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
-export const communityModules = ['inventory-model', 'app', 'inventory-ui', 'people-model', 'people-ui', 'backend-client', 'connected-ui', 'telemetry-ui', 'domain-form', 'operations-ui', 'price-rules', 'community-charts', 'workspace-refinement', 'equipment-wizard', 'runtime-ui', 'experience-ui', 'product-art', 'flexibility-calendar', 'flexibility-planning', 'community-management', 'mediterranean-scenes', 'mediterranean-ui', 'percepta-demo'];
+export const communityModules = ['inventory-model', 'app', 'inventory-ui', 'people-model', 'people-ui', 'backend-client', 'connected-ui', 'telemetry-ui', 'domain-form', 'operations-ui', 'price-rules', 'community-charts', 'workspace-refinement', 'equipment-wizard', 'runtime-ui', 'experience-ui', 'product-art', 'flexibility-calendar', 'flexibility-planning', 'community-management', 'mediterranean-scenes', 'mediterranean-ui', 'percepta-demo', 'ermesinde-entry'];
 const exportsByFile: Record<string, string> = {'inventory-model':'InventoryModel','people-model':'PeopleModel','backend-client':'ConsoleBackend','domain-form':'DomainForm','price-rules':'PriceRules'};
 
 /** Compile the existing workspace into a normal module, inside the React app.
@@ -37,6 +37,7 @@ export function communityRuntime(): Plugin {
         ${modules}
         userMenu=()=>state.userOpen?'<div data-shared-user-menu></div>':'';
         const workspaceRender=render;
+        const demoEntry=mountDemoEntry(bridge, environment.disposed);
         let requestedSite=null;
         const siteTabs=['summary','topology','assets','deployment','settings'];
         render=function(){
@@ -54,7 +55,9 @@ export function communityRuntime(): Plugin {
             }
           }
           const previousDemo = app.querySelector('[data-ermesinde-demo]');
-          workspaceRender();
+          const isDemo = state.page === 'demo' && bridge.demoCommunity;
+          if(isDemo)demoEntry.renderDemo();
+          else workspaceRender();
           const demo = app.querySelector('[data-ermesinde-demo]');
           if(demo){
             if(previousDemo)demo.replaceWith(previousDemo);
@@ -63,7 +66,7 @@ export function communityRuntime(): Plugin {
             ));
           }
           bridge.onRoute(workspacePath());
-          if(!connection.loading)bridge.onReady?.();
+          if(isDemo || !connection.loading)bridge.onReady?.();
         };
         function workspacePath(){
           if(!state.loggedIn||connection.loading||connection.error||state.page==='demo')return null;
@@ -104,10 +107,10 @@ export function communityRuntime(): Plugin {
             if(part==='insights')state.page='overview';
           }
           if(part==='topology')state.view='topology';
+          if(state.page!=='demo')demoEntry.loadLiveWorkspace();
           render();
         }
         setPath(bridge.path);
-        loadBackend().then(()=>refreshHistory()).catch(showConnectionError);
         return {setPath,closeAccount(){state.userOpen=false;render();},activityScope(){
           if(connection.loading||connection.error||!state.loggedIn||state.page==='communities')return {};
           const manager=person().role==='manager';
