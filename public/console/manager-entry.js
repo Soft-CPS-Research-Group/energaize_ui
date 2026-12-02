@@ -147,9 +147,12 @@ function mountManagerEntry(bridge, disposed) {
   return !!resources.get('profiles')?.value || site.assets.every(a => resources.get(profileKey(a.id))?.value !== undefined);
  }
  connection.siteProfilesKnown = completeProfiles;
+ const originalSiteNotice = siteInventoryNotice;
+ siteInventoryNotice = site => completeProfiles(site) ? originalSiteNotice(site)
+  : '<button class="btn text" data-inventory-notice data-config-work>Inventory reviews</button>';
 
  function renderSiteProfiles() {
-  if (state.page !== 'sites' || !state.site || state.operationsPage || (!state.equipment && state.tab === 'deployment') || resources.get('profiles')?.value) return false;
+  if (state.page !== 'sites' || !state.site || state.operationsPage || (!state.equipment && ['deployment','settings','topology'].includes(state.tab)) || resources.get('profiles')?.value) return false;
   const site = chosen();
   if (!site || site.id !== state.site) return false;
   const asset = site.assets.find(a => a.id === state.equipment);

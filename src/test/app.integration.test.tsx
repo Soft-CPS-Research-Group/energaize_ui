@@ -1004,6 +1004,11 @@ describe("App integration", () => {
       await userEvent.click(within(form).getByRole("button", { name: "Close" }));
       await userEvent.click(view.getByRole("button", { name: "RH01" }));
       expect(await view.findByRole("alert")).toHaveTextContent(/meter readings unavailable/i);
+      await userEvent.click(view.getByRole("button", { name: "Settings" }));
+      expect(await view.findByRole("heading", { name: "Site configuration" })).toBeVisible();
+      expect(view.getByRole("button", { name: "Inventory reviews" })).toBeVisible();
+      expect(view.queryByText(/equipment telemetry:/i)).not.toBeInTheDocument();
+      await userEvent.click(within(view.getByRole("navigation", { name: "Site sections" })).getByRole("button", { name: "Overview" }));
       await userEvent.click(view.getByRole("button", { name: "Try again" }));
       await waitFor(() => expect(view.queryByText(/equipment telemetry:/i)).not.toBeInTheDocument());
       await waitFor(() => expect(view.queryByText(/loading equipment telemetry/i)).not.toBeInTheDocument());
