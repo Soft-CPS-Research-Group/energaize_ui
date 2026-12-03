@@ -29,3 +29,16 @@ test('device fields configure without a tag and simulation settings survive payl
  assert.match(vm.runInContext('InventoryModel.validation({...cap,source_field:null})',ctx),/device reference with a field/);
  assert.match(vm.runInContext('InventoryModel.validation({...cap,sampling_interval_seconds:7})',ctx),/multiple/);
 });
+test('offers battery control only for an installed physical battery with two distinct configured actuator tags',()=>{
+ const ctx=context(), model=ctx.InventoryModel;
+ const cap={command_group:'battery_control',capability_type:'actuator',value_semantics:'command',enabled:false};
+ const mode={...cap,name:'manual_mode',unit:'code',tag:'M01',collection:{role:'actuator',parameter_type_id:'manual_mode'}};
+ const power={...cap,name:'power_setpoint',unit:'kW',tag:'P01',collection:{role:'actuator',parameter_type_id:'power'}};
+ const a={assetType:'battery',sourcePayload:{is_simulated:false,lifecycle_status:'installed',max_charge_kw:4.8},channels:[mode,power]};
+ assert.equal(model.batteryControl(a).powerTag,'P01');
+ for(const channels of [[mode],[power,mode,mode],[mode,{...power,tag:mode.tag}],[mode,{...power,collection:null}],[mode,{...power,unit:'W'}]]){
+  assert.equal(model.batteryControl({...a,channels}),null);
+ }
+ assert.equal(model.batteryControl({...a,assetType:'ev_charger'}),null);
+ assert.equal(model.batteryControl({...a,sourcePayload:{...a.sourcePayload,is_simulated:true}}),null);
+});
