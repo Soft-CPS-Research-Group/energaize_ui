@@ -7,7 +7,6 @@ export interface WorkspaceBridge {
   logout: () => void;
   navigate: (path: string) => void;
   onRoute: (path: string | null) => void;
-  onReady?: () => void;
   charts: unknown;
   demoCommunity?: { path: string; title: string; location: string; thumbnail: string; siteCount: number; equipmentCount: number };
 }

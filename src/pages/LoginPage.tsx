@@ -1,5 +1,4 @@
 import { AuthTransitionScene } from "../components/ui/AuthTransitionScene";
-import { useAuthTransition } from "../contexts/AuthTransitionContext";
 import { motion } from "framer-motion";
 import { AuthBackdrop } from "../components/ui/AuthBackdrop";
 import { Eye, EyeOff, Info, Lock, Mail } from "lucide-react";
@@ -7,7 +6,6 @@ import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { InstitutionalDock } from "../components/layout/InstitutionalDock";
 import { Modal } from "../components/ui/Modal";
-import { EVChargingLoader } from "../components/ui/EVChargingLoader";
 import { APP_NAME, AUTH_SCENE_STORAGE_KEY, MOCK_USERS } from "../constants";
 import { useAuth } from "../contexts/AuthContext";
 import { useUI } from "../contexts/UIContext";
@@ -30,12 +28,6 @@ const MEDITERRANEAN_SCENES = [
   night: `/assets/mediterranean/login-${name}-night.webp`,
 }));
 
-const LOGIN_SCENE_LINES = [
-  "A brighter day starts here.",
-  "Your energy, connected.",
-  "Welcome to your energy community."
-] as const;
-
 const LOGOUT_SCENE_LINES = [
   "You have signed out.",
   "You have signed out.",
@@ -51,7 +43,6 @@ function pickRandomLine(lines: readonly string[]): string {
 
 export function LoginPage(): JSX.Element {
   const { session, login, switchRole } = useAuth();
-  const transition = useAuthTransition();
   const { theme, setTheme } = useUI();
   const navigate = useNavigate();
   const [email, setEmail] = useState("tiago.fonseca@energaize.io");
@@ -108,16 +99,15 @@ export function LoginPage(): JSX.Element {
     };
   }, []);
 
-  if (session && !transition.pending) {
+  if (session && !loading) {
     return <Navigate to={roleHomePath(session.role)} replace />;
   }
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (authScene !== "none" || transition.pending) return;
+    if (authScene !== "none" || loading) return;
     setLoading(true);
     setError(null);
-    transition.begin(pickRandomLine(LOGIN_SCENE_LINES));
     try {
       let signedIn = await login({ email, password, remember });
       if(choice?.account.email.toLowerCase()===email.trim().toLowerCase()){
@@ -125,12 +115,8 @@ export function LoginPage(): JSX.Element {
         if(choice.context.community_id)sessionStorage.setItem('console-community',choice.context.community_id);
         if(choice.context.site_id)sessionStorage.setItem('console-site-'+signedIn.id,choice.context.site_id);
       }
-      // Mount the real workspace now. Its readiness signal releases the overlay
-      // as soon as the destination is ready.
       navigate(roleHomePath(signedIn.role), { replace: true });
-      if (signedIn.role !== "prosumer" && signedIn.role !== "rec_manager") transition.ready();
     } catch (err) {
-      transition.cancel();
       setLoading(false);
       setError(err instanceof Error ? err.message : "Unexpected authentication error");
     }
@@ -251,7 +237,7 @@ export function LoginPage(): JSX.Element {
           {error ? <p className="error-text" role="alert">{error}</p> : null}
 
           <button type="submit" className="btn btn-primary btn-md login-submit" disabled={loading}>
-            {loading ? <EVChargingLoader compact /> : "Log in"}
+            {loading ? "Signing in…" : "Log in"}
           </button>
 
 

@@ -135,15 +135,3 @@
 @media (prefers-reduced-motion: reduce) {
   .demo-inventory-sites .ceramic-art, .demo-equipment-art .ceramic-art { transition: none; transform: none !important; }
 }
-
-.demo-view-loading,
-.demo-chart-loading {
-  display: grid;
-  place-items: center;
-  color: var(--muted);
-  font-size: 0.875rem;
-  animation: demo-loading-show 0s 180ms both;
-}
-.demo-view-loading { min-height: 12rem; }
-.demo-chart-loading { min-height: 22rem; }
-@keyframes demo-loading-show { from { visibility: hidden; } }

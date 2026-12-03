@@ -1,7 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AUTH_SCENE_STORAGE_KEY } from '../constants';
-import { AuthTransitionProvider, useAuthTransition } from '../contexts/AuthTransitionContext';
 import { LoginPage } from './LoginPage';
 const mocks = vi.hoisted(() => ({ auth: {session: null as unknown, login: vi.fn()}, navigate: vi.fn() }));
 vi.mock('../contexts/AuthContext', () => ({useAuth: () => mocks.auth}));
@@ -9,29 +8,17 @@ vi.mock('../contexts/UIContext', () => ({useUI: () => ({theme:'light',setTheme:v
 vi.mock('react-router-dom', () => ({useNavigate: () => mocks.navigate, Navigate: () => <div>Authenticated destination</div>, Link: ({children,to}:{children:React.ReactNode;to:string})=><a href={to}>{children}</a>}));
 vi.mock('../components/ui/AuthBackdrop', () => ({AuthBackdrop: () => null}));
 vi.mock('../components/layout/InstitutionalDock', () => ({InstitutionalDock: () => null}));
-let controls: ReturnType<typeof useAuthTransition>;
-function Probe(){controls=useAuthTransition();return null;}
-const mount=()=>render(<AuthTransitionProvider><Probe/><LoginPage/></AuthTransitionProvider>);
+const mount=()=>render(<LoginPage/>);
 beforeEach(() => {vi.useFakeTimers(); mocks.auth.session=null; mocks.navigate.mockReset(); sessionStorage.clear();mocks.auth.login.mockImplementation(async () => {const session={role:'prosumer'};mocks.auth.session=session;return session;});});
 afterEach(() => {cleanup(); vi.unstubAllGlobals(); vi.useRealTimers();});
-it('makes a ready workspace interactive without showing a transition', async () => {
- const view=mount();
- await act(async()=> {fireEvent.click(screen.getByRole('button',{name:'Log in'}));});
- expect(mocks.navigate).toHaveBeenCalledTimes(1);
- act(()=>{vi.advanceTimersByTime(200);controls.ready();});
- act(()=>vi.advanceTimersByTime(3000));
- expect(view.container.querySelector('.is-arrive')).toBeNull();
- expect(view.container.querySelector('.auth-transition-content')?.hasAttribute('inert')).toBe(false);
-});
-it('shows the scene only for a slow workspace and clears it as soon as it is ready',async()=>{
- const view=mount();
- await act(async()=> {fireEvent.click(screen.getByRole('button',{name:'Log in'}));});
- expect(view.container.querySelector('.is-arrive')).toBeNull();
- act(()=>vi.advanceTimersByTime(600));
- expect(view.container.querySelector('.is-arrive')).not.toBeNull();
- expect(view.container.querySelector('.auth-transition-content')?.hasAttribute('inert')).toBe(true);
- act(()=>controls.ready());
- expect(view.container.querySelector('.is-arrive')).toBeNull();
+it('keeps the form in place until sign-in completes and then navigates immediately', async () => {
+ let complete!: (session: {role: string}) => void;
+ mocks.auth.login.mockReturnValueOnce(new Promise(resolve => { complete = resolve; }));
+ mount();
+ await act(async () => { fireEvent.click(screen.getByRole('button', {name:'Log in'})); });
+ expect(mocks.navigate).not.toHaveBeenCalled();
+ expect(screen.getByRole('button', {name:/signing in|logging in/i})).toBeDisabled();
+ await act(async () => { complete({role:'prosumer'}); });
  expect(mocks.navigate).toHaveBeenCalledTimes(1);
 });
 it('keeps the departure scene for three seconds', () => {
@@ -42,9 +29,9 @@ it('keeps the departure scene for three seconds', () => {
  expect(sessionStorage.getItem(AUTH_SCENE_STORAGE_KEY)).toBeNull();
 });
 it('returns to the form after an authentication error without navigating',async()=>{
- mocks.auth.login.mockRejectedValueOnce(new Error('Unable to sign in'));const view=mount();
+ mocks.auth.login.mockRejectedValueOnce(new Error('Unable to sign in'));mount();
  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Log in'}));});
- expect(view.container.querySelector('.is-arrive')).toBeNull();expect(screen.getByText('Unable to sign in')).toBeTruthy();
+ expect(screen.getByRole('button',{name:'Log in'})).toBeEnabled();expect(screen.getByText('Unable to sign in')).toBeTruthy();
  act(()=>vi.advanceTimersByTime(6000));expect(mocks.navigate).not.toHaveBeenCalled();
 });
 it('keeps the selected existing home as a UI preference only after a successful login',async()=>{

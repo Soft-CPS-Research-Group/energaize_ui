@@ -200,7 +200,7 @@ describe("App integration", { timeout: 15000 }, () => {
     expect(await screen.findByRole("heading", { name: "Jobs" }, { timeout: 7000 })).toBeInTheDocument();
   }, 10000);
 
-  it("loads the consumer workspace underneath sign-in and reveals the same mounted workspace", async () => {
+  it("keeps the consumer workspace mounted while the readings load", async () => {
     useCommunityBackendFixture();
     let profileRequests=0;
     let releaseProfiles!: () => void;
@@ -216,14 +216,10 @@ describe("App integration", { timeout: 15000 }, () => {
     fireEvent.click(screen.getByRole('button',{name:'Log in'}));
     await waitFor(()=>expect(profileRequests).toBe(1));
     const workspace=document.querySelector('[data-community-workspace]');
-    expect(workspace).toBeTruthy();
-    await waitFor(()=>expect(workspace?.closest('[inert]')).toBeTruthy());
-    expect(document.querySelector('.is-arrive')).toBeTruthy();
+    expect(workspace?.shadowRoot?.querySelector('[data-console-loader]')).toBeTruthy();
     await act(async()=>releaseProfiles());
-    await waitFor(()=>expect(document.querySelector('.is-arrive')).toBeNull());
+    await waitFor(()=>expect(workspace?.shadowRoot?.querySelector('[data-console-loader]')).toBeNull());
     expect(document.querySelector('[data-community-workspace]')).toBe(workspace);
-    expect(workspace?.closest('[inert]')).toBeNull();
-    expect(workspace?.shadowRoot?.querySelector('[data-console-loader]')).toBeNull();
     expect(workspace?.shadowRoot?.textContent).toContain('My connected home');
     expect(profileRequests).toBe(1);
   },10000);
@@ -1218,22 +1214,29 @@ describe("App integration", { timeout: 15000 }, () => {
     }
   });
 
-  it("opens Ermesinde from the chooser while the real community directory is pending", async () => {
+  it("reveals the chooser and Ermesinde as complete views", async () => {
     useCommunityBackendFixture();
     seedCommunitySession("rec_manager");
     let releaseDirectory!: () => void;
     const directoryPending = new Promise<void>(resolve => { releaseDirectory = resolve; });
     server.use(http.get("*/community-api/api/recs/", async () => {
       await directoryPending;
-      return HttpResponse.json([]);
+      return HttpResponse.json([{ id: "rec-live", name: "Connected community" }]);
     }));
     try {
       renderApp("/communities");
       const view = await communityScreen();
+      expect(screen.getByRole("status")).toHaveTextContent("Opening workspace");
+      expect(view.queryByRole("button", { name: /Estação de Ermesinde.*Demo/ })).not.toBeInTheDocument();
+      await act(async () => releaseDirectory());
       const demo = await view.findByRole("button", { name: /Estação de Ermesinde.*Demo/ });
+      expect(view.getByRole("button", { name: /Connected community/ })).toBeVisible();
       await userEvent.click(demo);
       expect(await view.findByRole("heading", { name: "Estação de Ermesinde" })).toBeVisible();
       expect(view.getByRole("heading", { name: "Scorecard" })).toBeVisible();
+      expect(view.getByRole("region", { name: "Community energy chart" }))
+        .toHaveAttribute("data-measurements-settled", "true");
+      expect(screen.queryByText("Opening workspace…")).not.toBeInTheDocument();
     } finally {
       releaseDirectory();
     }

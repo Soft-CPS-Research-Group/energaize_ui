@@ -1,19 +1,14 @@
 import { ArrowUpRight, ChevronRight, List, Workflow } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { deferredView } from '../components/ui/deferredView';
+import { MeasurementChart } from './MeasurementChart';
+import { ErmesindeDemoDeployment } from './ErmesindeDemoDeployment';
 import type { ServicePlacements } from './deploymentModel';
-import { compactPoints, type MeasurementRequest } from './measurementData';
+import { compactPoints, type MeasurementRequest, type TimeWindow } from './measurementData';
 import {
   demoChartPoints, demoDay, demoEnd, demoEnergySeries, demoPriceSeries, demoScorecard, demoSites,
   ermesindeCommunity, type DemoSite,
 } from './ermesindeDemoData';
-
-const MeasurementChart = deferredView(
-  () => import('./MeasurementChart').then(module => module.MeasurementChart),
-  <div className="demo-chart-loading" role="status">Loading chart…</div>,
-);
-const ErmesindeDemoDeployment = deferredView(() => import('./ErmesindeDemoDeployment').then(module => module.ErmesindeDemoDeployment));
 
 const { path, title, location, thumbnail } = ermesindeCommunity;
 type Equipment = DemoSite['equipment'][number];
@@ -85,14 +80,19 @@ function DemoEnergy({ site }: { site?: DemoSite }) {
   const [visible, setVisible] = useState<string[]>(demoEnergySeries.map(series => series.id));
   const energy = site ? demoEnergySeries.slice(0, 2) : demoEnergySeries;
   const series = prices ? demoPriceSeries : energy.filter(item => visible.includes(item.id));
+  const readWindow = useCallback((range: TimeWindow) => ({
+    points: compactPoints(demoChartPoints(range.start, range.end, site, prices), range, 1200),
+    bucket_seconds: (range.end - range.start) / 240_000,
+  }), [site, prices]);
+  const initialWindow = useMemo(() => {
+    const range = { start: demoEnd - demoDay, end: demoEnd };
+    return { range, data: readWindow(range) };
+  }, [readWindow]);
   const request = useCallback<MeasurementRequest>(async (endpoint, signal) => {
     signal.throwIfAborted();
     const query = new URL(endpoint, 'http://demo.local').searchParams;
-    const start = Date.parse(query.get('from_ts') ?? '');
-    const end = Date.parse(query.get('until_ts') ?? '');
-    const points = demoChartPoints(start, end, site, prices);
-    return { points: compactPoints(points, { start, end }, 1200), bucket_seconds: (end - start) / 240_000 };
-  }, [site, prices]);
+    return readWindow({ start: Date.parse(query.get('from_ts') ?? ''), end: Date.parse(query.get('until_ts') ?? '') });
+  }, [readWindow]);
   const heading = site ? 'Site energy' : 'Community energy';
 
   return <section className="rec-overview-data demo-energy" aria-labelledby="ermesinde-energy">
@@ -109,7 +109,7 @@ function DemoEnergy({ site }: { site?: DemoSite }) {
     </div>}
     <MeasurementChart key={prices ? 'prices' : 'energy'} title={prices ? 'Example electricity price' : heading}
       series={series} queryKey={series.map(item => item.id).join(',')} endpoint="/series"
-      initialEnd={demoEnd} request={request} historicalOnly compactHeader shaded />
+      initialEnd={demoEnd} initialWindow={initialWindow} request={request} historicalOnly compactHeader shaded />
   </section>;
 }
 

@@ -1,4 +1,4 @@
-import { deferredView } from '../components/ui/deferredView';
+import { deferredView, EntryLoading } from '../components/ui/deferredView';
 import { loadErmesindeDemo } from '../routes/communityConsole';
 import { useEffect, useRef, useState } from 'react';
 import {History, Moon, Sun} from 'lucide-react';
@@ -6,7 +6,6 @@ import type { ActivityScope } from './ActivityPanel';
 import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useAuthTransition } from '../contexts/AuthTransitionContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useUI } from '../contexts/UIContext';
 import { ProfileAvatar } from '../components/ui/ProfileAvatar';
@@ -44,7 +43,6 @@ import loaderCss from '../components/ui/EVChargingLoader.css?inline';
 const ActivityPanel = deferredView(() => import('./ActivityPanel').then(module => module.ActivityPanel));
 const MeasurementChart = deferredView(() => import('./MeasurementChart').then(module => module.MeasurementChart));
 const MeasurementWorkspace = deferredView(() => import('./MeasurementWorkspace').then(module => module.MeasurementWorkspace));
-const ErmesindeDemoContent = deferredView(loadErmesindeDemo, <div className="demo-view-loading" role="status">Opening Ermesinde…</div>);
 const PerceptaSetup = deferredView(() => import('./PerceptaSetup').then(module => module.PerceptaSetup));
 const RuntimePanel = deferredView(() => import('./RuntimePanel').then(module => module.RuntimePanel));
 const DeploymentWorkspace = deferredView(() => import('./DeploymentWorkspace').then(module => module.DeploymentWorkspace));
@@ -62,7 +60,6 @@ type ChartProps = MeasurementChartProps & Partial<Pick<MeasurementWorkspaceProps
  * existing workspace styles from Jobs while its views migrate to components. */
 export function CommunityWorkspace(): JSX.Element {
   const {session,logout}=useAuth();
-  const {ready:workspaceReady}=useAuthTransition();
   const {theme, toggleTheme}=useUI();
   const themeAction = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
   const {pathname,search}=useLocation();
@@ -78,7 +75,22 @@ export function CommunityWorkspace(): JSX.Element {
   const [activityScope,setActivityScope]=useState<ActivityScope|null>(null);
   const [loaderSlot,setLoaderSlot]=useState<HTMLElement|null>(null);
   const [demoSlot,setDemoSlot]=useState<HTMLElement|null>(null);
-  const isDemo=pathname.replace(/\/$/,'')===ermesindeCommunity.path;
+  const [demo, setDemo] = useState<{ Content?: Awaited<ReturnType<typeof loadErmesindeDemo>>; failed?: boolean }>();
+  const [chooserReady, setChooserReady] = useState(false);
+  const currentPath = pathname.replace(/\/$/, '');
+  const isDemo = currentPath === ermesindeCommunity.path;
+  const isChooser = session?.role === 'rec_manager' && currentPath === '/communities';
+  const opening = (isDemo && (!demo?.Content || !demoSlot?.isConnected)) || (isChooser && !chooserReady);
+  const DemoContent = demo?.Content;
+
+  useEffect(() => {
+    if (!isDemo || demo) return;
+    let active = true;
+    void loadErmesindeDemo()
+      .then(Content => { if (active) setDemo({ Content }); })
+      .catch(() => { if (active) setDemo({ failed: true }); });
+    return () => { active = false; };
+  }, [isDemo, demo]);
   useEffect(()=>{
     if(!host.current || !session)return;
     const shadow=host.current.shadowRoot||host.current.attachShadow({mode:'open'});
@@ -118,6 +130,13 @@ export function CommunityWorkspace(): JSX.Element {
     };
     body.addEventListener('pointerover', warmSensors, { signal: chartLifetime.signal });
     body.addEventListener('focusin', warmSensors, { signal: chartLifetime.signal });
+    const warmDemo = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest('[data-demo-community]')) {
+        void loadErmesindeDemo().catch(() => {});
+      }
+    };
+    body.addEventListener('pointerover', warmDemo, { signal: chartLifetime.signal });
+    body.addEventListener('focusin', warmDemo, { signal: chartLifetime.signal });
     const openReadingDetails = (siteId: string, view: 'issues' | 'sensors') => navigation.current('/app/community/inventory?' + new URLSearchParams({
       site: siteId, tab: 'deployment', deploymentView: view,
     }));
@@ -130,7 +149,6 @@ export function CommunityWorkspace(): JSX.Element {
     }};
     const bridge={session,path:activePath.current,charts,
       demoCommunity:session.role==='rec_manager'?ermesindeCommunity:undefined,
-      onReady:workspaceReady,
       logout:()=>{sessionStorage.setItem(AUTH_SCENE_STORAGE_KEY,'logout');logout();},
       navigate:(path:string)=>navigation.current(path),
       onRoute:(path:string|null)=>{
@@ -224,32 +242,31 @@ export function CommunityWorkspace(): JSX.Element {
       setAccountSlot(shadow.querySelector<HTMLElement>('[data-shared-user-menu]'));
       setLoaderSlot(shadow.querySelector<HTMLElement>('[data-console-loader]'));
       setDemoSlot(shadow.querySelector<HTMLElement>('[data-ermesinde-demo]'));
+      setChooserReady(!!shadow.querySelector('.community-select-shell,[data-chooser-error]'));
     };
     const observer=new MutationObserver(sync);observer.observe(body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-measurements-settled']});
     runtime.current=mountWorkspace(environment,bridge);sync();
     return ()=>{chartLifetime.abort();environment.dispose();observer.disconnect();runtime.current=undefined;const retired=[...roots.values()];queueMicrotask(()=>retired.forEach(root=>root.unmount()));};
-  },[session?.email,session?.role,session?.language,logout,workspaceReady]);
-  useEffect(() => {
-    if (session?.role === 'rec_manager' && pathname.replace(/\/$/, '') === '/communities') {
-      void loadErmesindeDemo().catch(() => {});
-    }
-  }, [pathname, session?.role]);
+  },[session?.email,session?.role,session?.language,logout]);
   useEffect(()=>{setActivityScope(null);},[pathname,session?.email,session?.role]);
   useEffect(()=>{if(route!==activePath.current){activePath.current=route;runtime.current?.setPath(route);}},[route]);
   useEffect(()=>{if(host.current)host.current.scrollTop=0;},[pathname]);
-  return <div className="community-workspace-shell" data-theme={theme}>
-    <div ref={host} data-community-workspace data-theme={theme} />
-    <InstitutionalDock collapsible />
-    {activitySlot&&createPortal(<div className="workspace-tools">
-      {!isDemo&&<button className="icon-btn workspace-activity" type="button" title="Activity" aria-label="Open activity" aria-haspopup="dialog" onClick={()=>setActivityScope(runtime.current?.activityScope()||{})}><History size={19}/></button>}
-      <button className="icon-btn workspace-theme" type="button" title={themeAction} aria-label={themeAction} onClick={toggleTheme}>
-        {theme === 'dark' ? <Sun size={18}/> : <Moon size={18}/>}
-      </button>
-    </div>,activitySlot)}
-    {activityScope&&<ActivityPanel scope={activityScope} theme={theme} onClose={()=>{setActivityScope(null);activitySlot?.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')?.focus();}}/>}
-    {avatarSlot&&createPortal(<ProfileAvatar session={session}/>,avatarSlot)}
-    {accountSlot&&createPortal(<UserMenu open onClose={()=>runtime.current?.closeAccount()}/>,accountSlot)}
-    {loaderSlot&&createPortal(<EVChargingLoader label="Loading your community, equipment and permissions…"/>,loaderSlot)}
-    {demoSlot&&isDemo&&createPortal(<ErmesindeDemoContent art={JSON.parse(demoSlot.dataset.ermesindeArt || '{}')}/>,demoSlot)}
-  </div>;
+  return <>
+    {opening && <EntryLoading failed={isDemo && demo?.failed} />}
+    <div className="community-workspace-shell" data-theme={theme} style={opening ? { display: 'none' } : undefined}>
+      <div ref={host} data-community-workspace data-theme={theme} />
+      <InstitutionalDock collapsible />
+      {activitySlot&&createPortal(<div className="workspace-tools">
+        {!isDemo&&<button className="icon-btn workspace-activity" type="button" title="Activity" aria-label="Open activity" aria-haspopup="dialog" onClick={()=>setActivityScope(runtime.current?.activityScope()||{})}><History size={19}/></button>}
+        <button className="icon-btn workspace-theme" type="button" title={themeAction} aria-label={themeAction} onClick={toggleTheme}>
+          {theme === 'dark' ? <Sun size={18}/> : <Moon size={18}/>}
+        </button>
+      </div>,activitySlot)}
+      {activityScope&&<ActivityPanel scope={activityScope} theme={theme} onClose={()=>{setActivityScope(null);activitySlot?.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')?.focus();}}/>}
+      {avatarSlot&&createPortal(<ProfileAvatar session={session}/>,avatarSlot)}
+      {accountSlot&&createPortal(<UserMenu open onClose={()=>runtime.current?.closeAccount()}/>,accountSlot)}
+      {loaderSlot&&createPortal(<EVChargingLoader label="Loading your community, equipment and permissions…"/>,loaderSlot)}
+      {demoSlot&&isDemo&&DemoContent&&createPortal(<DemoContent art={JSON.parse(demoSlot.dataset.ermesindeArt || '{}')}/>,demoSlot)}
+    </div>
+  </>;
 }
