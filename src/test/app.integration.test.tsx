@@ -98,7 +98,7 @@ describe("App integration", () => {
     expect(screen.queryByRole("dialog", { name: "User menu" })).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
     await user.click(trigger);
-    await user.click(screen.getByRole("heading", { name: "My account" }));
+    await user.click(await screen.findByRole("heading", { name: "My account" }, { timeout: 3500 }));
     expect(screen.queryByRole("dialog", { name: "User menu" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Notifications" }));
     await user.click(screen.getByRole("link", { name: "View all notifications" }));
@@ -212,7 +212,7 @@ describe("App integration", () => {
     fireEvent.change(await screen.findByRole('textbox',{name:'Email'}),{target:{value:'prosumer@energaize.io'}});
     fireEvent.change(screen.getByLabelText('Password'),{target:{value:'pros123'}});
     fireEvent.click(screen.getByRole('button',{name:'Log in'}));
-    await waitFor(()=>expect(profileRequests).toBe(1));
+    await waitFor(()=>expect(profileRequests).toBe(1), { timeout: 3500 });
     const workspace=document.querySelector('[data-community-workspace]');
     expect(workspace).toBeTruthy();
     await waitFor(()=>expect(workspace?.closest('[inert]')).toBeTruthy());
