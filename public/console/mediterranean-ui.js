@@ -141,7 +141,7 @@ siteGraph = function(site) {
 overview = function(inventoryPending = false) {
   const community = comm();
   return `<header class="community-identity rec-community-banner">
-    <div class="rec-banner-image" aria-hidden="true"><img src="/assets/mediterranean/login-community.webp" alt="" width="1536" height="1024" decoding="async"></div>
+    <div class="rec-banner-image" aria-hidden="true"><img src="/assets/mediterranean/community-overview-v1.webp" alt="" width="1440" height="431" decoding="async" fetchpriority="high"></div>
     <div class="rec-banner-title"><h1>${esc(communityLabel(community))}</h1>${community.place ? `<p>${esc(community.place)}</p>` : ''}</div>
     <div class="identity-actions">${inventoryPending ? '' : communityNotice()+identityIcon('Edit community', 'edit-community-details')}</div>
   </header>

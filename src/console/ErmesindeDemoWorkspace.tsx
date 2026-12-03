@@ -238,7 +238,7 @@ export function ErmesindeDemoContent({ art }: { art: CeramicArt }) {
     </aside>
     <div className="detail" key={site?.id || (inventory ? 'inventory' : 'overview')}>
       {site ? <DemoSiteDetails site={site} art={art} tab={tab}/> : !inventory && <header className="community-identity rec-community-banner demo-community-banner">
-        <div className="rec-banner-image" aria-hidden="true"><img src={demoSites[0].image} alt="" width="1800" height="600" decoding="async" /></div>
+        <div className="rec-banner-image" aria-hidden="true"><img src="/assets/mediterranean/ermesinde-overview-v1.webp" alt="" width="1440" height="360" decoding="async" {...{ fetchpriority: 'high' }} /></div>
         <div className="rec-banner-title"><span className="demo-label">Demo · Simulated data</span>
           <h1>{title}</h1><p>{location}</p>
         </div>

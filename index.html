@@ -18,12 +18,16 @@
         color: var(--text-soft, #52635c);
         font: 500 0.875rem/1.5 system-ui, sans-serif;
       }
-      .entry-loading img { width: 176px; height: 48px; object-fit: contain; content: var(--entry-logo, normal); }
+      .entry-vehicle {
+        width: min(440px, 86vw);
+        aspect-ratio: 2;
+        background: center / contain no-repeat url("__WORKSPACE_VEHICLE__");
+      }
       .entry-loading a { color: inherit; text-decoration: underline; }
       .entry-loading [hidden] { display: none; }
-      :root[data-theme="dark"] { --entry-logo: url("/assets/logos/energaize-dark.webp"); }
+      :root[data-theme="dark"] .entry-vehicle { filter: brightness(.8); }
       @media (prefers-color-scheme: dark) {
-        :root:not([data-theme="light"]) { --entry-logo: url("/assets/logos/energaize-dark.webp"); }
+        :root:not([data-theme="light"]) .entry-vehicle { filter: brightness(.8); }
         :root:not([data-theme="light"]) .entry-loading {
           background: var(--bg, #0f1418);
           color: var(--text-soft, #9aaca4);
@@ -34,8 +38,8 @@
   <body>
     <div id="root">
       <div id="app-loading" class="entry-loading">
-        <img src="/assets/logos/energaize-light.webp" alt="EnergAIze">
-        <span role="status">Opening workspace…</span>
+        <div class="entry-vehicle" aria-hidden="true"></div>
+        <span role="status">Loading EnergAIze…</span>
         <a href="" hidden>Reload</a>
       </div>
     </div>

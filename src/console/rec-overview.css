@@ -176,6 +176,7 @@
 }
 
 .rec-banner-image img { object-fit: cover; object-position: center 55%; }
+.rec-banner-image img:not([data-photo-ready]) { visibility: hidden; }
 .rec-banner-image::after {
   content: "";
   background: linear-gradient(12deg, #14251aed, #14251a68 46%, #14251a10 75%);
