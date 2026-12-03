@@ -92,7 +92,7 @@
 .ceramic-site .ceramic-photo-plane{max-width:780px;margin-inline:auto}
 @media(max-width:500px){.topbar .top-tab{padding:10px 9px;font-size:12px}.topbar-nav{gap:0}.resident-heading .eyebrow{font-size:8px;letter-spacing:1px}.resident-heading .site-product-art{width:50px;height:50px;flex-basis:50px}.resident-heading h1{font-size:22px}.resident-heading{gap:10px}}
 @media(max-width:850px){.ceramic-site{display:grid;grid-template-columns:minmax(0,1fr)}.ceramic-site-stage{display:contents}.ceramic-site .ceramic-photo{grid-row:1}.ceramic-equipment-dock{grid-row:2;margin:0 0 18px}.ceramic-site .ceramic-inspector{grid-row:3}.ceramic-site .ceramic-equipment{min-width:100px;max-width:130px}.ceramic-site .ceramic-equipment>.ceramic-art,.ceramic-site .ceramic-equipment>svg{width:62px;height:62px;flex-basis:62px}}
-:host([data-theme="dark"]) .topbar .brand-logo{content:url('/assets/logos/energaize-dark.png')}
+:host([data-theme="dark"]) .topbar .brand-logo{content:url('/assets/logos/energaize-dark.webp')}
 
 /* Keep the image, dock and scorecard on a shared, balanced canvas. */
 .ceramic-site .ceramic-photo-plane{max-width:none}

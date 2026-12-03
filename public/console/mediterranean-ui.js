@@ -194,7 +194,7 @@ const ceramicOriginalRender = render;
 render = function() {
   ceramicOriginalRender();
   if (connection.loading || connection.error || !state.loggedIn) return;
-  document.querySelectorAll('.topbar .brand-logo').forEach(img => { img.src = '/assets/logos/energaize-light.png'; });
+  document.querySelectorAll('.topbar .brand-logo').forEach(img => { img.src = '/assets/logos/energaize-light.webp'; });
   const account = document.querySelector('.topbar .avatar-btn');
   if (account) { account.innerHTML = userChip(person()); account.setAttribute('aria-expanded', String(!!state.userOpen)); }
 };

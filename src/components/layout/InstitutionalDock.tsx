@@ -65,6 +65,8 @@ const DOCK_LOGOS: DockLogo[] = [
   }
 ];
 
+const dockImageHints = { decoding: "async", loading: "lazy", fetchpriority: "low" } as const;
+
 export function InstitutionalDock({ collapsible = false }: { collapsible?: boolean }): JSX.Element {
   const [expanded, setExpanded] = useState(true);
   const contentId = "institutional-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
@@ -100,12 +102,14 @@ export function InstitutionalDock({ collapsible = false }: { collapsible?: boole
                   <img
                     className={`dock-logo dock-logo-light${logo.className ? ` ${logo.className}` : ""}`}
                     src={logo.lightSrc}
+                    {...dockImageHints}
                     alt=""
                     aria-hidden="true"
                   />
                   <img
                     className={`dock-logo dock-logo-dark${logo.className ? ` ${logo.className}` : ""}`}
                     src={logo.darkSrc}
+                    {...dockImageHints}
                     alt=""
                     aria-hidden="true"
                   />
@@ -114,6 +118,7 @@ export function InstitutionalDock({ collapsible = false }: { collapsible?: boole
                 <img
                   className={`dock-logo${logo.className ? ` ${logo.className}` : ""}`}
                   src={logo.src}
+                  {...dockImageHints}
                   alt=""
                   aria-hidden="true"
                 />

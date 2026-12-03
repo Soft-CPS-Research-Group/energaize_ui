@@ -17,6 +17,11 @@ import { HOSTS_POLL_MS } from "../../constants";
 import type { EnergyCommunity } from "../../models/energy.model";
 import type { SelectedEquipment } from "../../models/energy.selectedEquipment";
 
+import "../../styles/training-workspaces.css";
+import "../../styles/ai-ceramic.css";
+import "../../styles/predictor-ceramic.css";
+import "../../styles/kpi-ceramic.css";
+
 const GraphicsView = deferredView(() => import("../../pages/community/Dashboard/GraphicsView").then(module => module.default));
 const CommunityList = deferredView(() => import("../community-tree/CommunityList").then(module => module.default));
 

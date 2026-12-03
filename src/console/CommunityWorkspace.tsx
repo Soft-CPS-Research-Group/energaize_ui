@@ -1,4 +1,5 @@
 import { deferredView } from '../components/ui/deferredView';
+import { loadErmesindeDemo } from '../routes/communityConsole';
 import { useEffect, useRef, useState } from 'react';
 import {History, Moon, Sun} from 'lucide-react';
 import type { ActivityScope } from './ActivityPanel';
@@ -43,7 +44,7 @@ import loaderCss from '../components/ui/EVChargingLoader.css?inline';
 const ActivityPanel = deferredView(() => import('./ActivityPanel').then(module => module.ActivityPanel));
 const MeasurementChart = deferredView(() => import('./MeasurementChart').then(module => module.MeasurementChart));
 const MeasurementWorkspace = deferredView(() => import('./MeasurementWorkspace').then(module => module.MeasurementWorkspace));
-const ErmesindeDemoContent = deferredView(() => import('./ErmesindeDemoWorkspace').then(module => module.ErmesindeDemoContent));
+const ErmesindeDemoContent = deferredView(loadErmesindeDemo, <div className="demo-view-loading" role="status">Opening Ermesinde…</div>);
 const PerceptaSetup = deferredView(() => import('./PerceptaSetup').then(module => module.PerceptaSetup));
 const RuntimePanel = deferredView(() => import('./RuntimePanel').then(module => module.RuntimePanel));
 const DeploymentWorkspace = deferredView(() => import('./DeploymentWorkspace').then(module => module.DeploymentWorkspace));
@@ -228,6 +229,11 @@ export function CommunityWorkspace(): JSX.Element {
     runtime.current=mountWorkspace(environment,bridge);sync();
     return ()=>{chartLifetime.abort();environment.dispose();observer.disconnect();runtime.current=undefined;const retired=[...roots.values()];queueMicrotask(()=>retired.forEach(root=>root.unmount()));};
   },[session?.email,session?.role,session?.language,logout,workspaceReady]);
+  useEffect(() => {
+    if (session?.role === 'rec_manager' && pathname.replace(/\/$/, '') === '/communities') {
+      void loadErmesindeDemo().catch(() => {});
+    }
+  }, [pathname, session?.role]);
   useEffect(()=>{setActivityScope(null);},[pathname,session?.email,session?.role]);
   useEffect(()=>{if(route!==activePath.current){activePath.current=route;runtime.current?.setPath(route);}},[route]);
   useEffect(()=>{if(host.current)host.current.scrollTop=0;},[pathname]);

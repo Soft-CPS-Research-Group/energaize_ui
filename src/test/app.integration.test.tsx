@@ -98,11 +98,11 @@ describe("App integration", () => {
     expect(screen.queryByRole("dialog", { name: "User menu" })).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
     await user.click(trigger);
-    await user.click(screen.getByRole("heading", { name: "My account" }));
+    await user.click(await screen.findByRole("heading", { name: "My account" }, { timeout: 3500 }));
     expect(screen.queryByRole("dialog", { name: "User menu" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Notifications" }));
     await user.click(screen.getByRole("link", { name: "View all notifications" }));
-    expect(screen.getByRole("heading", { name: "Notifications" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Notifications" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
@@ -185,7 +185,7 @@ describe("App integration", () => {
     server.use(http.get("*/community-api/api/identity/test-accounts", () => HttpResponse.json({ accounts: [] })));
     renderApp("/login");
 
-    const testAccounts = screen.getByRole("button", { name: "View test accounts" });
+    const testAccounts = await screen.findByRole("button", { name: "View test accounts" });
     testAccounts.focus();
     await user.keyboard("{Enter}");
     const dialog = screen.getByRole("dialog", { name: "Available test accounts" });
@@ -209,17 +209,14 @@ describe("App integration", () => {
       return HttpResponse.json([]);
     }));
     renderApp('/login');
-    fireEvent.change(screen.getByRole('textbox',{name:'Email'}),{target:{value:'prosumer@energaize.io'}});
+    fireEvent.change(await screen.findByRole('textbox',{name:'Email'}),{target:{value:'prosumer@energaize.io'}});
     fireEvent.change(screen.getByLabelText('Password'),{target:{value:'pros123'}});
     fireEvent.click(screen.getByRole('button',{name:'Log in'}));
-    await waitFor(()=>expect(profileRequests).toBe(1));
+    await waitFor(()=>expect(profileRequests).toBe(1), { timeout: 3500 });
     const workspace=document.querySelector('[data-community-workspace]');
-    const scene=document.querySelector('.is-arrive');
-    expect(workspace).toBeTruthy();expect(scene).toBeTruthy();
-    expect(workspace?.closest('[inert]')).toBeTruthy();
-    // Finish the three-second minimum while one real bootstrap request is pending.
-    await new Promise(resolve=>setTimeout(resolve,3100));
-    expect(document.querySelector('.is-arrive')).toBe(scene);
+    expect(workspace).toBeTruthy();
+    await waitFor(()=>expect(workspace?.closest('[inert]')).toBeTruthy());
+    expect(document.querySelector('.is-arrive')).toBeTruthy();
     await act(async()=>releaseProfiles());
     await waitFor(()=>expect(document.querySelector('.is-arrive')).toBeNull());
     expect(document.querySelector('[data-community-workspace]')).toBe(workspace);
@@ -1219,6 +1216,27 @@ describe("App integration", () => {
     }
   });
 
+  it("opens Ermesinde from the chooser while the real community directory is pending", async () => {
+    useCommunityBackendFixture();
+    seedCommunitySession("rec_manager");
+    let releaseDirectory!: () => void;
+    const directoryPending = new Promise<void>(resolve => { releaseDirectory = resolve; });
+    server.use(http.get("*/community-api/api/recs/", async () => {
+      await directoryPending;
+      return HttpResponse.json([]);
+    }));
+    try {
+      renderApp("/communities");
+      const view = await communityScreen();
+      const demo = await view.findByRole("button", { name: /Estação de Ermesinde.*Demo/ });
+      await userEvent.click(demo);
+      expect(await view.findByRole("heading", { name: "Estação de Ermesinde" })).toBeVisible();
+      expect(view.getByRole("heading", { name: "Scorecard" })).toBeVisible();
+    } finally {
+      releaseDirectory();
+    }
+  });
+
   it("opens the simulated Ermesinde community from the REC chooser and browses its inventory", async () => {
     useCommunityBackendFixture();
     const runtimeCall = vi.fn();
@@ -1236,7 +1254,7 @@ describe("App integration", () => {
     expect(await view.findByRole("heading", { name: "Estação de Ermesinde" })).toBeInTheDocument();
     expect(view.getByText("Demo · Simulated data")).toBeInTheDocument();
     expect(view.getByRole("heading", { name: "Scorecard" })).toBeInTheDocument();
-    expect(view.getByRole("region", { name: "Community energy chart" })).toBeInTheDocument();
+    expect(await view.findByRole("region", { name: "Community energy chart" })).toBeInTheDocument();
     expect(view.queryByRole("button", { name: "Live" })).not.toBeInTheDocument();
     await user.click(view.getByRole("button", { name: "Prices" }));
     expect(await view.findByRole("region", { name: "Example electricity price chart" })).toBeInTheDocument();
@@ -1244,7 +1262,7 @@ describe("App integration", () => {
     const inventory = await view.findByRole("region", { name: "Inventory" });
     expect(within(inventory).getAllByRole("link")).toHaveLength(5);
     const tree = view.getByRole("complementary", { name: "Site navigator" });
-    expect(within(tree).getByRole("link", { name: "Estação de Ermesinde" }).querySelector("img")).toHaveAttribute("src", "/assets/mediterranean/ermesinde-station.webp");
+    expect(within(tree).getByRole("link", { name: "Estação de Ermesinde" }).querySelector("img")).toHaveAttribute("src", "/assets/mediterranean/ermesinde-station-preview.webp");
     await user.click(within(inventory).getByRole("link", { name: /Estação de Ermesinde.*Railway station/ }));
     const station = await view.findByRole("region", { name: "Site overview" });
     await user.click(within(station).getByRole("button", { name: /Station battery/ }));
@@ -1252,7 +1270,7 @@ describe("App integration", () => {
     expect(view.queryByRole("table")).not.toBeInTheDocument();
     expect(view.getByRole("heading", { name: "Site energy" })).toBeInTheDocument();
     await user.click(within(view.getByRole("navigation", { name: "Site sections" })).getByRole("link", { name: "Deployment" }));
-    expect(within(view.getByRole("region", { name: "Estação de Ermesinde · Edge server" }))
+    expect(within(await view.findByRole("region", { name: "Estação de Ermesinde · Edge server" }))
       .getByRole("button", { name: /Primary inference · Ready/ })).toBeVisible();
     expect(within(view.getByRole("region", { name: "SoftCPS server" }))
       .getByRole("button", { name: /Secondary inference · Awaiting algorithm/ })).toBeVisible();

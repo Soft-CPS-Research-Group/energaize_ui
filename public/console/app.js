@@ -184,7 +184,7 @@ function communityList() {
   siteCount:c.sites.length, equipmentCount:c.sites.reduce((n,site)=>n+site.assets.length,0)+(c.vehicles?.length||0),
   icon:ceramicArt(c.sites.length===1?siteIllustration(c.sites[0].sourcePayload?.subtype||c.sites[0].type):'community'),
  }));
- if(demo)rows.push({...demo,setup:'demo',icon:`<img class="ceramic-art demo-station-thumbnail" src="${esc(demo.thumbnail)}" alt="">`});
+ if(demo)rows.push(demoCommunityCard(demo));
  const searchable=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
  const filter=state.communityFilter||'all';
  const list=rows.filter(row=>searchable([row.searchName,row.title,row.location].join(' ')).includes(searchable(query))
@@ -193,17 +193,21 @@ function communityList() {
   :state.communitySort==='activity'?b.siteCount-a.siteCount
   :a.title.localeCompare(b.title));
  if(!list.length)return '<div class="empty">No communities match your filters.</div>';
- return `<ul class="community-select-list">${list.map(row=>{
-  const location=row.location?`<small>${esc(row.location)}</small>`:'';
-  const stateLabel={normal:'Configuration complete',alerts:'Needs setup',offline:'Not configured',demo:'Demo'}[row.setup];
-  return `<li><button type="button" class="community-select-item" ${row.setup==='demo'?'data-demo-community':`data-community="${row.index}"`}>
+ return `<ul class="community-select-list">${list.map(communityCard).join('')}</ul>`;
+}
+function communityCard(row) {
+ const location=row.location?`<small>${esc(row.location)}</small>`:'';
+ const stateLabel={normal:'Configuration complete',alerts:'Needs setup',offline:'Not configured',demo:'Demo'}[row.setup];
+ return `<li><button type="button" class="community-select-item" ${row.setup==='demo'?'data-demo-community':`data-community="${row.index}"`}>
     <span class="community-select-icon">${row.icon}</span>
     <span class="community-select-main"><strong>${esc(row.title)}</strong>${location}</span>
-    <span class="community-select-meta">${row.siteCount} ${row.siteCount===1?'site':'sites'} · ${row.equipmentCount} equipment</span>
-    <span class="community-select-state" data-setup="${row.setup}">${stateLabel}</span>
+    ${row.siteCount===undefined?'':`<span class="community-select-meta">${row.siteCount} ${row.siteCount===1?'site':'sites'} · ${row.equipmentCount} equipment</span>`}
+    ${stateLabel?`<span class="community-select-state" data-setup="${row.setup}">${stateLabel}</span>`:''}
     <span class="community-select-arrow" aria-hidden="true">${icon('right')}</span>
   </button></li>`;
- }).join('')}</ul>`;
+}
+function demoCommunityCard(demo) {
+ return {...demo,setup:'demo',icon:`<img class="ceramic-art demo-station-thumbnail" src="${esc(demo.thumbnail)}" alt="" decoding="async">`};
 }
 function demoCommunityShortcut() {
  const demo=window.AppBridge?.demoCommunity;
@@ -246,7 +250,7 @@ function userMenu(){return state.userOpen?`<section class="user-menu" role="dial
 function loginPage(){return `<main class="connection-screen"><a href="/login">Return to sign in</a></main>`;}
 function managerWorkspaceHeader(select, demo, directoryOptions) {
  return `<header class="topbar">
-  <div class="topbar-left"><button class="brand" data-action="all-communities" aria-label="All communities"><img class="brand-logo" src="/assets/logos/energaize-light.png" alt="EnergAIze"></button>${!select?`<div class="community-context switchwrap"><button class="community-context-main" data-action="switch" aria-expanded="${state.dropdown}" aria-label="Select community"><span class="community-context-copy"><small>Community</small><strong>${esc(demo?demo.title:communityLabel())}</strong></span>${icon('down')}</button>${state.dropdown?`<div class="dropdown" aria-label="Community picker">${directoryOptions ?? communities.map((c,i)=>`<button data-community="${i}"><span><strong>${esc(communityLabel(c))}</strong><br><small>${c.sites.length} sites · ${esc(c.place)}</small></span>${!demo&&state.community===i?icon('check'):''}</button>`).join('')}${demoCommunityShortcut()}<div class="dropdown-divider"></div><button data-action="all-communities">${icon('grid')} All communities</button><button data-action="new-community">${icon('plus')} New community</button></div>`:''}</div>`:''}</div>
+  <div class="topbar-left"><button class="brand" data-action="all-communities" aria-label="All communities"><img class="brand-logo" src="/assets/logos/energaize-light.webp" alt="EnergAIze"></button>${!select?`<div class="community-context switchwrap"><button class="community-context-main" data-action="switch" aria-expanded="${state.dropdown}" aria-label="Select community"><span class="community-context-copy"><small>Community</small><strong>${esc(demo?demo.title:communityLabel())}</strong></span>${icon('down')}</button>${state.dropdown?`<div class="dropdown" aria-label="Community picker">${directoryOptions ?? communities.map((c,i)=>`<button data-community="${i}"><span><strong>${esc(communityLabel(c))}</strong><br><small>${c.sites.length} sites · ${esc(c.place)}</small></span>${!demo&&state.community===i?icon('check'):''}</button>`).join('')}${demoCommunityShortcut()}<div class="dropdown-divider"></div><button data-action="all-communities">${icon('grid')} All communities</button><button data-action="new-community">${icon('plus')} New community</button></div>`:''}</div>`:''}</div>
   <nav class="topbar-nav" aria-label="Primary navigation">${select?'<span class="top-tab is-active">Communities</span>':demo?demoCommunityTabs():[['overview','Overview'],['sites','Inventory']].map(([id,l])=>`<button class="top-tab ${state.page===id?'is-active':''}" data-page="${id}" ${state.page===id?'aria-current="page"':''}>${l}</button>`).join('')}</nav>
   <div class="topbar-right">${!select&&!demo?`<div class="community-tools" role="group" aria-label="Community management"><button type="button" class="icon-btn" data-page="admin" aria-current="${state.page==='admin'||state.page==='users'?'page':'false'}" aria-label="Administration" title="Administration · People and access">${icon('users')}</button><button type="button" class="icon-btn" data-action="community-settings" aria-current="${state.page==='settings'?'page':'false'}" aria-label="Community settings" title="Community settings · General and tariffs">${icon('community-cog')}</button></div>`:''}<button class="avatar-btn" data-action="account" aria-expanded="${!!state.userOpen}" aria-label="Open user menu" title="User menu"><span class="avatar-media">RM</span>${icon('settings')}</button>${userMenu()}</div>
  </header>`;

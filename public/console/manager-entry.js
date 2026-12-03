@@ -59,6 +59,7 @@ function mountManagerEntry(bridge, disposed) {
 
  function keysForView(siteRoute = false) {
   const keys = ['recs','sites','permissions'];
+  if (state.page === 'communities') return [...keys,'assets','users','roles','grants'];
   if (state.page === 'overview' && !state.operationsPage) {
    const otherChart = state.communityChartView === 'prices' || state.communityChartView === 'power'
     || (comm()?.recId !== demflexCommunity && comm()?.sourcePayload?.measurement_groups?.length);
@@ -93,8 +94,9 @@ function mountManagerEntry(bridge, disposed) {
   else if (state.page === 'overview') heading = communityLabel(rec) || 'Overview';
   else if (state.page === 'sites') heading = 'Inventory';
   else if (state.page === 'admin') heading = 'Administration';
-  const list = select && hasDirectory ? '<div class="community-select-list">'+communities.map((c,i)=>
-   '<button class="community-select-item" data-community="'+i+'"><strong>'+esc(communityLabel(c))+'</strong> '+esc(c.place)+'</button>').join('')+demoCommunityShortcut()+'</div>' : '';
+  const demo = bridge.demoCommunity;
+  const list = select ? '<ul class="community-select-list">'+(demo ? communityCard(demoCommunityCard(demo)) : '')+
+   communities.map((c,index) => communityCard({index,title:communityLabel(c),location:c.place,icon:ceramicArt('community')})).join('')+'</ul>' : '';
   const accountError = invalidModel || resources.get('permissions')?.error;
   const showEnergy = !accountError && resources.get('permissions')?.value && rec?.recId === demflexCommunity
    && state.page === 'overview' && !state.operationsPage && (!state.communityChartView || state.communityChartView === 'totals');

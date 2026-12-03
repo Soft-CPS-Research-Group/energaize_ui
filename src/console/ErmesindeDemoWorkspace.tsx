@@ -1,14 +1,19 @@
 import { ArrowUpRight, ChevronRight, List, Workflow } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { MeasurementChart } from './MeasurementChart';
-import { ErmesindeDemoDeployment } from './ErmesindeDemoDeployment';
+import { deferredView } from '../components/ui/deferredView';
 import type { ServicePlacements } from './deploymentModel';
 import { compactPoints, type MeasurementRequest } from './measurementData';
 import {
   demoChartPoints, demoDay, demoEnd, demoEnergySeries, demoPriceSeries, demoScorecard, demoSites,
   ermesindeCommunity, type DemoSite,
 } from './ermesindeDemoData';
+
+const MeasurementChart = deferredView(
+  () => import('./MeasurementChart').then(module => module.MeasurementChart),
+  <div className="demo-chart-loading" role="status">Loading chart…</div>,
+);
+const ErmesindeDemoDeployment = deferredView(() => import('./ErmesindeDemoDeployment').then(module => module.ErmesindeDemoDeployment));
 
 const { path, title, location, thumbnail } = ermesindeCommunity;
 type Equipment = DemoSite['equipment'][number];
@@ -29,7 +34,7 @@ function sitePath(site: DemoSite, tab: SiteTab = 'summary') {
 }
 
 function SiteArt({ site, art, stationThumb = false }: { site: DemoSite; art: CeramicArt; stationThumb?: boolean }) {
-  if (site.id === 'station') return stationThumb ? <img className="demo-tree-station" src={site.image} alt="" /> : null;
+  if (site.id === 'station') return stationThumb ? <img className="demo-tree-station" src={thumbnail} alt="" decoding="async" /> : null;
   return <span className="demo-site-art" aria-hidden="true"
     dangerouslySetInnerHTML={{ __html: art[site.type === 'Home' ? 'home' : 'office'] ?? '' }} />;
 }
@@ -205,7 +210,7 @@ function Inventory({ art }: { art: CeramicArt }) {
     <ul className="demo-inventory-sites">
       {demoSites.map(item => <li key={item.id}>
         <Link className={item.id === 'station' ? 'demo-station-card' : undefined} to={sitePath(item)}>
-          {item.id === 'station' ? <img src={item.image} alt="" decoding="async" /> : <SiteArt site={item} art={art} />}
+          {item.id === 'station' ? <img src={thumbnail} alt="" decoding="async" /> : <SiteArt site={item} art={art} />}
           <span className="demo-inventory-site-name"><strong>{item.name}</strong><small>{item.type} · {item.equipment.length} equipment</small></span>
           <ChevronRight size={17} aria-hidden="true" />
         </Link>
@@ -233,7 +238,7 @@ export function ErmesindeDemoContent({ art }: { art: CeramicArt }) {
     </aside>
     <div className="detail" key={site?.id || (inventory ? 'inventory' : 'overview')}>
       {site ? <DemoSiteDetails site={site} art={art} tab={tab}/> : !inventory && <header className="community-identity rec-community-banner demo-community-banner">
-        <div className="rec-banner-image" aria-hidden="true"><img src={thumbnail} alt="" width="1800" height="600" /></div>
+        <div className="rec-banner-image" aria-hidden="true"><img src={demoSites[0].image} alt="" width="1800" height="600" decoding="async" /></div>
         <div className="rec-banner-title"><span className="demo-label">Demo · Simulated data</span>
           <h1>{title}</h1><p>{location}</p>
         </div>

@@ -1,5 +1,5 @@
 import { AuthTransitionScene } from "../components/ui/AuthTransitionScene";
-import { AUTH_TRANSITION_DURATION_MS, useAuthTransition } from "../contexts/AuthTransitionContext";
+import { useAuthTransition } from "../contexts/AuthTransitionContext";
 import { motion } from "framer-motion";
 import { AuthBackdrop } from "../components/ui/AuthBackdrop";
 import { Eye, EyeOff, Info, Lock, Mail } from "lucide-react";
@@ -43,7 +43,7 @@ const LOGOUT_SCENE_LINES = [
 ] as const;
 
 type AuthSceneMode = "none" | "logout";
-const LOGOUT_SCENE_DURATION_MS = AUTH_TRANSITION_DURATION_MS;
+const LOGOUT_SCENE_DURATION_MS = 3000;
 
 function pickRandomLine(lines: readonly string[]): string {
   return lines[Math.floor(Math.random() * lines.length)] || "";
@@ -126,7 +126,7 @@ export function LoginPage(): JSX.Element {
         if(choice.context.site_id)sessionStorage.setItem('console-site-'+signedIn.id,choice.context.site_id);
       }
       // Mount the real workspace now. Its readiness signal releases the overlay
-      // after the minimum animation time, without remounting or fetching twice.
+      // as soon as the destination is ready.
       navigate(roleHomePath(signedIn.role), { replace: true });
       if (signedIn.role !== "prosumer" && signedIn.role !== "rec_manager") transition.ready();
     } catch (err) {
@@ -185,8 +185,8 @@ export function LoginPage(): JSX.Element {
       >
         <section className="login-story" aria-label="EnergAIze">
           <div className="logo-row">
-            <img className="login-brand login-brand-light" src="/assets/logos/energaize-light.png" alt={APP_NAME} />
-            <img className="login-brand login-brand-dark" src="/assets/logos/energaize-dark.png" alt={APP_NAME} />
+            <img className="login-brand login-brand-light" src="/assets/logos/energaize-light.webp" alt={APP_NAME} />
+            <img className="login-brand login-brand-dark" src="/assets/logos/energaize-dark.webp" alt={APP_NAME} />
           </div>
           <h1>A brighter way<br />to live with energy.</h1>
         </section>

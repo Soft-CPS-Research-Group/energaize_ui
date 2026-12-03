@@ -110,12 +110,12 @@ export function TopBar(): JSX.Element {
         <Link className="brand" to={brandLink}>
           <img
             className="brand-logo brand-logo-light"
-            src="/assets/logos/energaize-light.png"
+            src="/assets/logos/energaize-light.webp"
             alt={APP_NAME}
           />
           <img
             className="brand-logo brand-logo-dark"
-            src="/assets/logos/energaize-dark.png"
+            src="/assets/logos/energaize-dark.webp"
             alt={APP_NAME}
           />
         </Link>

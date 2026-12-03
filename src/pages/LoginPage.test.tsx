@@ -14,25 +14,24 @@ function Probe(){controls=useAuthTransition();return null;}
 const mount=()=>render(<AuthTransitionProvider><Probe/><LoginPage/></AuthTransitionProvider>);
 beforeEach(() => {vi.useFakeTimers(); mocks.auth.session=null; mocks.navigate.mockReset(); sessionStorage.clear();mocks.auth.login.mockImplementation(async () => {const session={role:'prosumer'};mocks.auth.session=session;return session;});});
 afterEach(() => {cleanup(); vi.unstubAllGlobals(); vi.useRealTimers();});
-it('navigates immediately to start workspace loading but holds the scene for three seconds', async () => {
+it('makes a ready workspace interactive without showing a transition', async () => {
  const view=mount();
  await act(async()=> {fireEvent.click(screen.getByRole('button',{name:'Log in'}));});
  expect(mocks.navigate).toHaveBeenCalledTimes(1);
- const scene=view.container.querySelector('.ceramic-charge-scene.is-arrive');
- expect(scene).not.toBeNull();
- expect(view.container.querySelector('.auth-transition-content')?.hasAttribute('inert')).toBe(true);
- act(()=>{vi.advanceTimersByTime(1000);controls.ready();});
- act(()=>vi.advanceTimersByTime(1999));expect(view.container.querySelector('.is-arrive')).toBe(scene);
- act(()=>vi.advanceTimersByTime(1));expect(view.container.querySelector('.is-arrive')).toBeNull();
- expect(mocks.navigate).toHaveBeenCalledTimes(1);
+ act(()=>{vi.advanceTimersByTime(200);controls.ready();});
+ act(()=>vi.advanceTimersByTime(3000));
+ expect(view.container.querySelector('.is-arrive')).toBeNull();
  expect(view.container.querySelector('.auth-transition-content')?.hasAttribute('inert')).toBe(false);
 });
-it('keeps the same scene past three seconds until a slow workspace is ready',async()=>{
+it('shows the scene only for a slow workspace and clears it as soon as it is ready',async()=>{
  const view=mount();
  await act(async()=> {fireEvent.click(screen.getByRole('button',{name:'Log in'}));});
- const scene=view.container.querySelector('.is-arrive');
- act(()=>vi.advanceTimersByTime(8000));expect(view.container.querySelector('.is-arrive')).toBe(scene);
- act(()=>controls.ready());expect(view.container.querySelector('.is-arrive')).toBeNull();
+ expect(view.container.querySelector('.is-arrive')).toBeNull();
+ act(()=>vi.advanceTimersByTime(600));
+ expect(view.container.querySelector('.is-arrive')).not.toBeNull();
+ expect(view.container.querySelector('.auth-transition-content')?.hasAttribute('inert')).toBe(true);
+ act(()=>controls.ready());
+ expect(view.container.querySelector('.is-arrive')).toBeNull();
  expect(mocks.navigate).toHaveBeenCalledTimes(1);
 });
 it('keeps the departure scene for three seconds', () => {
