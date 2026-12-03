@@ -19,10 +19,10 @@ export function deferredView<P extends object>(load: () => Promise<ComponentType
 
 export function EntryLoading({ failed = false }: { failed?: boolean } = {}): JSX.Element {
   return <div className="entry-loading">
-    <img src="/assets/logos/energaize-light.webp" alt="EnergAIze" />
+    <div className="entry-vehicle" aria-hidden="true" />
     {failed ? <>
       <span role="alert">Could not load EnergAIze.</span>
       <a href="">Reload</a>
-    </> : <span role="status">Opening workspace…</span>}
+    </> : <span role="status">Loading EnergAIze…</span>}
   </div>;
 }

@@ -1226,7 +1226,7 @@ describe("App integration", { timeout: 15000 }, () => {
     try {
       renderApp("/communities");
       const view = await communityScreen();
-      expect(screen.getByRole("status")).toHaveTextContent("Opening workspace");
+      expect(screen.getByRole("status")).toHaveTextContent("Loading EnergAIze");
       expect(view.queryByRole("button", { name: /Estação de Ermesinde.*Demo/ })).not.toBeInTheDocument();
       await act(async () => releaseDirectory());
       const demo = await view.findByRole("button", { name: /Estação de Ermesinde.*Demo/ });
@@ -1236,7 +1236,7 @@ describe("App integration", { timeout: 15000 }, () => {
       expect(view.getByRole("heading", { name: "Scorecard" })).toBeVisible();
       expect(view.getByRole("region", { name: "Community energy chart" }))
         .toHaveAttribute("data-measurements-settled", "true");
-      expect(screen.queryByText("Opening workspace…")).not.toBeInTheDocument();
+      expect(screen.queryByText("Loading EnergAIze…")).not.toBeInTheDocument();
     } finally {
       releaseDirectory();
     }

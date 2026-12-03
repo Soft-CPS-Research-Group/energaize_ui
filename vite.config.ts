@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { loadEnv } from "vite";
 import { defineConfig } from "vitest/config";
 import { communityRuntime } from './config/communityRuntime';
@@ -7,6 +8,12 @@ export default defineConfig(({ mode }) => {
  const env = loadEnv(mode, process.cwd(), "");
  return {
   plugins: [react(), communityRuntime(), {
+    name: "inline-workspace-vehicle",
+    transformIndexHtml(html) {
+      const vehicle = readFileSync(new URL("./src/components/ui/workspace-vehicle.svg", import.meta.url), "utf8");
+      return html.replace("__WORKSPACE_VEHICLE__", () => "data:image/svg+xml," + encodeURIComponent(vehicle));
+    }
+  }, {
     name: "console-entry",
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {

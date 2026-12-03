@@ -101,6 +101,7 @@ export function CommunityWorkspace(): JSX.Element {
     shadow.replaceChildren(sheet,body);
     const roots=new Map<HTMLElement,Root>();
     const settledCommunityCharts = new WeakSet<HTMLElement>();
+    const communityPhotos = new WeakSet<HTMLImageElement>();
     const chartSiteCatalogues = new WeakMap<HTMLElement,string | undefined>();
     const chartCache = new Map<string, { at: number; data: unknown }>();
     const chartRequests = new Map<string, Promise<unknown>>();
@@ -162,6 +163,13 @@ export function CommunityWorkspace(): JSX.Element {
     const environment=createWorkspaceEnvironment(shadow,body,bridge);
     let refreshInventory=false;
     const sync=()=>{
+      shadow.querySelectorAll<HTMLImageElement>('.rec-banner-image img').forEach(photo => {
+        if (communityPhotos.has(photo)) return;
+        communityPhotos.add(photo);
+        // Keep the banner's background visible until the whole photograph can be painted.
+        if (typeof photo.decode !== 'function') { photo.dataset.photoReady = ''; return; }
+        void photo.decode().then(() => { photo.dataset.photoReady = ''; }).catch(() => {});
+      });
       roots.forEach((root,node)=>{if(!node.isConnected){root.unmount();roots.delete(node);}});
       shadow.querySelectorAll<HTMLElement>('[data-house-energy]').forEach(node=>{
         if(roots.has(node))return;

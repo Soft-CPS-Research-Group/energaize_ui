@@ -10510,18 +10510,6 @@ button {
   max-width: 150px;
 }
 
-.dock-logo-dark {
-  display: none;
-}
-
-:root[data-theme="dark"] .dock-logo-light {
-  display: none;
-}
-
-:root[data-theme="dark"] .dock-logo-dark {
-  display: inline-block;
-}
-
 .dock-logo-softcps {
   height: 15px;
 }

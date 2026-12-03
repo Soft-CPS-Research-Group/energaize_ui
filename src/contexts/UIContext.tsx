@@ -287,6 +287,10 @@ export function UIProvider({ children }: { children: ReactNode }): JSX.Element {
     return <UIContext.Provider value={value}>{children}</UIContext.Provider>;
 }
 
+export function useThemeMode(): ThemeMode {
+    return useContext(UIContext)?.theme ?? resolvePreferredTheme();
+}
+
 export function useUI(): UIContextValue {
     const context = useContext(UIContext);
     if (!context) {
