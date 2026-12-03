@@ -10,9 +10,16 @@ class ViewBoundary extends Component<{ children: ReactNode }, { failed: boolean 
 }
 
 /** Each view can load or fail without replacing the surrounding workspace. */
-export function deferredView<P extends object>(load: () => Promise<ComponentType<P>>) {
+export function deferredView<P extends object>(load: () => Promise<ComponentType<P>>, fallback: ReactNode = <p role="status">Loading…</p>) {
   const View = lazy(async () => ({ default: await load() }));
   return function DeferredView(props: Attributes & ComponentProps<typeof View>) {
-    return <ViewBoundary><Suspense fallback={<p role="status">Loading…</p>}><View {...props} /></Suspense></ViewBoundary>;
+    return <ViewBoundary><Suspense fallback={fallback}><View {...props} /></Suspense></ViewBoundary>;
   };
+}
+
+export function EntryLoading(): JSX.Element {
+  return <div className="entry-loading">
+    <img src="/assets/logos/energaize-light.webp" alt="EnergAIze" />
+    <span role="status">Opening workspace…</span>
+  </div>;
 }

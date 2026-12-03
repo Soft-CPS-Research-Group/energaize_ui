@@ -1,32 +1,32 @@
 import { AuthTransitionProvider } from "./contexts/AuthTransitionContext";
 import { lazy, Suspense, useState, type ComponentType } from "react";
-import { deferredView } from "./components/ui/deferredView";
-import { EVChargingLoader } from "./components/ui/EVChargingLoader";
+import { deferredView, EntryLoading } from "./components/ui/deferredView";
 import { TrainingListSkeleton } from "./components/training/TrainingListSkeleton";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { ERMESINDE_DEMO_PATH } from "../config/communityConsolePaths";
-import { usesCommunityConsole } from "./routes/communityConsole";
-import { AppShell } from "./components/layout/AppShell";
+import { loadCommunityConsole, usesCommunityConsole } from "./routes/communityConsole";
 import { useAuth } from "./contexts/AuthContext";
-import { AccountDeletedPage } from "./pages/AccountDeletedPage";
-import { AccountAccessPage } from "./pages/AccountAccessPage";
-import { PeoplePage } from "./pages/PeoplePage";
-import { AccountPage } from "./pages/AccountPage";
-import { CommunitiesPage } from "./pages/CommunitiesPage";
-import { LoginPage } from "./pages/LoginPage";
-import { NotificationsPage } from "./pages/NotificationsPage";
-import { KpiManagerWorkspacePage } from "./pages/KpiManagerWorkspacePage";
 import { KPI_LEGACY_REDIRECTS } from "./pages/kpi-manager/kpiSections";
-import { RoleWorkspacePage } from "./pages/RoleWorkspacePage";
-import { CommunityLogsPage } from "./pages/community/CommunityLogsPage";
-import { ProsumerFlexibilityPage } from "./pages/community/ProsumerFlexibilityPage";
+import { loadAppShell, loadLoginPage } from "./routes/entryViews";
 import { AppIndexRedirect } from "./routes/AppIndexRedirect";
 import { AuthGuard, RoleGuard, RootRedirect } from "./routes/guards";
 import type { EnergyCommunity } from "./models/energy.model";
 import type { SelectedEquipment } from "./models/energy.selectedEquipment";
 
+const AppShell = deferredView(loadAppShell, <EntryLoading />);
+const AccountDeletedPage = deferredView(() => import("./pages/AccountDeletedPage").then(module => module.AccountDeletedPage), <EntryLoading />);
+const AccountAccessPage = deferredView(() => import("./pages/AccountAccessPage").then(module => module.AccountAccessPage), <EntryLoading />);
+const PeoplePage = deferredView(() => import("./pages/PeoplePage").then(module => module.PeoplePage));
+const AccountPage = deferredView(() => import("./pages/AccountPage").then(module => module.AccountPage));
+const CommunitiesPage = deferredView(() => import("./pages/CommunitiesPage").then(module => module.CommunitiesPage), <EntryLoading />);
+const LoginPage = deferredView(loadLoginPage, <EntryLoading />);
+const NotificationsPage = deferredView(() => import("./pages/NotificationsPage").then(module => module.NotificationsPage));
+const KpiManagerWorkspacePage = deferredView(() => import("./pages/KpiManagerWorkspacePage").then(module => module.KpiManagerWorkspacePage));
+const RoleWorkspacePage = deferredView(() => import("./pages/RoleWorkspacePage").then(module => module.RoleWorkspacePage));
+const CommunityLogsPage = deferredView(() => import("./pages/community/CommunityLogsPage").then(module => module.CommunityLogsPage));
+const ProsumerFlexibilityPage = deferredView(() => import("./pages/community/ProsumerFlexibilityPage").then(module => module.ProsumerFlexibilityPage));
 const LogsPage = deferredView(() => import("./pages/LogsPage").then(module => module.LogsPage));
-const CommunityConsoleEntry = deferredView(() => import("./routes/CommunityConsoleEntry").then(module => module.CommunityConsoleEntry));
+const CommunityConsoleEntry = deferredView(loadCommunityConsole, <EntryLoading />);
 
 function lazyPage(load: () => Promise<ComponentType>) {
     return lazy(async () => ({ default: await load() }));
@@ -54,7 +54,7 @@ const JobsPage = lazyPage(() => {
 const MapBuildings = lazy(() => import("./pages/community/CommunityMap/map"));
 
 function WorkspacePageOutlet(): JSX.Element {
-    return <Suspense fallback={<EVChargingLoader compact label="Loading page…" />}><Outlet /></Suspense>;
+    return <Suspense fallback={<p role="status">Opening page…</p>}><Outlet /></Suspense>;
 }
 
 export default function App(): JSX.Element {

@@ -44,6 +44,8 @@ export function communityRuntime(): Plugin {
         render=function(){
           if(environment.disposed())return;
           const previousEnergy = app.querySelector('[data-community-energy]');
+          const previousDemoCard = state.page === 'communities' && app.querySelector('.community-select-list [data-demo-community]');
+          const restoreDemoFocus = previousDemoCard && document.activeElement === previousDemoCard;
           const isDemo = state.page === 'demo' && bridge.demoCommunity;
           const ready = isDemo || !managerEntry || managerEntry.prepare(!!requestedSite);
           if(requestedSite&&ready&&!connection.loading&&!connection.error){
@@ -62,6 +64,11 @@ export function communityRuntime(): Plugin {
           const previousDemo = app.querySelector('[data-ermesinde-demo]');
           if(isDemo)demoEntry.renderDemo();
           else if(ready && !managerEntry?.renderSiteProfiles())workspaceRender();
+          const demoCard = previousDemoCard && app.querySelector('.community-select-list [data-demo-community]');
+          if(demoCard){
+            demoCard.replaceWith(previousDemoCard);
+            if(restoreDemoFocus)previousDemoCard.focus({preventScroll:true});
+          }
           const energy = app.querySelector('[data-community-energy]');
           if(previousEnergy && energy && previousEnergy!==energy && energy.dataset.communityEnergy===previousEnergy.dataset.communityEnergy){
             if(energy.dataset.communityCoverageSites===undefined)delete previousEnergy.dataset.communityCoverageSites;

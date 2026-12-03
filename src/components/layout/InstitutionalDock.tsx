@@ -100,12 +100,18 @@ export function InstitutionalDock({ collapsible = false }: { collapsible?: boole
                   <img
                     className={`dock-logo dock-logo-light${logo.className ? ` ${logo.className}` : ""}`}
                     src={logo.lightSrc}
+                    decoding="async"
+                    loading="lazy"
+                    fetchPriority="low"
                     alt=""
                     aria-hidden="true"
                   />
                   <img
                     className={`dock-logo dock-logo-dark${logo.className ? ` ${logo.className}` : ""}`}
                     src={logo.darkSrc}
+                    decoding="async"
+                    loading="lazy"
+                    fetchPriority="low"
                     alt=""
                     aria-hidden="true"
                   />
@@ -114,6 +120,9 @@ export function InstitutionalDock({ collapsible = false }: { collapsible?: boole
                 <img
                   className={`dock-logo${logo.className ? ` ${logo.className}` : ""}`}
                   src={logo.src}
+                  decoding="async"
+                  loading="lazy"
+                  fetchPriority="low"
                   alt=""
                   aria-hidden="true"
                 />

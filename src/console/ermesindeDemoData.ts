@@ -22,7 +22,7 @@ export const ermesindeCommunity = {
   path: ERMESINDE_DEMO_PATH,
   title: demoSites[0].name,
   location: 'Ermesinde, Valongo',
-  thumbnail: demoSites[0].image,
+  thumbnail: artPath + 'ermesinde-station-preview.webp',
   siteCount: demoSites.length,
   equipmentCount: demoSites.reduce((count, site) => count + site.equipment.length, 0),
 };
