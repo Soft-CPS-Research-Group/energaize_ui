@@ -20,6 +20,7 @@ export interface MeasurementChartProps {
   showLatest?: boolean; forecastLabel?: string; forecastEndpoint?: string; forecastRequest?: MeasurementRequest; activityEndpoint?: string; onWindowChange?: (range: TimeWindow | null) => void;
   incremental?: boolean; queryKey?: string; series?: readonly PlotChannel[];
   request: MeasurementRequest; endpoint?: string; latestEndpoint?: string; initialEnd?: number;
+  initialWindow?: { range: TimeWindow; data: MeasurementSeries };
   title: string; unit?: string; note?: string; expectedSeconds?: number | null;
   onLink?: () => void; onUnlink?: () => void; onRefresh?: () => void;
 }
@@ -87,7 +88,8 @@ export function MeasurementChart(props: MeasurementChartProps) {
   const [externalForecast, setForecast] = useState<{source?: string; points: MeasurementSeries['points']}>({points:[]});
   const [forecastRead,setForecastRead]=useState<{key:string;failed:boolean}>();
   const [duration, setDuration] = useState(props.initialDurationMs ?? 86400000), [live, setLive] = useState(false);
-  const [range, setRange] = useState<TimeWindow | null>(null), [result, setResult] = useState<MeasurementSeries>({ points: [] });
+  const [range, setRange] = useState<TimeWindow | null>(props.initialWindow?.range ?? null);
+  const [result, setResult] = useState<MeasurementSeries>(() => props.initialWindow?.data ?? { points: [] });
   const [loading, setLoading] = useState(false), [error, setError] = useState(''), [refresh, setRefresh] = useState(0);
   const [picker, setPicker] = useState(false), [draft, setDraft] = useState<DateRange>(), [from, setFrom] = useState(''), [to, setTo] = useState('');
   const [selectingEnd, setSelectingEnd] = useState(false);
@@ -98,7 +100,9 @@ export function MeasurementChart(props: MeasurementChartProps) {
   const [selectedInterval, setSelectedInterval] = useState<number | null>(null);
   const intervalDetailsId = useId();
   const [scale, setScale] = useState<{ window: string; domains: Map<string, AxisDomain> }>({window:'',domains:new Map()});
-  const cache = useRef<LoadedWindow>();
+  const cache = useRef<LoadedWindow | undefined>(props.initialWindow && {
+    ...props.initialWindow, queryKey: props.queryKey, refresh: 0, seriesIds: props.series?.map(series => series.id),
+  });
   const latestRequest = useRef<AbortController>();
   const activeLoad = useRef<AbortController>();
   const cancelLatest = () => latestRequest.current?.abort();
@@ -108,6 +112,7 @@ export function MeasurementChart(props: MeasurementChartProps) {
   const durationRef = useRef(duration); durationRef.current = duration;
   // Initialise at the latest stored window, explicitly labelled Historical. Live always uses wall time.
   useEffect(() => {
+    if (props.initialWindow) return;
     const controller = new AbortController(); let mounted = true;
     cache.current = undefined; setResult({ points: [] }); setRange(null); setError(''); setRetainedHistory(null); setLiveStarted(null); setLive(false);
     async function initialise() {
@@ -120,7 +125,7 @@ export function MeasurementChart(props: MeasurementChartProps) {
     }
     if (props.endpoint) void initialise();
     return () => { mounted = false; controller.abort(); };
-  }, [props.endpoint, props.latestEndpoint, props.initialEnd, props.startLive, props.historicalOnly]);
+  }, [props.endpoint, props.latestEndpoint, props.initialEnd, props.startLive, props.historicalOnly, props.initialWindow]);
   useEffect(() => { if (props.contractSchedule) setLive(false); }, [props.contractSchedule]);
   useEffect(() => {
     if (!live) return;

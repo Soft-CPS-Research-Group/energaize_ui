@@ -1,4 +1,3 @@
-import { AuthTransitionProvider } from "./contexts/AuthTransitionContext";
 import { lazy, Suspense, useState, type ComponentType } from "react";
 import { deferredView, EntryLoading } from "./components/ui/deferredView";
 import { TrainingListSkeleton } from "./components/training/TrainingListSkeleton";
@@ -58,10 +57,6 @@ function WorkspacePageOutlet(): JSX.Element {
 }
 
 export default function App(): JSX.Element {
-    return <AuthTransitionProvider><AppRoutes /></AuthTransitionProvider>;
-}
-
-function AppRoutes(): JSX.Element {
     const { session } = useAuth();
     const { pathname } = useLocation();
     const isRecManager = session?.role === "rec_manager";

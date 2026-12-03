@@ -18,11 +18,9 @@
         color: var(--text-soft, #52635c);
         font: 500 0.875rem/1.5 system-ui, sans-serif;
       }
-      .entry-loading > * { animation: entry-loading-show 0s 180ms both; }
       .entry-loading img { width: 176px; height: 48px; object-fit: contain; content: var(--entry-logo, normal); }
       .entry-loading a { color: inherit; text-decoration: underline; }
       .entry-loading [hidden] { display: none; }
-      @keyframes entry-loading-show { from { visibility: hidden; } }
       :root[data-theme="dark"] { --entry-logo: url("/assets/logos/energaize-dark.webp"); }
       @media (prefers-color-scheme: dark) {
         :root:not([data-theme="light"]) { --entry-logo: url("/assets/logos/energaize-dark.webp"); }

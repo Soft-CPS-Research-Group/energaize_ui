@@ -201,8 +201,8 @@ function communityCard(row) {
  return `<li><button type="button" class="community-select-item" ${row.setup==='demo'?'data-demo-community':`data-community="${row.index}"`}>
     <span class="community-select-icon">${row.icon}</span>
     <span class="community-select-main"><strong>${esc(row.title)}</strong>${location}</span>
-    ${row.siteCount===undefined?'':`<span class="community-select-meta">${row.siteCount} ${row.siteCount===1?'site':'sites'} · ${row.equipmentCount} equipment</span>`}
-    ${stateLabel?`<span class="community-select-state" data-setup="${row.setup}">${stateLabel}</span>`:''}
+    <span class="community-select-meta">${row.siteCount} ${row.siteCount===1?'site':'sites'} · ${row.equipmentCount} equipment</span>
+    <span class="community-select-state" data-setup="${row.setup}">${stateLabel}</span>
     <span class="community-select-arrow" aria-hidden="true">${icon('right')}</span>
   </button></li>`;
 }
