@@ -40,6 +40,7 @@ import experienceCss from './experience.css?inline';
 import mediterraneanCss from './mediterranean.css?inline';
 import loaderCss from '../components/ui/EVChargingLoader.css?inline';
 
+const BatteryControlPanel = deferredView(() => import('./BatteryControlPanel').then(module => module.BatteryControlPanel));
 const ActivityPanel = deferredView(() => import('./ActivityPanel').then(module => module.ActivityPanel));
 const MeasurementChart = deferredView(() => import('./MeasurementChart').then(module => module.MeasurementChart));
 const MeasurementWorkspace = deferredView(() => import('./MeasurementWorkspace').then(module => module.MeasurementWorkspace));
@@ -234,6 +235,11 @@ export function CommunityWorkspace(): JSX.Element {
         if(roots.has(node))return;
         const root=createRoot(node);roots.set(node,root);
         root.render(<PerceptaSetup communityId={node.dataset.communityCollection} onChange={()=>{}}/>);
+      });
+      if(session.role==='rec_manager') shadow.querySelectorAll<HTMLElement>('[data-battery-control]').forEach(node=>{
+        if(roots.has(node))return;
+        const root=createRoot(node);roots.set(node,root);
+        root.render(<BatteryControlPanel key={node.dataset.controlAsset} channels={JSON.parse(node.dataset.batteryControl!)} language={session.language}/>);
       });
       shadow.querySelectorAll<HTMLElement>('[data-equipment-collection]').forEach(node=>{
         if(roots.has(node))return;

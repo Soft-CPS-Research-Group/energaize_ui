@@ -45,6 +45,7 @@ export function communityRuntime(): Plugin {
           if(environment.disposed())return;
           const previousEnergy = app.querySelector('[data-community-energy]');
           const previousPhoto = app.querySelector('.rec-banner-image img');
+          const previousControl = app.querySelector('[data-battery-control]');
           const isDemo = state.page === 'demo' && bridge.demoCommunity;
           const ready = isDemo || !managerEntry || managerEntry.prepare(!!requestedSite);
           if(requestedSite&&ready&&!connection.loading&&!connection.error){
@@ -57,14 +58,18 @@ export function communityRuntime(): Plugin {
               state.site=site;
               state.tab=siteTabs.includes(tab)?tab:'summary';
               state.equipment=chosen().assets.some(asset=>asset.id===equipment)?equipment:null;
-              state.deviceTab=deviceTab==='sensors'?'sensors':'overview';
+              state.deviceTab=['sensors','control'].includes(deviceTab)?deviceTab:'overview';
             }
           }
           const previousDemo = app.querySelector('[data-ermesinde-demo]');
           if(isDemo)demoEntry.renderDemo();
           else if(ready && !managerEntry?.renderSiteProfiles())workspaceRender();
           const photo = app.querySelector('.rec-banner-image img');
-          if(previousPhoto && photo && previousPhoto.src === photo.src) photo.replaceWith(previousPhoto);
+          if(previousPhoto && photo && photo!==previousPhoto && previousPhoto.src === photo.src) photo.replaceWith(previousPhoto);
+          const control = app.querySelector('[data-battery-control]');
+          if(previousControl && control && control!==previousControl
+            && control.dataset.controlAsset===previousControl.dataset.controlAsset
+            && control.dataset.batteryControl===previousControl.dataset.batteryControl) control.replaceWith(previousControl);
           const energy = app.querySelector('[data-community-energy]');
           if(previousEnergy && energy && previousEnergy!==energy && energy.dataset.communityEnergy===previousEnergy.dataset.communityEnergy){
             if(energy.dataset.communityCoverageSites===undefined)delete previousEnergy.dataset.communityCoverageSites;
@@ -89,7 +94,7 @@ export function communityRuntime(): Plugin {
             const query=new URLSearchParams({site:state.site,tab:state.tab});
             if(state.equipment){
               query.set('equipment',state.equipment);
-              if(state.deviceTab==='sensors')query.set('deviceTab',state.deviceTab);
+              if(['sensors','control'].includes(state.deviceTab))query.set('deviceTab',state.deviceTab);
             }
             return '/app/community/inventory?'+query;
           }
