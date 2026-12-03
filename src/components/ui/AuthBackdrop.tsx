@@ -1,16 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { LOGIN_BACKGROUNDS } from '../../constants';
 import './AuthBackdrop.css';
 
 type Scene = { day: string; night: string };
 
-function LandscapePair({ day, night }: Scene): JSX.Element {
-  const [nightLoaded, setNightLoaded] = useState(false);
-  return <div className="auth-scene-plane" data-night-loaded={nightLoaded}>
-    <img className="auth-scene-day" src={day} width="1672" height="941" alt="" decoding="async" />
-    <img className="auth-scene-night" src={night} width="1672" height="941" alt="" decoding="async" onLoad={() => setNightLoaded(true)}/>
-  </div>;
-}
+const photoPriority = { fetchpriority: 'low' } as const;
 
 type Props = {
   images?: readonly string[];
@@ -23,7 +17,15 @@ export function AuthBackdrop({ images = LOGIN_BACKGROUNDS, scenes, night = false
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [reduced, setReduced] = useState(false);
+  const [pictures, setPictures] = useState<{ current?: string; previous?: string }>({});
   const count = scenes?.length ?? images.length;
+  const source = scenes ? scenes[index]?.[night ? 'night' : 'day'] : images[index];
+  const showPicture = useCallback((url: string) => {
+    setPictures(current => current.current === url ? current : { current: url, previous: current.current });
+  }, []);
+  useEffect(() => {
+    if (source && pictures.previous === source) showPicture(source);
+  }, [source, pictures.previous, showPicture]);
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -41,12 +43,14 @@ export function AuthBackdrop({ images = LOGIN_BACKGROUNDS, scenes, night = false
     // Restart the rotation so the current composition stays on screen during the theme transition.
   }, [paused, reduced, count, night]);
   return <>
-    <div className="auth-backdrop" data-night={night} aria-hidden="true">
-      {scenes ? scenes.map((scene, i) => (
-        <div key={scene.day} className={`auth-backdrop-image${i === index ? ' is-visible' : ''}`}>
-          <LandscapePair {...scene} />
-        </div>
-      )) : images.map((url, i) => <div key={url} className={`auth-backdrop-image${i === index ? ' is-visible' : ''}`} style={{ backgroundImage: `url("${url}")` }} />)}
+    <div className="auth-backdrop" aria-hidden="true">
+      <div className="auth-scene-plane">
+        {[...new Set([pictures.previous, pictures.current, source])].map(url => url && (
+          <img key={url} className={url === pictures.current ? 'is-visible' : url === pictures.previous ? 'is-previous' : undefined}
+            src={url} alt="" decoding="async" {...photoPriority}
+            onLoad={url === source ? () => showPicture(url) : undefined} />
+        ))}
+      </div>
       <div className="auth-backdrop-shade" />
     </div>
     {showMotionControl && !reduced && <button className="auth-motion-toggle" type="button" aria-pressed={paused} onClick={() => setPaused(value => !value)}>{paused ? 'Resume backgrounds' : 'Pause backgrounds'}</button>}
