@@ -1192,3 +1192,17 @@
   background: color-mix(in srgb, var(--reporting-tone) 17%, var(--surface));
 }
 .site-reporting-issues strong, .site-reporting-issues small { display: block; }
+
+.battery-control { max-width: 46rem; }
+.battery-control h2, .battery-control h3 { margin: 0 0 .6rem; }
+.battery-control p { color: var(--muted); font-size: .86rem; line-height: 1.5; margin: .25rem 0 .75rem; }
+.battery-field-status, .battery-mode, .battery-rehearsal h3 { display: flex; align-items: center; gap: .65rem; }
+.battery-field-status { align-items: flex-start; margin: 1.5rem 0; }
+.battery-field-status svg { flex: none; margin-top: .15rem; }
+.battery-rehearsal { padding: 1.25rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.battery-mode { margin: 1rem 0; flex-wrap: wrap; }
+.battery-mode span, .battery-control output { color: var(--muted); font-size: .85rem; }
+.battery-rehearsal fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.battery-rehearsal .percepta-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.battery-rehearsal input, .battery-rehearsal select { min-width: 0; padding: .55rem; background: var(--surface); color: inherit; border: 1px solid var(--line); border-radius: 7px; }
+.battery-control output:not(:empty) { display: block; border-top: 1px solid var(--line); padding-top: .8rem; margin-top: 1rem; }
