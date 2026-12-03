@@ -7,6 +7,7 @@
     <link rel="icon" type="image/webp" href="/assets/logos/energaize-light.webp" />
     <title>EnergAIze</title>
     <style>
+      body { margin: 0; }
       .entry-loading {
         min-height: 100dvh;
         display: grid;
@@ -18,11 +19,13 @@
         font: 500 0.875rem/1.5 system-ui, sans-serif;
       }
       .entry-loading > * { animation: entry-loading-show 0s 180ms both; }
-      .entry-loading img { width: 144px; height: 40px; object-fit: contain; }
+      .entry-loading img { width: 176px; height: 48px; object-fit: contain; content: var(--entry-logo, normal); }
       .entry-loading a { color: inherit; text-decoration: underline; }
       .entry-loading [hidden] { display: none; }
       @keyframes entry-loading-show { from { visibility: hidden; } }
+      :root[data-theme="dark"] { --entry-logo: url("/assets/logos/energaize-dark.webp"); }
       @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) { --entry-logo: url("/assets/logos/energaize-dark.webp"); }
         :root:not([data-theme="light"]) .entry-loading {
           background: var(--bg, #0f1418);
           color: var(--text-soft, #9aaca4);
