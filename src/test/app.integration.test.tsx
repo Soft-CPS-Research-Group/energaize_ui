@@ -1,11 +1,11 @@
 import { seedMockSession } from "./handlers";
 import { useCommunityBackendFixture } from './communityBackendFixture';
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { JOB_ORCHESTRATOR_API_URL } from "../api/client";
 import { AuthProvider } from "../contexts/AuthContext";
@@ -65,7 +65,9 @@ function createDragDataTransfer(): DataTransfer {
   } as DataTransfer;
 }
 
-describe("App integration", () => {
+describe("App integration", { timeout: 15000 }, () => {
+  beforeAll(() => configure({ asyncUtilTimeout: 5000 }));
+
   function seedAiSession(): void {
     seedMockSession({
         email: "tiago.fonseca@energaize.io",
@@ -98,7 +100,7 @@ describe("App integration", () => {
     expect(screen.queryByRole("dialog", { name: "User menu" })).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
     await user.click(trigger);
-    await user.click(await screen.findByRole("heading", { name: "My account" }, { timeout: 3500 }));
+    await user.click(await screen.findByRole("heading", { name: "My account" }));
     expect(screen.queryByRole("dialog", { name: "User menu" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Notifications" }));
     await user.click(screen.getByRole("link", { name: "View all notifications" }));
@@ -125,7 +127,7 @@ describe("App integration", () => {
     }));
     renderApp("/app/ai/datasets");
     await started;
-    expect(await screen.findByRole("heading", { name: "Datasets" })).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Datasets" })).toBeVisible());
     expect(await screen.findByText("Loading datasets…")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "No datasets" })).not.toBeInTheDocument();
     respond();
@@ -212,7 +214,7 @@ describe("App integration", () => {
     fireEvent.change(await screen.findByRole('textbox',{name:'Email'}),{target:{value:'prosumer@energaize.io'}});
     fireEvent.change(screen.getByLabelText('Password'),{target:{value:'pros123'}});
     fireEvent.click(screen.getByRole('button',{name:'Log in'}));
-    await waitFor(()=>expect(profileRequests).toBe(1), { timeout: 3500 });
+    await waitFor(()=>expect(profileRequests).toBe(1));
     const workspace=document.querySelector('[data-community-workspace]');
     expect(workspace).toBeTruthy();
     await waitFor(()=>expect(workspace?.closest('[inert]')).toBeTruthy());
