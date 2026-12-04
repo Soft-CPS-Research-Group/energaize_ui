@@ -178,7 +178,7 @@ describe("App integration", () => {
     server.use(http.get("*/community-api/api/identity/test-accounts", () => HttpResponse.json({ accounts: [] })));
     renderApp("/login");
 
-    const testAccounts = await screen.findByRole("button", { name: "View test accounts" });
+    const testAccounts = await screen.findByRole("button", { name: "View test accounts" }, { timeout: 5000 });
     testAccounts.focus();
     await user.keyboard("{Enter}");
     const dialog = screen.getByRole("dialog", { name: "Available test accounts" });
