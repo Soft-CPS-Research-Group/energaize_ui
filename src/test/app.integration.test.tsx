@@ -814,6 +814,25 @@ describe("App integration", () => {
     return within(document.querySelector('[data-community-workspace]')!.shadowRoot! as unknown as HTMLElement);
   }
 
+  it("opens a complete manager directory with telemetry pending and waits before opening the selected detail", async () => {
+    useCommunityBackendFixture();
+    seedCommunitySession('rec_manager');
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    server.use(http.get('*/telemetry-api/api/telemetry-profiles/', async () => {
+      await pending;
+      return HttpResponse.json([]);
+    }));
+    renderApp('/communities');
+    const view = await communityScreen();
+    try {
+      const row = await view.findByRole('button', {name: /Connected community.*2 sites.*0 equipment.*Needs setup/});
+      await userEvent.click(row);
+      expect(view.getByRole('heading', {name: 'Preparing your workspace'})).toBeInTheDocument();
+    } finally { release(); }
+    expect(await view.findByRole('heading', {name: 'Connected community'})).toBeInTheDocument();
+  });
+
   it("opens the backend community workspace inside the same app and logs out through the common account menu", async () => {
     useCommunityBackendFixture();seedCommunitySession('rec_manager');
     localStorage.setItem('energaize_profile_photo:rec@energaize.io','data:image/jpeg;base64,community-photo');

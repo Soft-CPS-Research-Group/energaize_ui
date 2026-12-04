@@ -42,6 +42,11 @@ export function communityRuntime(): Plugin {
         const siteTabs=['summary','topology','assets','deployment','settings'];
         render=function(){
           if(environment.disposed())return;
+          if(connection.chooserOnly){
+            const detail=state.page!=='communities' || !!state.operationsPage;
+            connection.error=detail ? connection.detailError || null : null;
+            connection.loading=detail && !connection.error;
+          }
           if(requestedSite&&!connection.loading&&!connection.error){
             const {site,tab,equipment,deviceTab}=requestedSite;
             requestedSite=null;

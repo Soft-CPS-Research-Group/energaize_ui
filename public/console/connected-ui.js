@@ -8,15 +8,76 @@ async function checkPermission(kind,id,action='manage'){
  const answer=await B.request('access','/api/access/check?'+new URLSearchParams({user_id:person().id,scope_type:kind,scope_id:id,action,resource_type:kind}));
  if(!answer.allowed)throw Error('You no longer have permission for this resource.');return answer;
 }
+let catalogueVersion = 0;
 async function loadBackend(){
+ const version = ++catalogueVersion;
+ const directory = {
+  recs:['community','/api/recs/'], sites:['community','/api/sites/'],
+  assets:['community','/api/assets/'], users:['community','/api/users/'],
+  roles:['access','/api/roles/'], grants:['access','/api/grants/'],
+ };
+ if(window.AppBridge?.session)directory.permissions=['community','/api/identity/permissions'];
+ const details = {
+  profiles:['telemetry','/api/telemetry-profiles/'],
+  events:['flexibility','/api/flexibility-events/'], calendars:['flexibility','/api/calendars/'],
+ };
+ const rows = {};
+ async function read([key,[service,path]]) {
+  try {
+   rows[key] = await B.request(service,path,'GET',undefined,key==='profiles'?AbortSignal.timeout(45000):undefined);
+   connection.status[service]='Connected';
+  } catch(error) {
+   connection.status[service]=error.message;
+   throw error;
+  }
+ }
+ let presentedChooser = false;
+ const firstChooser = window.AppBridge?.session?.role==='rec_manager' && !connection.raw;
+ const readDirectory = Promise.all(Object.entries(directory).map(read)).then(()=>{
+  if(!firstChooser || version!==catalogueVersion || state.page!=='communities')return;
+  const list=B.model(rows.recs,rows.sites,rows.assets,[]);
+  if(!list.length || !list.every(communityStatusKnownFromInventory))return;
+  applyBackendModel({...rows,profiles:[],events:[],calendars:[]},list);
+  presentedChooser=true;
+  connection.chooserOnly=true;
+  connection.loading=false;
+  connection.error=null;
+  render();
+ });
+ // A failed detail read may arrive before the directory. Keep an authorised,
+ // definitive chooser usable even if an equipment service is unavailable.
+ const detailRead=Promise.all(Object.entries(details).map(read)).then(()=>null,error=>error);
+ try {
+  await readDirectory;
+  const error=await detailRead;
+  if(error){
+   if(version!==catalogueVersion)return;
+   if(presentedChooser && error.status!==401 && error.status!==403){
+    connection.detailError=error.message;
+    if(state.page!=='communities' || state.operationsPage)render();
+    return;
+   }
+   throw error;
+  }
+ } catch(error) {
+  if(version!==catalogueVersion)return;
+  ++catalogueVersion;
+  connection.chooserOnly=false;
+  throw error;
+ }
+ if(version!==catalogueVersion)return;
+ const keepChooser=presentedChooser && state.page==='communities' && !connection.loading;
+ applyBackendModel(rows,B.model(rows.recs,rows.sites,rows.assets,rows.profiles));
+ connection.chooserOnly=false;connection.detailError=null;
+ connection.loading=false;connection.error=null;document.body.classList.remove('connecting');
+ if(!keepChooser)render();
+}
+function applyBackendModel(result,list){
  const selected=sessionStorage.getItem('console-community')||communities[state.community]?.recId;
- const tasks={recs:['community','/api/recs/'],sites:['community','/api/sites/'],assets:['community','/api/assets/'],users:['community','/api/users/'],profiles:['telemetry','/api/telemetry-profiles/'],roles:['access','/api/roles/'],grants:['access','/api/grants/'],events:['flexibility','/api/flexibility-events/'],calendars:['flexibility','/api/calendars/']};
- if(window.AppBridge?.session)tasks.permissions=['community','/api/identity/permissions'];
- const result={};await Promise.all(Object.entries(tasks).map(async([key,[service,path]])=>{try{result[key]=await B.request(service,path,'GET',undefined,key==='profiles'?AbortSignal.timeout(45000):undefined);connection.status[service]='Connected';}catch(e){connection.status[service]=e.message;throw e;}}));
  connection.raw=result;
  const managers=new Set(result.roles.filter(r=>r.role_name==='rec_manager').map(r=>r.role_id||r.id)),today=P.today();
  const managerIds=new Set(result.grants.filter(g=>managers.has(g.role_id)&&g.grant_status==='active'&&g.validity.start<=today&&today<=g.validity.end).map(g=>g.user_id));
- communities.splice(0,communities.length,...B.model(result.recs,result.sites,result.assets,result.profiles));
+ communities.splice(0,communities.length,...list);
  people.splice(0,people.length,...result.users.map(u=>({...u,role:managerIds.has(u.id)?'manager':'member'})));
  demoVehicles.splice(0,demoVehicles.length,...result.assets.filter(a=>a.asset_type==='ev').map(a=>({id:a.id,name:a.data.name,asset_type:'ev',site_id:null,capacity:a.data.battery_capacity_kwh,sourcePayload:a.data})));
  for(const c of communities)c.vehicles=demoVehicles.filter(a=>people.some(u=>u.rec_memberships.some(m=>m.rec_id===c.recId&&m.membership_status==='active')&&u.asset_ownerships.some(o=>o.energy_asset_id===a.id)));
@@ -27,10 +88,9 @@ async function loadBackend(){
  state.loggedIn=!!current;state.personId=current?.id||null;
  connection.permissions.clear();
  if(current){
-  const effective=result.permissions || await B.request('community','/api/identity/permissions');
+  const effective=result.permissions;
   for(const kind of ['site','asset'])for(const action of ['read','manage','control','request'])for(const id of effective[action+'_'+kind]||[])connection.permissions.set(permissionKey(kind,id,action),true);
  }
- connection.loading=false;connection.error=null;document.body.classList.remove('connecting');render();
 }
 availableSites=function(u=person()){return peopleCatalog().sites.filter(s=>P.sitePermission(u,s.id)&&(u.id!==state.personId||connection.permissions.get(permissionKey('site',s.id,'read'))===true));};
 availableAssets=function(u=person()){return peopleCatalog().assets.filter(a=>P.assetPermission(u,a)&&(u.id!==state.personId||connection.permissions.get(permissionKey('asset',a.id,'read'))===true));};
@@ -122,7 +182,7 @@ administrationServices=function() {
  </section>`;
 };
 document.addEventListener('change',e=>{if(e.target.id==='personal-site-picker'){state.operationsPage=null;state.activePersonalSite=e.target.value;sessionStorage.setItem('console-site-'+person().id,e.target.value);state.personalSite=null;state.personalAsset=null;state.personalPage='overview';state.personalSiteTab='overview';render();refreshHistory();}if(e.target.id==='history-range'){state.historyMinutes=Number(e.target.value);refreshHistory();}});
-document.addEventListener('click',e=>{if(e.target.closest('[data-history-refresh]'))refreshHistory();if(e.target.closest('[data-reconnect]')){connection.loading=true;connection.error=null;render();loadBackend().catch(showConnectionError);}});
+document.addEventListener('click',e=>{if(e.target.closest('[data-history-refresh]'))refreshHistory();if(e.target.closest('[data-reconnect]')){connection.chooserOnly=false;connection.detailError=null;connection.loading=true;connection.error=null;render();loadBackend().catch(showConnectionError);}});
 function showConnectionError(e){connection.loading=false;connection.error=e.message;state.loggedIn=false;render();}
 // Measurement views and refresh are supplied by telemetry-ui.js.
 state.page=window.AppBridge?.path==='/communities'?'communities':'overview';

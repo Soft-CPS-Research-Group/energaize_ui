@@ -80,6 +80,8 @@
 }
 
 .community-select-item .community-select-icon {
+  --chooser-ceramic: url('./chooser-art/ceramic.webp?inline');
+  --chooser-ceramic-extra: url('./chooser-art/ceramic-extra.webp?inline');
   display: grid;
   place-items: center;
   width: 58px;

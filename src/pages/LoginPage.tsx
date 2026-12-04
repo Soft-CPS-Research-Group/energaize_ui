@@ -69,6 +69,7 @@ export function LoginPage(): JSX.Element {
   const sceneTimeoutRef = useRef<number | null>(null);
   const [choice,setChoice]=useState<TestAccountChoice|null>(null);
   const chooseAccount=(selected:TestAccountChoice)=>{
+    if (selected.context.role === 'rec_manager') void loadCommunityConsole().catch(() => {});
     setChoice(selected);setEmail(selected.account.email);
     setPassword(MOCK_USERS[selected.account.email]?.password||'');
     setRemember(true);setError(null);setAccountsModalOpen(false);
@@ -124,7 +125,7 @@ export function LoginPage(): JSX.Element {
     try {
       let signedIn = await login({ email, password, remember });
       if(choice?.account.email.toLowerCase()===email.trim().toLowerCase()){
-        if(choice.context.role!==signedIn.role){await switchRole(choice.context.role);signedIn={...signedIn,role:choice.context.role};}
+        if(choice.context.role!==signedIn.role)signedIn=await switchRole(choice.context.role);
         if(choice.context.community_id)sessionStorage.setItem('console-community',choice.context.community_id);
         if(choice.context.site_id)sessionStorage.setItem('console-site-'+signedIn.id,choice.context.site_id);
       }

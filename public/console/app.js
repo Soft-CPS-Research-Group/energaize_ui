@@ -191,7 +191,7 @@ function communityList() {
   const kind=c.sites.length===1?siteIllustration(c.sites[0].sourcePayload?.subtype||c.sites[0].type):'community';
   const stateLabel={normal:'Configuration complete',alerts:'Needs setup',offline:'Not configured'}[setup];
   return `<li><button type="button" class="community-select-item" data-community="${index}">
-    <span class="community-select-icon">${ceramicArt(kind)}</span>
+    <span class="community-select-icon">${ceramicArt(kind, true)}</span>
     <span class="community-select-main"><strong>${esc(communityLabel(c))}</strong>${location}</span>
     <span class="community-select-meta">${c.sites.length} ${c.sites.length===1?'site':'sites'} · ${equipment} equipment</span>
     <span class="community-select-state" data-setup="${setup}">${stateLabel}</span>

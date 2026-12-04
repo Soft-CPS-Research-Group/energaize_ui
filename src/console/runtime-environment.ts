@@ -1,4 +1,4 @@
-import { takeInitialProfiles } from '../routes/entryResources';
+import { takeEntryRequests } from '../routes/entryResources';
 import { expandFlexEvents } from './flexRecurrence';
 import type { Session } from '../types';
 import { communityDisplayName } from '../utils/communityDisplayName';
@@ -15,7 +15,7 @@ export interface WorkspaceBridge {
 /** Own every listener, timer and request for this mounted workspace. */
 export function createWorkspaceEnvironment(root: ShadowRoot, body: HTMLElement, bridge: WorkspaceBridge) {
   let disposed = false;
-  let profiles = takeInitialProfiles(bridge.session);
+  const entry = takeEntryRequests(bridge.session);
   const abort = new AbortController();
   const listeners: Array<() => void> = [];
   const timeouts = new Set<number>();
@@ -39,9 +39,9 @@ export function createWorkspaceEnvironment(root: ShadowRoot, body: HTMLElement, 
     window: { FlexRecurrence: {expand:expandFlexEvents}, AppBridge: {...bridge, communityDisplayName}, TelemetryCharts: bridge.charts, workbookInventory: {entities:[]}, connectedConsole:true, addEventListener:add(window) },
     fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
       const signal = init?.signal ? AbortSignal.any([init.signal, abort.signal]) : abort.signal;
-      if (profiles && input === '/telemetry-api/api/telemetry-profiles/' && init?.method === 'GET') {
-        const pending = profiles;
-        profiles = undefined;
+      if (entry && typeof input === 'string' && init?.method === 'GET' && entry.has(input)) {
+        const pending = entry.get(input);
+        entry.delete(input);
         const response = await pending;
         signal.throwIfAborted();
         if (response) return response;

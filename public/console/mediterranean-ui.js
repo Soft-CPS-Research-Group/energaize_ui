@@ -10,9 +10,12 @@ function ceramicTile(kind) {
   const extra = { bolt: 0, appliance: 1, heat: 2, factory: 3, apartment: 4, building: 4, office: 5, store: 5 }[kind];
   return extra === undefined ? null : { sheet: 'ceramic-extra', index: extra };
 }
-function ceramicArt(kind) {
+function ceramicArt(kind, thumbnail = false) {
   const tile = ceramicTile(kind);
-  return !tile ? vectorProductArt(kind) : `<span class="ceramic-art" data-ceramic-kind="${esc(kind)}" aria-hidden="true" style="background-image:url('/assets/mediterranean/${tile.sheet}.webp');background-position:${(tile.index % 3) * 50}% ${tile.index < 3 ? 0 : 100}%"></span>`;
+  if (!tile) return vectorProductArt(kind);
+  const original = `url('/assets/mediterranean/${tile.sheet}.webp')`;
+  const image = thumbnail ? `var(--chooser-${tile.sheet}, ${original})` : original;
+  return `<span class="ceramic-art" data-ceramic-kind="${esc(kind)}" aria-hidden="true" style="background-image:${image};background-position:${(tile.index % 3) * 50}% ${tile.index < 3 ? 0 : 100}%"></span>`;
 }
 // Existing surfaces retain their SVG-sized slots; exports embed the icon sheets.
 productArt = function(kind = 'home') {
@@ -172,7 +175,7 @@ const ceramicOriginalRender = render;
 render = function() {
   ceramicOriginalRender();
   if (connection.loading || connection.error || !state.loggedIn) return;
-  document.querySelectorAll('.topbar .brand-logo').forEach(img => { img.src = '/assets/logos/energaize-light.png'; });
+  document.querySelectorAll('.topbar .brand-logo').forEach(img => { img.src = '/assets/logos/energaize-light.webp'; });
   const account = document.querySelector('.topbar .avatar-btn');
   if (account) { account.innerHTML = userChip(person()); account.setAttribute('aria-expanded', String(!!state.userOpen)); }
 };

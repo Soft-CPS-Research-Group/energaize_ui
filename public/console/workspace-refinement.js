@@ -37,9 +37,20 @@ function channelConfiguration(c){
 function unusedChannelTemplate(c){
  return c.configuration_status==='template'&&!c.enabled&&!c.tag&&!c.external_device_id&&!c.mongo_binding&&!c.simulation_binding&&!c.collection;
 }
+function missingEquipmentFields(asset){
+ const fields=technicalChecklist[asset.assetType||asset.asset_type]||[];
+ const data=asset.sourcePayload||asset.specification||{};
+ return fields.filter(key=>!hasDefinition(data[key]));
+}
+// Empty communities and sites, or a missing equipment specification, decide
+// the chooser badge regardless of the channel definitions still in flight.
+function communityStatusKnownFromInventory(community){
+ return !community.sites.length || community.sites.some(site=>
+  !site.assets.length || site.assets.some(asset=>missingEquipmentFields(asset).length>0));
+}
 function equipmentConfiguration(a){
  const type=a.assetType||a.asset_type,data=a.sourcePayload||a.specification||{},fields=technicalChecklist[type]||[];
- const missing=fields.filter(k=>!hasDefinition(data[k])).map(k=>DomainForm.label(k));
+ const missing=missingEquipmentFields(a).map(k=>DomainForm.label(k));
  const channels=(a.channels||[]).filter(c=>!unusedChannelTemplate(c));
  const reviews=channels.map(channel=>({channel,review:channelConfiguration(channel)}));
  const collecting=new Set(reviews.filter(({channel,review})=>
