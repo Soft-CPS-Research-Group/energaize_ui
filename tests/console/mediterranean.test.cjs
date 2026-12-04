@@ -313,3 +313,59 @@ test('site topology connects every visible device group to its site and exports 
   assert.match(w.document.querySelector('.ceramic-wiring-canvas').textContent,/No equipment registered/);
  }finally{dom.window.close();}
 });
+
+test('the HQ uses its official photo and puts the production meter with solar', () => {
+ const {dom,w,run}=workspace();
+ try {
+  setupScene(run);
+  run(`sceneSite.sourcePayload.external_references=[{system:'percepta-mongo',identifier:'i-charging_headquarters_3Phase/building_i-charging_headquarters_3Phase'}];
+    sceneSite.assets[3].sourcePayload.is_simulated=true;
+    sceneSite.assets.push({id:'pv-meter',assetType:'grid_meter',name:'Production meter',sourcePayload:{meter_role:'submeter',external_references:[{system:'OPEVA D6.3',identifier:'Demo 9 / Marechal Headquarters / Contador de produção fotovoltaica'}]}});
+    render();`);
+  const image=w.document.querySelector('.ceramic-photo img');
+  assert.match(image.src,/^https:\/\/i-charging\.tech\/.*i-charging-headquarters\.jpg$/);
+  assert.equal(w.document.querySelector('[data-med-from-image]'),null);
+  image.dispatchEvent(new w.Event('error'));
+  assert.match(image.src,/office-charging-hq\.webp$/);
+  assert.equal(w.document.querySelector('.ceramic-photo figcaption'),null);
+  assert.equal(w.document.querySelector('[data-med-select="group:grid_meter"]'),null);
+  assert.match(w.document.querySelector('[data-med-select="meter"]').textContent,/Simulated grid meter/);
+  w.document.querySelector('[data-med-select="group:pv_system"]').click();
+  assert.match(w.document.querySelector('.ceramic-inspector').textContent,/Production meter/);
+  w.document.querySelector('.ceramic-inspector [data-med-select="pv-meter"]').click();
+  assert.match(w.document.querySelector('.ceramic-inspector').textContent,/Measures on-site solar production/);
+ } finally {dom.window.close();}
+});
+
+test('expanding the EV branch places each charger once on the physical or reference phases', () => {
+ const {dom,w,run}=workspace();
+ try {
+  setupScene(run);
+  run(`state.site='s';sceneSite.sourcePayload.grid_connection={phase_type:'three_phase'};
+    sceneSite.assets[3].sourcePayload.is_simulated=true;
+    const ref=identifier=>[{system:'energaize-inventory-phase-reference',identifier}];
+    sceneSite.assets[2].sourcePayload={external_references:ref('L1')};
+    sceneSite.assets.push(
+      {id:'physical',assetType:'ev_charger',name:'Physical charger',sourcePayload:{phase_connection:{phases:[{index:2}]},external_references:ref('L3')}},
+      {id:'three-phase',assetType:'ev_charger',name:'Blueberry',sourcePayload:{external_references:ref('L1+L2+L3')}},
+      {id:'unconfirmed',assetType:'ev_charger',name:'Unconfirmed charger',sourcePayload:{}});
+    render=()=>{app.innerHTML=siteTopology();};render();`);
+  const toggle=()=>w.document.querySelector('[data-med-topology-group="ev_charger"]');
+  assert.match(w.document.querySelector('.ceramic-grid-link').textContent,/Site limits unconfirmed/);
+  assert.match(w.document.querySelector('[data-action="grid-info"]').textContent,/Grid meter · simulated/);
+  assert.match(toggle().textContent,/View phases/);
+  toggle().click();
+  assert.equal(toggle().getAttribute('aria-expanded'),'true');
+  assert.equal(w.document.activeElement,toggle());
+  assert.equal(w.document.querySelector('.ceramic-topology-devices'),null);
+  const lane=phase=>w.document.querySelector(`[data-charger-phase="${phase}"]`);
+  assert.ok(lane('L1').querySelector('[data-asset="charger"]'));
+  assert.ok(lane('L2').querySelector('[data-asset="physical"]'));
+  assert.equal(lane('L3').querySelector('[data-asset="physical"]'),null);
+  assert.match(lane('multi').querySelector('[data-asset="three-phase"]').textContent,/L1 \+ L2 \+ L3/);
+  assert.ok(lane('unknown').querySelector('[data-asset="unconfirmed"]'));
+  assert.equal(w.document.querySelectorAll('.ceramic-phase-diagram [data-asset]').length,4);
+  toggle().click();
+  assert.equal(w.document.querySelector('.ceramic-phase-diagram'),null);
+ } finally {dom.window.close();}
+});
