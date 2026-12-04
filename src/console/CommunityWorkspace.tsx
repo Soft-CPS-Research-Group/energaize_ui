@@ -13,7 +13,7 @@ import { UserMenu } from '../components/layout/UserMenu';
 import { InstitutionalDock } from '../components/layout/InstitutionalDock';
 import './community-shell.css';
 import recOverviewCss from './rec-overview.css?inline';
-import { EVChargingLoader } from '../components/ui/EVChargingLoader';
+import { EntryLoading } from '../components/ui/deferredView';
 import { AUTH_SCENE_STORAGE_KEY } from '../constants';
 import type { MeasurementChartProps } from './MeasurementChart';
 import type { MeasurementWorkspaceProps } from './MeasurementWorkspace';
@@ -220,6 +220,6 @@ export function CommunityWorkspace(): JSX.Element {
     {activityScope&&<ActivityPanel scope={activityScope} theme={theme} onClose={()=>{setActivityScope(null);activitySlot?.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')?.focus();}}/>}
     {avatarSlot&&createPortal(<ProfileAvatar session={session}/>,avatarSlot)}
     {accountSlot&&createPortal(<UserMenu open onClose={()=>runtime.current?.closeAccount()}/>,accountSlot)}
-    {loaderSlot&&createPortal(<EVChargingLoader label="Loading your community, equipment and permissions…"/>,loaderSlot)}
+    {loaderSlot && <EntryLoading />}
   </div>;
 }

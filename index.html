@@ -4,11 +4,56 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#11a36a" />
-    <link rel="icon" type="image/png" href="/assets/logos/energaize-light.png" />
+    <link rel="icon" type="image/webp" href="/assets/logos/energaize-light.webp" />
+    <script>
+      try {
+        const saved = JSON.parse(localStorage.getItem('energaize_theme'));
+        document.documentElement.dataset.theme = saved === 'light' || saved === 'dark' ? saved
+          : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      } catch {}
+    </script>
+    <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&amp;family=Sora:wght@500;600;700&amp;display=swap" />
     <title>EnergAIze</title>
+    <style>
+      body { margin: 0; }
+      .entry-loading {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 0.75rem;
+        background: #f4f1eb;
+        color: var(--text-soft, #52635c);
+        font: 500 0.875rem/1.5 system-ui, sans-serif;
+      }
+      .entry-vehicle {
+        width: min(472px, 90vw);
+        aspect-ratio: 2;
+        background: center / contain no-repeat url("__WORKSPACE_VEHICLE__");
+      }
+      .entry-loading a { color: inherit; text-decoration: underline; }
+      .entry-loading [hidden] { display: none; }
+      :root[data-theme="dark"] .entry-loading { background: #152126; color: #b8c9c3; }
+      :root[data-theme="dark"] .entry-vehicle { filter: brightness(.8); }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) .entry-vehicle { filter: brightness(.8); }
+        :root:not([data-theme="light"]) .entry-loading {
+          background: var(--bg, #0f1418);
+          color: var(--text-soft, #9aaca4);
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <div id="root">
+      <div id="app-loading" class="entry-loading">
+        <div class="entry-vehicle" aria-hidden="true"></div>
+        <span role="status">Loading EnergAIze…</span>
+        <a href="" hidden>Reload</a>
+      </div>
+    </div>
+    <script type="module" src="/src/start.ts"></script>
   </body>
 </html>

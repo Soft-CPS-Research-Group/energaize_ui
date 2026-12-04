@@ -28,6 +28,7 @@ export function communityRuntime(): Plugin {
         const code = readFileSync(file, 'utf8')
           .replace(/^render\(\);$/gm, '')
           .replace('render();loadBackend().then(()=>refreshHistory()).catch(showConnectionError);', '')
+          .replace(/src="assets\/energaize-light\.png"/g, 'src="/assets/logos/energaize-light.webp"')
           .replace(/src="assets\//g, 'src="/console/assets/');
         return `\n// ${name}\n${code}\n${exportsByFile[name] ? `const ${exportsByFile[name]}=globalThis.${exportsByFile[name]};` : ''}`;
       }).join('\n');

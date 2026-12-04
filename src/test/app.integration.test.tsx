@@ -178,7 +178,7 @@ describe("App integration", () => {
     server.use(http.get("*/community-api/api/identity/test-accounts", () => HttpResponse.json({ accounts: [] })));
     renderApp("/login");
 
-    const testAccounts = screen.getByRole("button", { name: "View test accounts" });
+    const testAccounts = await screen.findByRole("button", { name: "View test accounts" });
     testAccounts.focus();
     await user.keyboard("{Enter}");
     const dialog = screen.getByRole("dialog", { name: "Available test accounts" });
@@ -202,10 +202,13 @@ describe("App integration", () => {
       return HttpResponse.json([]);
     }));
     renderApp('/login');
-    fireEvent.change(screen.getByRole('textbox',{name:'Email'}),{target:{value:'prosumer@energaize.io'}});
+    fireEvent.change(await screen.findByRole('textbox',{name:'Email'}),{target:{value:'prosumer@energaize.io'}});
     fireEvent.change(screen.getByLabelText('Password'),{target:{value:'pros123'}});
     fireEvent.click(screen.getByRole('button',{name:'Log in'}));
-    await waitFor(()=>expect(profileRequests).toBe(1));
+    await waitFor(() => {
+      expect(profileRequests).toBe(1);
+      expect(document.querySelector('[data-community-workspace]')).toBeTruthy();
+    });
     const workspace=document.querySelector('[data-community-workspace]');
     const scene=document.querySelector('.is-arrive');
     expect(workspace).toBeTruthy();expect(scene).toBeTruthy();

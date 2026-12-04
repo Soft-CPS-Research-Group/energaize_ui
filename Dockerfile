@@ -10,6 +10,7 @@ COPY . .
 ARG VITE_AI_TRAINING_ENABLED=false
 ENV VITE_AI_TRAINING_ENABLED=$VITE_AI_TRAINING_ENABLED
 RUN npm run build \
+    && gzip -9 -c dist/index.html > dist/index.html.gz \
     && find dist/assets -type f \( -name '*.js' -o -name '*.css' \) \
       -exec sh -ec 'for asset do gzip -9 -c "$asset" > "$asset.gz"; touch -r "$asset" "$asset.gz"; done' sh {} +
 

@@ -13,6 +13,8 @@ import { useAuth } from "../contexts/AuthContext";
 import { useUI } from "../contexts/UIContext";
 import { TestAccountPicker } from "../components/ui/TestAccountPicker";
 import type { TestAccountChoice } from "../api/testAccounts";
+import { prepareCommunityEntry } from "../routes/entryResources";
+import { loadCommunityConsole, usesCommunityConsole } from "../routes/communityConsole";
 import { roleHomePath } from "../utils/roles";
 import { communityDisplayName } from "../utils/communityDisplayName";
 
@@ -127,7 +129,12 @@ export function LoginPage(): JSX.Element {
       }
       // Mount the real workspace now. Its readiness signal releases the overlay
       // after the minimum animation time, without remounting or fetching twice.
-      navigate(roleHomePath(signedIn.role), { replace: true });
+      const destination = roleHomePath(signedIn.role);
+      if (usesCommunityConsole(signedIn.role, destination)) {
+        prepareCommunityEntry(signedIn, destination);
+        void loadCommunityConsole().catch(() => {});
+      }
+      navigate(destination, { replace: true });
       if (signedIn.role !== "prosumer" && signedIn.role !== "rec_manager") transition.ready();
     } catch (err) {
       transition.cancel();
@@ -185,8 +192,8 @@ export function LoginPage(): JSX.Element {
       >
         <section className="login-story" aria-label="EnergAIze">
           <div className="logo-row">
-            <img className="login-brand login-brand-light" src="/assets/logos/energaize-light.png" alt={APP_NAME} />
-            <img className="login-brand login-brand-dark" src="/assets/logos/energaize-dark.png" alt={APP_NAME} />
+            <img className="login-brand login-brand-light" src="/assets/logos/energaize-light.webp" alt={APP_NAME} />
+            <img className="login-brand login-brand-dark" src="/assets/logos/energaize-dark.webp" alt={APP_NAME} />
           </div>
           <h1>A brighter way<br />to live with energy.</h1>
         </section>

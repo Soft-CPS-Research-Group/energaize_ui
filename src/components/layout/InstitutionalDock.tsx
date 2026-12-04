@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { useThemeMode } from "../../contexts/UIContext";
 import { ChevronDown } from "lucide-react";
 
 type DockLogo = {
@@ -38,22 +39,22 @@ const DOCK_LOGOS: DockLogo[] = [
     id: "chips",
     href: "https://cleanwattsdigital.com/",
     label: "Cleanwatts Digital",
-    src: "/assets/logos/CWD.svg",
+    src: "/assets/logos/CWD-dock.webp",
     className: "dock-logo-cw"
   },
   {
     id: "digital-rp",
     href: "https://www.portugal.gov.pt/pt/gc25",
     label: "Portuguese Republic",
-    src: "/assets/logos/Digital_RP_4C.svg",
+    src: "/assets/logos/Digital_RP_4C-dock.webp",
     className: "dock-logo-digital"
   },
   {
     id: "fct",
     href: "https://www.fct.pt/",
     label: "FCT",
-    lightSrc: "/assets/logos/fct_light.jpg",
-    darkSrc: "/assets/logos/fct_dark.jpg",
+    lightSrc: "/assets/logos/fct-light-v1.webp",
+    darkSrc: "/assets/logos/fct-dark-v1.webp",
     className: "dock-logo-fct"
   },
   {
@@ -66,6 +67,7 @@ const DOCK_LOGOS: DockLogo[] = [
 ];
 
 export function InstitutionalDock({ collapsible = false }: { collapsible?: boolean }): JSX.Element {
+  const theme = useThemeMode();
   const [expanded, setExpanded] = useState(true);
   const contentId = "institutional-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
   return (
@@ -99,29 +101,14 @@ export function InstitutionalDock({ collapsible = false }: { collapsible?: boole
         <div className="institutional-logos">
           {DOCK_LOGOS.map((logo) => (
             <a key={logo.id} href={logo.href} target="_blank" rel="noreferrer" aria-label={logo.label}>
-              {logo.lightSrc && logo.darkSrc ? (
-                <>
-                  <img
-                    className={`dock-logo dock-logo-light${logo.className ? ` ${logo.className}` : ""}`}
-                    src={logo.lightSrc}
-                    alt=""
-                    aria-hidden="true"
-                  />
-                  <img
-                    className={`dock-logo dock-logo-dark${logo.className ? ` ${logo.className}` : ""}`}
-                    src={logo.darkSrc}
-                    alt=""
-                    aria-hidden="true"
-                  />
-                </>
-              ) : (
-                <img
-                  className={`dock-logo${logo.className ? ` ${logo.className}` : ""}`}
-                  src={logo.src}
-                  alt=""
-                  aria-hidden="true"
-                />
-              )}
+              <img
+                className={`dock-logo${logo.className ? ` ${logo.className}` : ""}`}
+                src={(theme === "dark" ? logo.darkSrc : logo.lightSrc) ?? logo.src}
+                {...{ fetchpriority: "low" }}
+                decoding="async"
+                alt=""
+                aria-hidden="true"
+              />
             </a>
           ))}
         </div>

@@ -1,3 +1,4 @@
+import { takeInitialProfiles } from '../routes/entryResources';
 import { expandFlexEvents } from './flexRecurrence';
 import type { Session } from '../types';
 import { communityDisplayName } from '../utils/communityDisplayName';
@@ -14,6 +15,7 @@ export interface WorkspaceBridge {
 /** Own every listener, timer and request for this mounted workspace. */
 export function createWorkspaceEnvironment(root: ShadowRoot, body: HTMLElement, bridge: WorkspaceBridge) {
   let disposed = false;
+  let profiles = takeInitialProfiles(bridge.session);
   const abort = new AbortController();
   const listeners: Array<() => void> = [];
   const timeouts = new Set<number>();
@@ -35,7 +37,17 @@ export function createWorkspaceEnvironment(root: ShadowRoot, body: HTMLElement, 
   return {
     document: scopedDocument,
     window: { FlexRecurrence: {expand:expandFlexEvents}, AppBridge: {...bridge, communityDisplayName}, TelemetryCharts: bridge.charts, workbookInventory: {entities:[]}, connectedConsole:true, addEventListener:add(window) },
-    fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, {...init, signal: init?.signal ? AbortSignal.any([init.signal, abort.signal]) : abort.signal}),
+    fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+      const signal = init?.signal ? AbortSignal.any([init.signal, abort.signal]) : abort.signal;
+      if (profiles && input === '/telemetry-api/api/telemetry-profiles/' && init?.method === 'GET') {
+        const pending = profiles;
+        profiles = undefined;
+        const response = await pending;
+        signal.throwIfAborted();
+        if (response) return response;
+      }
+      return fetch(input, { ...init, signal });
+    },
     setTimeout: (callback: () => void, delay?: number) => { const id=window.setTimeout(()=>{timeouts.delete(id);if(!disposed)callback();}, delay);timeouts.add(id);return id; },
     clearTimeout: (id: number) => {window.clearTimeout(id);timeouts.delete(id);},
     setInterval: (callback: () => void, delay?: number) => {const id=window.setInterval(()=>{if(!disposed)callback();},delay);intervals.add(id);return id;},

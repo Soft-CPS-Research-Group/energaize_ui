@@ -1,24 +1,22 @@
 import { AuthTransitionProvider } from "./contexts/AuthTransitionContext";
 import { useState } from "react";
-import { deferredView } from "./components/ui/deferredView";
-import { EVChargingLoader } from "./components/ui/EVChargingLoader";
+import { deferredView, EntryLoading } from "./components/ui/deferredView";
+import { loadLoginPage, loadAppShell } from "./routes/entryViews";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { usesCommunityConsole } from "./routes/communityConsole";
+import { usesCommunityConsole, loadCommunityConsole } from "./routes/communityConsole";
 import { useAuth } from "./contexts/AuthContext";
 import { AccountDeletedPage } from "./pages/AccountDeletedPage";
 import { AccountAccessPage } from "./pages/AccountAccessPage";
-import { LoginPage } from "./pages/LoginPage";
+
 import { KPI_LEGACY_REDIRECTS } from "./pages/kpi-manager/kpiSections";
 import { AppIndexRedirect } from "./routes/AppIndexRedirect";
 import { AuthGuard, RoleGuard, RootRedirect } from "./routes/guards";
 import type { EnergyCommunity } from "./models/energy.model";
 import type { SelectedEquipment } from "./models/energy.selectedEquipment";
 
-const CommunityConsoleEntry = deferredView(
-    () => import("./routes/CommunityConsoleEntry").then(module => module.CommunityConsoleEntry),
-    <div className="auth-scene-overlay ceramic-transition-overlay"><EVChargingLoader /></div>,
-);
-const AppShell = deferredView(() => import("./components/layout/AppShell").then(module => module.AppShell));
+const CommunityConsoleEntry = deferredView(loadCommunityConsole, <EntryLoading />);
+const LoginPage = deferredView(loadLoginPage, <EntryLoading />);
+const AppShell = deferredView(loadAppShell, <EntryLoading />);
 const PeoplePage = deferredView(() => import("./pages/PeoplePage").then(module => module.PeoplePage));
 const AccountPage = deferredView(() => import("./pages/AccountPage").then(module => module.AccountPage));
 const CommunitiesPage = deferredView(() => import("./pages/CommunitiesPage").then(module => module.CommunitiesPage));

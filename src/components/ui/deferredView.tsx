@@ -16,3 +16,13 @@ export function deferredView<P extends object>(load: () => Promise<ComponentType
     return <ViewBoundary><Suspense fallback={fallback}><View {...props} /></Suspense></ViewBoundary>;
   };
 }
+
+export function EntryLoading({ failed = false }: { failed?: boolean } = {}): JSX.Element {
+  return <div className="entry-loading">
+    <div className="entry-vehicle" aria-hidden="true" />
+    {failed ? <>
+      <span role="alert">Could not load EnergAIze.</span>
+      <a href="">Reload</a>
+    </> : <span role="status">Loading EnergAIze…</span>}
+  </div>;
+}

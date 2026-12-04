@@ -6,3 +6,4 @@ export function usesCommunityConsole(role: UserRole | undefined, path: string): 
   return (role === 'rec_manager' || role === 'prosumer') && isCommunityConsolePath(path);
 }
 
+export const loadCommunityConsole = () => import("./CommunityConsoleEntry").then(module => module.CommunityConsoleEntry);

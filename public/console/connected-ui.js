@@ -11,6 +11,7 @@ async function checkPermission(kind,id,action='manage'){
 async function loadBackend(){
  const selected=sessionStorage.getItem('console-community')||communities[state.community]?.recId;
  const tasks={recs:['community','/api/recs/'],sites:['community','/api/sites/'],assets:['community','/api/assets/'],users:['community','/api/users/'],profiles:['telemetry','/api/telemetry-profiles/'],roles:['access','/api/roles/'],grants:['access','/api/grants/'],events:['flexibility','/api/flexibility-events/'],calendars:['flexibility','/api/calendars/']};
+ if(window.AppBridge?.session)tasks.permissions=['community','/api/identity/permissions'];
  const result={};await Promise.all(Object.entries(tasks).map(async([key,[service,path]])=>{try{result[key]=await B.request(service,path,'GET',undefined,key==='profiles'?AbortSignal.timeout(45000):undefined);connection.status[service]='Connected';}catch(e){connection.status[service]=e.message;throw e;}}));
  connection.raw=result;
  const managers=new Set(result.roles.filter(r=>r.role_name==='rec_manager').map(r=>r.role_id||r.id)),today=P.today();
@@ -26,7 +27,7 @@ async function loadBackend(){
  state.loggedIn=!!current;state.personId=current?.id||null;
  connection.permissions.clear();
  if(current){
-  const effective=await B.request('community','/api/identity/permissions');
+  const effective=result.permissions || await B.request('community','/api/identity/permissions');
   for(const kind of ['site','asset'])for(const action of ['read','manage','control','request'])for(const id of effective[action+'_'+kind]||[])connection.permissions.set(permissionKey(kind,id,action),true);
  }
  connection.loading=false;connection.error=null;document.body.classList.remove('connecting');render();
@@ -36,7 +37,10 @@ availableAssets=function(u=person()){return peopleCatalog().assets.filter(a=>P.a
 function selectedPersonalSite(){const sites=availableSites();const id=state.activePersonalSite||sessionStorage.getItem('console-site-'+person().id);return sites.find(s=>s.id===id)||sites[0];}
 function sitePicker(){const sites=availableSites(),selected=selectedPersonalSite();return `<label class="personal-site-picker"><span>My site</span><select id="personal-site-picker" aria-label="Select my site">${sites.map(s=>`<option value="${s.id}" ${s.id===selected?.id?'selected':''}>${esc(s.name)}</option>`).join('')||'<option>No assigned site</option>'}</select></label>`;}
 personalHeader=function(){return `<header class="topbar"><div class="topbar-left"><button class="brand" data-personal-page="overview" aria-label="My energy"><img class="brand-logo" src="assets/energaize-light.png" alt="EnergAIze"></button>${sitePicker()}</div><nav class="topbar-nav" aria-label="Primary navigation">${[['overview','Overview'],['sites','Equipment'],['vehicles','My vehicles']].map(([id,label])=>`<button class="top-tab ${state.personalPage===id?'is-active':''}" data-personal-page="${id}">${label}</button>`).join('')}</nav><div class="topbar-right"><button class="avatar-btn" data-action="account" aria-label="Open user menu">${userChip(person())}</button>${userMenu()}</div></header>`;};
-function connectionScreen(){return `<main class="workspace-connection"><section><img src="/assets/logos/energaize-light.png" alt="EnergAIze"><h1>${connection.error?'Unable to open your workspace':'Preparing your workspace'}</h1>${connection.error?`<p role="alert">${esc(connection.error)}</p><div class="actions"><button class="btn primary" data-reconnect>Try again</button><button class="btn" data-action="logout">Sign out</button></div>`:'<div data-console-loader></div>'}</section></main>`;}
+function connectionScreen(){
+ if(!connection.error)return '<main class="workspace-connection"><section><h1>Preparing your workspace</h1><div data-console-loader></div></section></main>';
+ return `<main class="workspace-connection"><section><img src="/assets/logos/energaize-light.webp" alt="EnergAIze"><h1>Unable to open your workspace</h1><p role="alert">${esc(connection.error)}</p><div class="actions"><button class="btn primary" data-reconnect>Try again</button><button class="btn" data-action="logout">Sign out</button></div></section></main>`;
+}
 
 function personalEquipmentLanding(site){return personalTitle('Equipment',site?esc(site.name):'Direct equipment associations')+personalAssetsTable(availableAssets().filter(a=>a.asset_type!=='ev'&&(!site||a.site_id===site.id)));}
 function siteGraph(s){return '<p>Loading Telemetry…</p>';}
