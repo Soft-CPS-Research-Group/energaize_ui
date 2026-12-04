@@ -45,17 +45,16 @@ function workspace() {
   return { dom, w, run };
 }
 
-test("the chooser only resolves a badge early when channels cannot change its status", () => {
- const {dom,run}=workspace();
- try {
-  assert.equal(run("communityStatusKnownFromInventory({sites:[]})"),true);
-  assert.equal(run("communityStatusKnownFromInventory({sites:[{assets:[]}]})"),true);
-  run("var meter={assetType:'grid_meter',sourcePayload:{},channels:[]};var rec={sites:[{assets:[meter]}]};");
-  assert.equal(run("communityStatusKnownFromInventory(rec)"),true);
-  assert.equal(run("communityState(rec)"),'alerts');
-  run("meter.sourcePayload.meter_role='import_export';");
-  assert.equal(run("communityStatusKnownFromInventory(rec)"),false);
- } finally {dom.window.close();}
+test("the directory renders community art and location from community records alone", () => {
+  const { dom, run } = workspace();
+  try {
+    run("communities.splice(0, communities.length, {name:'River REC', place:'Porto'});");
+    const html = run("communityList()");
+    assert.match(html, /River REC/);
+    assert.match(html, /Porto/);
+    assert.match(html, /data-ceramic-kind="community"/);
+    assert.doesNotMatch(html, /equipment|Needs setup/);
+  } finally { dom.window.close(); }
 });
 
 test("architecture follows site type and exact equipment, with no invented devices", () => {

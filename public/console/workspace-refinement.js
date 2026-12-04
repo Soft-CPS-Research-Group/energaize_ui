@@ -42,12 +42,6 @@ function missingEquipmentFields(asset){
  const data=asset.sourcePayload||asset.specification||{};
  return fields.filter(key=>!hasDefinition(data[key]));
 }
-// Empty communities and sites, or a missing equipment specification, decide
-// the chooser badge regardless of the channel definitions still in flight.
-function communityStatusKnownFromInventory(community){
- return !community.sites.length || community.sites.some(site=>
-  !site.assets.length || site.assets.some(asset=>missingEquipmentFields(asset).length>0));
-}
 function equipmentConfiguration(a){
  const type=a.assetType||a.asset_type,data=a.sourcePayload||a.specification||{},fields=technicalChecklist[type]||[];
  const missing=missingEquipmentFields(a).map(k=>DomainForm.label(k));

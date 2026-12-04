@@ -2,8 +2,6 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { AuthTransitionScene } from '../components/ui/AuthTransitionScene';
 
 export const AUTH_TRANSITION_DURATION_MS = 3000;
-// The arrival keyframes turn on charging at 58%. A ready chooser can open then.
-const CHARGING_CONNECTED_MS = Math.round(AUTH_TRANSITION_DURATION_MS * 0.58);
 interface TransitionControls {
   pending: boolean;
   begin: (line: string) => void;
@@ -26,7 +24,7 @@ export function AuthTransitionProvider({ children }: { children: ReactNode }): J
   }, []);
   const ready = useCallback((view?: 'chooser') => {
     if (started.current === null) return;
-    const duration = view === 'chooser' ? CHARGING_CONNECTED_MS : AUTH_TRANSITION_DURATION_MS;
+    const duration = view === 'chooser' ? 0 : AUTH_TRANSITION_DURATION_MS;
     const remaining = duration - (performance.now() - started.current);
     started.current = null;
     if (remaining > 0) timer.current = window.setTimeout(() => setPending(false), remaining);

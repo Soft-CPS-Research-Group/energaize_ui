@@ -814,23 +814,51 @@ describe("App integration", () => {
     return within(document.querySelector('[data-community-workspace]')!.shadowRoot! as unknown as HTMLElement);
   }
 
-  it("opens a complete manager directory with telemetry pending and waits before opening the selected detail", async () => {
+  it("requests only communities for the chooser and loads equipment after selection", async () => {
     useCommunityBackendFixture();
     seedCommunitySession('rec_manager');
+    const requests: string[] = [];
+    const record = ({request}: {request: Request}) => { requests.push(new URL(request.url).pathname); };
+    server.events.on('request:start', record);
     let release!: () => void;
     const pending = new Promise<void>(resolve => { release = resolve; });
     server.use(http.get('*/telemetry-api/api/telemetry-profiles/', async () => {
       await pending;
       return HttpResponse.json([]);
     }));
-    renderApp('/communities');
-    const view = await communityScreen();
     try {
-      const row = await view.findByRole('button', {name: /Connected community.*2 sites.*0 equipment.*Needs setup/});
+      renderApp('/communities');
+      const view = await communityScreen();
+      const row = await view.findByRole('button', {name: /Connected community Porto/});
+      expect(requests.filter(path=>path.includes('-api/') && !path.includes('/identity/me'))).toEqual(['/community-api/api/recs/']);
       await userEvent.click(row);
       expect(view.getByRole('heading', {name: 'Preparing your workspace'})).toBeInTheDocument();
-    } finally { release(); }
-    expect(await view.findByRole('heading', {name: 'Connected community'})).toBeInTheDocument();
+      release();
+      expect(await view.findByRole('heading', {name: 'Connected community'})).toBeInTheDocument();
+      expect(requests).toContain('/community-api/api/assets/');
+    } finally { release(); server.events.removeListener('request:start', record); }
+  });
+
+  it("keeps the manager account form and primary navigation together without loading inventory", async () => {
+    useCommunityBackendFixture();
+    seedCommunitySession('rec_manager');
+    const reads: string[] = [];
+    const record = ({request}: {request: Request}) => { reads.push(new URL(request.url).pathname); };
+    server.events.on('request:start',record);
+    const user = userEvent.setup();
+    try {
+      renderApp('/app/account');
+      const view = await communityScreen();
+      expect(await view.findByRole('heading', {name:'My account'})).toBeVisible();
+      const name=view.getByLabelText('Full name');
+      fireEvent.change(name,{target:{value:'Draft name'}});
+      await user.click(view.getByRole('button',{name:'Open user menu'}));
+      expect(name).toHaveValue('Draft name');
+      expect(reads).not.toContain('/community-api/api/assets/');
+      expect(reads).not.toContain('/community-api/api/recs/');
+      await user.click(within(view.getByRole('navigation',{name:'Primary navigation'})).getByRole('button',{name:'Communities'}));
+      expect(await view.findByRole('button',{name:/Connected community Porto/})).toBeInTheDocument();
+    } finally { server.events.removeListener('request:start', record); }
   });
 
   it("opens the backend community workspace inside the same app and logs out through the common account menu", async () => {

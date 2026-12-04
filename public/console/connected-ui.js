@@ -9,68 +9,46 @@ async function checkPermission(kind,id,action='manage'){
  if(!answer.allowed)throw Error('You no longer have permission for this resource.');return answer;
 }
 let catalogueVersion = 0;
+let hasDirectory=false;
+function communityViewScope(){
+ if(window.AppBridge?.session?.role==='rec_manager' && !state.operationsPage){
+  if(state.page==='account')return 'account';
+  if(state.page==='communities')return 'directory';
+ }
+ return 'workspace';
+}
 async function loadBackend(){
- const version = ++catalogueVersion;
- const directory = {
-  recs:['community','/api/recs/'], sites:['community','/api/sites/'],
-  assets:['community','/api/assets/'], users:['community','/api/users/'],
-  roles:['access','/api/roles/'], grants:['access','/api/grants/'],
- };
- if(window.AppBridge?.session)directory.permissions=['community','/api/identity/permissions'];
- const details = {
-  profiles:['telemetry','/api/telemetry-profiles/'],
-  events:['flexibility','/api/flexibility-events/'], calendars:['flexibility','/api/calendars/'],
- };
- const rows = {};
- async function read([key,[service,path]]) {
-  try {
-   rows[key] = await B.request(service,path,'GET',undefined,key==='profiles'?AbortSignal.timeout(45000):undefined);
-   connection.status[service]='Connected';
-  } catch(error) {
-   connection.status[service]=error.message;
-   throw error;
-  }
- }
- let presentedChooser = false;
- const firstChooser = window.AppBridge?.session?.role==='rec_manager' && !connection.raw;
- const readDirectory = Promise.all(Object.entries(directory).map(read)).then(()=>{
-  if(!firstChooser || version!==catalogueVersion || state.page!=='communities')return;
-  const list=B.model(rows.recs,rows.sites,rows.assets,[]);
-  if(!list.length || !list.every(communityStatusKnownFromInventory))return;
-  applyBackendModel({...rows,profiles:[],events:[],calendars:[]},list);
-  presentedChooser=true;
-  connection.chooserOnly=true;
-  connection.loading=false;
-  connection.error=null;
-  render();
- });
- // A failed detail read may arrive before the directory. Keep an authorised,
- // definitive chooser usable even if an equipment service is unavailable.
- const detailRead=Promise.all(Object.entries(details).map(read)).then(()=>null,error=>error);
+ const version=++catalogueVersion;
+ const directoryOnly=communityViewScope()==='directory';
  try {
-  await readDirectory;
-  const error=await detailRead;
-  if(error){
+  if(directoryOnly){
+   const [recs]=await Promise.all([B.request('community','/api/recs/'),window.AppBridge?.prepareChooserPhoto?.()]);
    if(version!==catalogueVersion)return;
-   if(presentedChooser && error.status!==401 && error.status!==403){
-    connection.detailError=error.message;
-    if(state.page!=='communities' || state.operationsPage)render();
-    return;
-   }
-   throw error;
+   communities.splice(0,communities.length,...B.model(recs,[],[],[]));
+   connection.raw=null;
+   state.community=Math.max(0,communities.findIndex(c=>c.recId===sessionStorage.getItem('console-community')));
+  }else{
+   const reads={
+    recs:['community','/api/recs/'], sites:['community','/api/sites/'],
+    assets:['community','/api/assets/'], users:['community','/api/users/'],
+    roles:['access','/api/roles/'], grants:['access','/api/grants/'],
+    profiles:['telemetry','/api/telemetry-profiles/'],
+    events:['flexibility','/api/flexibility-events/'], calendars:['flexibility','/api/calendars/'],
+   };
+   if(window.AppBridge?.session)reads.permissions=['community','/api/identity/permissions'];
+   const rows={};
+   await Promise.all(Object.entries(reads).map(async ([key,[service,path]])=>{
+    rows[key]=await B.request(service,path,'GET',undefined,key==='profiles'?AbortSignal.timeout(45000):undefined);
+    connection.status[service]='Connected';
+   }));
+   if(version!==catalogueVersion)return;
+   applyBackendModel(rows,B.model(rows.recs,rows.sites,rows.assets,rows.profiles));
   }
- } catch(error) {
-  if(version!==catalogueVersion)return;
-  ++catalogueVersion;
-  connection.chooserOnly=false;
-  throw error;
- }
- if(version!==catalogueVersion)return;
- const keepChooser=presentedChooser && state.page==='communities' && !connection.loading;
- applyBackendModel(rows,B.model(rows.recs,rows.sites,rows.assets,rows.profiles));
- connection.chooserOnly=false;connection.detailError=null;
- connection.loading=false;connection.error=null;document.body.classList.remove('connecting');
- if(!keepChooser)render();
+  hasDirectory=true;
+  connection.loading=false;connection.error=null;
+  document.body.classList.remove('connecting');
+  render();
+ }catch(error){if(version===catalogueVersion)throw error;}
 }
 function applyBackendModel(result,list){
  const selected=sessionStorage.getItem('console-community')||communities[state.community]?.recId;
@@ -182,8 +160,11 @@ administrationServices=function() {
  </section>`;
 };
 document.addEventListener('change',e=>{if(e.target.id==='personal-site-picker'){state.operationsPage=null;state.activePersonalSite=e.target.value;sessionStorage.setItem('console-site-'+person().id,e.target.value);state.personalSite=null;state.personalAsset=null;state.personalPage='overview';state.personalSiteTab='overview';render();refreshHistory();}if(e.target.id==='history-range'){state.historyMinutes=Number(e.target.value);refreshHistory();}});
-document.addEventListener('click',e=>{if(e.target.closest('[data-history-refresh]'))refreshHistory();if(e.target.closest('[data-reconnect]')){connection.chooserOnly=false;connection.detailError=null;connection.loading=true;connection.error=null;render();loadBackend().catch(showConnectionError);}});
-function showConnectionError(e){connection.loading=false;connection.error=e.message;state.loggedIn=false;render();}
+document.addEventListener('click',e=>{if(e.target.closest('[data-history-refresh]'))refreshHistory();if(e.target.closest('[data-reconnect]')){connection.loading=true;connection.error=null;render();loadBackend().catch(showConnectionError);}});
+function showConnectionError(e){
+ if(e.status===401 || e.status===403){hasDirectory=false;connection.raw=null;communities.length=0;}
+ connection.loading=false;connection.error=e.message;state.loggedIn=false;render();
+}
 // Measurement views and refresh are supplied by telemetry-ui.js.
 state.page=window.AppBridge?.path==='/communities'?'communities':'overview';
 state.site=null;state.equipment=null;

@@ -139,7 +139,7 @@ function action(a){
 function vehicleDrawer(index){const s=scoped()[index],i=Number(index);drawer(`EV 0${i+1}`,`<div class="kv"><div><small>Site / charger</small><strong>${esc(s.name)} · EVSE 01</strong></div><div><small>Arrival</small><strong>${s.fresh?'11 Oct · 08:30':'No active session'}</strong></div><div><small>Departure</small><strong>${s.fresh?(i===0?'11 Oct · 18:00':'11 Oct · 19:30'):'No active session'}</strong></div><div><small>Minimum departure SoC</small><strong>${s.fresh?(i===0?'80%':'90%'):'Not requested'}</strong></div><div><small>Declared arrival SoC</small><strong>Optional · not supplied</strong></div><div><small>Observed SoC</small><strong>${s.fresh?(i===0?'42% · example':'61% · example'):'Unknown'}</strong></div></div><p class="footnote">Requested departure SoC and observed SoC are different values.</p>`);}
 document.addEventListener('click',e=>{const t=e.target.closest('[data-action],[data-page],[data-site],[data-tab],[data-community],[data-asset],[data-range],[data-view],[data-inventory],[data-asset-tab],[data-vehicle],[data-device-tab],[data-insight-tab]');if(t){
  if(t.dataset.action){e.preventDefault();action(t.dataset.action);}
- else if(t.dataset.community!=null){state.community=Number(t.dataset.community);state.metric='energy';state.site=null;state.equipment=null;state.userOpen=false;state.dropdown=false;if(state.page==='communities')state.page='overview';render();}
+ else if(t.dataset.community!=null){state.community=Number(t.dataset.community);state.metric='energy';state.site=null;state.equipment=null;state.userOpen=false;state.dropdown=false;if(state.page==='communities'||state.page==='account'){state.page='overview';window.AppBridge?.onRoute?.('/app/community/dashboard');}render();}
  else if(t.dataset.page){state.page=t.dataset.page;state.site=null;state.equipment=null;state.userOpen=false;state.dropdown=false;if(state.page==='insights'||state.page==='overview')state.metric='energy';render();}
  else if(t.dataset.site){const wasDetail=state.page==='sites'&&!!state.site;state.page='sites';state.site=t.dataset.site;state.dropdown=false;if(!wasDetail)state.tab='summary';state.equipment=null;if(state.tab==='summary')state.metric='energy';render();}
  else if(t.dataset.tab){state.equipment=null;state.tab=t.dataset.tab;if(state.tab==='summary')state.metric='energy';render();}
@@ -175,29 +175,18 @@ document.addEventListener('keydown', e => {
  }
 });
 setInterval(()=>{if(!state.live||document.hidden||overlay.innerHTML||!document.querySelector('[data-chart-plot]'))return;const data=series(),now=Date.now();data.push(sample(now,scopeId(),state.metric));while(data.length>1&&data[0].t<now-hours()*3600000)data.shift();document.querySelector('[data-chart-plot]').innerHTML=plot(data);document.querySelector('[data-chart-time]').textContent=time(now);document.querySelector('[data-chart-count]').textContent=data.length;document.querySelector('[data-chart-value]').textContent=num(data.at(-1).a)+' '+(state.metric==='storage'?'%':'kW');},5000);
-function communityState(c){return !c.sites.length?'normal':c.sites.every(s=>!s.fresh)?'offline':c.sites.some(s=>!s.ready||!s.fresh)?'alerts':'normal';}
 function communityList() {
- const query=(state.communitySearch||'').toLowerCase();
- const list=communities.map((community,index)=>({community,index,setup:communityState(community)}))
-  .filter(({community,setup})=>[community.name,communityLabel(community),community.place].join(' ').toLowerCase().includes(query)
-    && (!state.communityFilter||state.communityFilter==='all'||setup===state.communityFilter));
- list.sort((a,b)=>state.communitySort==='status'?a.setup.localeCompare(b.setup)
-  :state.communitySort==='activity'?b.community.sites.length-a.community.sites.length
-  :communityLabel(a.community).localeCompare(communityLabel(b.community)));
- if(!list.length)return '<div class="empty">No communities match your filters.</div>';
- return `<ul class="community-select-list">${list.map(({community:c,index,setup})=>{
-  const equipment=c.sites.reduce((total,site)=>total+site.assets.length,0)+(c.vehicles?.length||0);
-  const location=c.place?`<small>${esc(c.place)}</small>`:'';
-  const kind=c.sites.length===1?siteIllustration(c.sites[0].sourcePayload?.subtype||c.sites[0].type):'community';
-  const stateLabel={normal:'Configuration complete',alerts:'Needs setup',offline:'Not configured'}[setup];
-  return `<li><button type="button" class="community-select-item" data-community="${index}">
-    <span class="community-select-icon">${ceramicArt(kind, true)}</span>
-    <span class="community-select-main"><strong>${esc(communityLabel(c))}</strong>${location}</span>
-    <span class="community-select-meta">${c.sites.length} ${c.sites.length===1?'site':'sites'} · ${equipment} equipment</span>
-    <span class="community-select-state" data-setup="${setup}">${stateLabel}</span>
+ const query=(state.communitySearch||'').trim().toLowerCase();
+ const list=communities.map((community,index)=>({community,index}))
+  .filter(({community})=>[community.name,communityLabel(community),community.place].join(' ').toLowerCase().includes(query))
+  .sort((a,b)=>communityLabel(a.community).localeCompare(communityLabel(b.community)));
+ if(!list.length)return `<div class="empty">${communities.length?'No communities match your search.':'No communities yet.'}</div>`;
+ return `<ul class="community-select-list">${list.map(({community:c,index})=>`
+  <li><button type="button" class="community-select-item" data-community="${index}">
+    <span class="community-select-icon">${ceramicArt('community', true)}</span>
+    <span class="community-select-main"><strong>${esc(communityLabel(c))}</strong>${c.place?`<small>${esc(c.place)}</small>`:''}</span>
     <span class="community-select-arrow" aria-hidden="true">${icon('right')}</span>
-  </button></li>`;
- }).join('')}</ul>`;
+  </button></li>`).join('')}</ul>`;
 }
 function allCommunities() {
  return `<div class="community-select-shell"><section class="community-select-panel">
@@ -207,8 +196,6 @@ function allCommunities() {
   </header>
   <div class="community-select-controls">
    <label class="search">${icon('search')}<input id="community-search" type="search" aria-label="Search communities" placeholder="Search communities…" value="${esc(state.communitySearch||'')}"></label>
-   <label><span>Sort by</span><select id="community-sort"><option value="name" ${state.communitySort==='name'?'selected':''}>Name A–Z</option><option value="status" ${state.communitySort==='status'?'selected':''}>Status</option><option value="activity" ${state.communitySort==='activity'?'selected':''}>Most sites</option></select></label>
-   <label><span>Status</span><select id="community-filter"><option value="all">All states</option><option value="normal" ${state.communityFilter==='normal'?'selected':''}>Configuration complete</option><option value="alerts" ${state.communityFilter==='alerts'?'selected':''}>Needs setup</option><option value="offline" ${state.communityFilter==='offline'?'selected':''}>Not configured</option></select></label>
    <button class="btn primary community-select-create" data-action="new-community">${icon('plus')} New Community</button>
   </div>
   <div id="community-results">${communityList()}</div>
@@ -216,7 +203,29 @@ function allCommunities() {
 }
 function userMenu(){return state.userOpen?`<section class="user-menu" role="dialog" aria-label="User menu"><header><strong>REC Manager</strong><small>rec@energaize.io</small></header><button class="menu-link" data-action="profile">${icon('user')} Profile</button><button class="btn danger" data-action="logout">${icon('logout')} Logout</button></section>`:'';}
 function loginPage(){return `<main class="connection-screen"><a href="/login">Return to sign in</a></main>`;}
-function render(){chartCounter++;if(state.loggedIn===false){app.innerHTML=loginPage()+`<footer class="prototypebar">Interactive prototype · demo session only</footer>`;return;}const select=state.page==='communities';app.innerHTML=`<header class="topbar"><div class="topbar-left"><button class="brand" data-action="all-communities" aria-label="All communities"><img class="brand-logo" src="assets/energaize-light.png" alt="EnergAIze"></button>${!select?`<div class="community-context switchwrap"><button class="community-context-main" data-action="switch" aria-expanded="${state.dropdown}" aria-label="Select community"><span class="community-context-copy"><small>Community</small><strong>${esc(communityLabel())}</strong></span>${icon('down')}</button>${state.dropdown?`<div class="dropdown" aria-label="Community picker">${communities.map((c,i)=>`<button data-community="${i}"><span><strong>${esc(communityLabel(c))}</strong><br><small>${c.sites.length} sites · ${esc(c.place)}</small></span>${state.community===i?icon('check'):''}</button>`).join('')}<div class="dropdown-divider"></div><button data-action="all-communities">${icon('grid')} All communities</button><button data-action="new-community">${icon('plus')} New community</button></div>`:''}</div>`:''}</div><nav class="topbar-nav" aria-label="Primary navigation">${select?'<span class="top-tab is-active">Communities</span>':[['overview','Overview'],['sites','Inventory']].map(([id,l])=>`<button class="top-tab ${state.page===id?'is-active':''}" data-page="${id}" ${state.page===id?'aria-current="page"':''}>${l}</button>`).join('')}</nav><div class="topbar-right">${!select?`<div class="community-tools" role="group" aria-label="Community management"><button type="button" class="icon-btn" data-page="admin" aria-current="${state.page==='admin'||state.page==='users'?'page':'false'}" aria-label="Administration" title="Administration · People and access">${icon('users')}</button><button type="button" class="icon-btn" data-action="community-settings" aria-current="${state.page==='settings'?'page':'false'}" aria-label="Community settings" title="Community settings · General and tariffs">${icon('community-cog')}</button></div>`:''}<button class="avatar-btn" data-action="account" aria-expanded="${!!state.userOpen}" aria-label="Open user menu" title="User menu"><span class="avatar-media">RM</span>${icon('settings')}</button>${userMenu()}</div></header><div class="shell ${select?'community-selection':''}"><main class="main ${state.page==='sites'&&state.site?'site-main':''} content">${select?allCommunities():state.page==='overview'?'<div class="workspace">'+tree()+'<div class="detail">'+overview()+'</div></div>':state.page==='sites'?(state.site?siteDetail():'<div class="workspace">'+tree()+'<div class="detail">'+siteList()+'</div></div>'):state.page==='insights'?insights():admin()}</main></div><footer class="prototypebar">Interactive prototype <span>·</span> ${comm().workbook?"Workbook inventory · No live data":"Simulated data"} <span>·</span> Changes reset on reload</footer>`;}
+function managerHeader(directoryNavigation) {
+ const context=directoryNavigation?'':`<div class="community-context switchwrap">
+   <button class="community-context-main" data-action="switch" aria-expanded="${state.dropdown}" aria-label="Select community"><span class="community-context-copy"><small>Community</small><strong>${esc(communityLabel())}</strong></span>${icon('down')}</button>${state.dropdown?`<div class="dropdown" aria-label="Community picker">${communities.map((c,i)=>`<button data-community="${i}"><span><strong>${esc(communityLabel(c))}</strong><br><small>${c.sites.length} sites · ${esc(c.place)}</small></span>${state.community===i?icon('check'):''}</button>`).join('')}
+     <div class="dropdown-divider"></div><button data-action="all-communities">${icon('grid')} All communities</button><button data-action="new-community">${icon('plus')} New community</button></div>`:''}</div>`;
+ const tools=directoryNavigation?'':`<div class="community-tools" role="group" aria-label="Community management">
+   <button type="button" class="icon-btn" data-page="admin" aria-current="${state.page==='admin'||state.page==='users'?'page':'false'}" aria-label="Administration" title="Administration · People and access">${icon('users')}</button>
+   <button type="button" class="icon-btn" data-action="community-settings" aria-current="${state.page==='settings'?'page':'false'}" aria-label="Community settings" title="Community settings · General and tariffs">${icon('community-cog')}</button></div>`;
+ const listTab=state.page==='account'
+  ? '<button class="top-tab" data-action="all-communities">Communities</button>'
+  : '<span class="top-tab is-active" aria-current="page">Communities</span>';
+ const navigation=directoryNavigation?listTab:[
+  ['overview','Overview','data-page'],['sites','Inventory','data-page'],['sessions','Flexibility','data-op-page'],
+ ].map(([page,label,attribute])=>{
+  const active=(state.operationsPage||state.page)===page;
+  return `<button class="top-tab ${active?'is-active':''}" ${attribute}="${page}" ${active?'aria-current="page"':''}>${label}</button>`;
+ }).join('');
+ return `<header class="topbar">
+  <div class="topbar-left"><button class="brand" data-action="all-communities" aria-label="All communities"><img class="brand-logo" src="assets/energaize-light.png" alt="EnergAIze"></button>${context}</div>
+  <nav class="topbar-nav" aria-label="Primary navigation">${navigation}</nav>
+  <div class="topbar-right">${tools}<button class="avatar-btn" data-action="account" aria-expanded="${!!state.userOpen}" aria-label="Open user menu" title="User menu"><span class="avatar-media">RM</span>${icon('settings')}</button>${userMenu()}</div>
+ </header>`;
+}
+function render(){chartCounter++;if(state.loggedIn===false){app.innerHTML=loginPage()+`<footer class="prototypebar">Interactive prototype · demo session only</footer>`;return;}const select=state.page==='communities';app.innerHTML=`${managerHeader(select)}<div class="shell ${select?'community-selection':''}"><main class="main ${state.page==='sites'&&state.site?'site-main':''} content">${select?allCommunities():state.page==='overview'?'<div class="workspace">'+tree()+'<div class="detail">'+overview()+'</div></div>':state.page==='sites'?(state.site?siteDetail():'<div class="workspace">'+tree()+'<div class="detail">'+siteList()+'</div></div>'):state.page==='insights'?insights():admin()}</main></div><footer class="prototypebar">Interactive prototype <span>·</span> ${comm().workbook?"Workbook inventory · No live data":"Simulated data"} <span>·</span> Changes reset on reload</footer>`;}
 function symbolNode(cx,cy,label,ic,action,primary=false){return `<g class="symbol-node ${primary?'primary-node':''}" role="button" tabindex="0" aria-label="${esc(label)}" data-${action[0]}="${esc(action[1])}" transform="translate(${cx} ${cy})">${ic==='network'?'':`<circle r="30" fill="${primary?'#e5f4eb':'#f0f4f2'}"/>`}<g transform="translate(-17 -17) scale(1.42)" fill="none" stroke="${primary?'#16825a':'#475e53'}" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[ic]}"/></g><text x="0" y="52" text-anchor="middle" class="symbol-name">${esc(label)}</text></g>`;}
 function plainLimit(x,y,lines,anchor='start'){return `<g class="power-label">${lines.map((line,i)=>`<text x="${x}" y="${y+i*21}" text-anchor="${anchor}">${line}</text>`).join('')}</g>`;}
 function graphToolbar(titleText){return `<div class="sectionhead"><div><h2>${titleText}</h2><p class="subtitle">Select a node to explore its equipment and measurements.</p></div>${button('Export SVG','export-topology','download')}</div>`;}
@@ -229,5 +238,5 @@ function siteDetail(){return state.equipment?equipmentContent():siteDetailOrigin
 function insights(){return title('Insights','Community measurements, trends and performance.')+`<nav class="tabs" aria-label="Insight sections"><button data-insight-tab="measurements" class="${state.insightTab!=='kpis'?'active':''}">Measurements</button><button data-insight-tab="kpis" class="${state.insightTab==='kpis'?'active':''}">KPIs</button></nav>`+(state.insightTab==='kpis'?insightsOriginal().slice(insightsOriginal().indexOf('<div class="notice')):dataExplorer());}
 
 document.addEventListener('input',e=>{if(e.target.id==='community-search'){state.communitySearch=e.target.value;document.getElementById('community-results').innerHTML=communityList();}});
-document.addEventListener('change',e=>{if(e.target.id==='community-sort'){state.communitySort=e.target.value;document.getElementById('community-results').innerHTML=communityList();}if(e.target.id==='community-filter'){state.communityFilter=e.target.value;document.getElementById('community-results').innerHTML=communityList();}if(e.target.id==='equipment-series'){state.deviceField=e.target.value;render();}});
+document.addEventListener('change',e=>{if(e.target.id==='equipment-series'){state.deviceField=e.target.value;render();}});
 render();

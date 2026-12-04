@@ -1,4 +1,4 @@
-import { takeEntryRequests } from '../routes/entryResources';
+import { prepareChooserPhoto, takeEntryRequests } from '../routes/entryResources';
 import { expandFlexEvents } from './flexRecurrence';
 import type { Session } from '../types';
 import { communityDisplayName } from '../utils/communityDisplayName';
@@ -36,7 +36,7 @@ export function createWorkspaceEnvironment(root: ShadowRoot, body: HTMLElement, 
   });
   return {
     document: scopedDocument,
-    window: { FlexRecurrence: {expand:expandFlexEvents}, AppBridge: {...bridge, communityDisplayName}, TelemetryCharts: bridge.charts, workbookInventory: {entities:[]}, connectedConsole:true, addEventListener:add(window) },
+    window: { FlexRecurrence: {expand:expandFlexEvents}, AppBridge: {...bridge, communityDisplayName, prepareChooserPhoto}, TelemetryCharts: bridge.charts, workbookInventory: {entities:[]}, connectedConsole:true, addEventListener:add(window) },
     fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
       const signal = init?.signal ? AbortSignal.any([init.signal, abort.signal]) : abort.signal;
       if (entry && typeof input === 'string' && init?.method === 'GET' && entry.has(input)) {

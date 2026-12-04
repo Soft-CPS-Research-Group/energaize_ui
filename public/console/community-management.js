@@ -87,7 +87,12 @@ async function refreshConfigurationWork(){
  catch(e){configurationWork.error='Configuration reviews are unavailable.';}
 }
 const managementLoad=loadBackend;
-loadBackend=async function(){await managementLoad();await refreshConfigurationWork();updateInventoryReviewIndicators(true);};
+loadBackend=async function(){
+ await managementLoad();
+ if(communityViewScope()!=='workspace')return;
+ await refreshConfigurationWork();
+ updateInventoryReviewIndicators(true);
+};
 function currentConfigurationWork(){
  const site=state.page==='sites'?state.site:null;
  const equipment=site?state.equipment:null;
@@ -97,7 +102,7 @@ const inventoryReviewReasons={site_created:'Site registered',equipment_created:'
 const managementRender=render;
 render=function(){managementRender();void refreshEquipmentReporting();updateInventoryReviewIndicators();};
 function updateInventoryReviewIndicators(refreshNotice = false){
- if(connection.loading||connection.error||!state.loggedIn||person().role!=='manager'||state.page==='communities')return;
+ if(connection.loading||connection.error||!state.loggedIn||person().role!=='manager'||communityViewScope()!=='workspace'||!comm())return;
  const pending=currentConfigurationWork().filter(r=>r.status==='pending');
  if(refreshNotice){
   const notice=document.querySelector('[data-inventory-notice]');
