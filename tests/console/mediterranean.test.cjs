@@ -324,16 +324,72 @@ test('the HQ uses its official photo and puts the production meter with solar', 
     render();`);
   const image=w.document.querySelector('.ceramic-photo img');
   assert.match(image.src,/^https:\/\/i-charging\.tech\/.*i-charging-headquarters\.jpg$/);
+  assert.equal(w.document.querySelector('.ceramic-photo figcaption'),null);
   assert.equal(w.document.querySelector('[data-med-from-image]'),null);
   image.dispatchEvent(new w.Event('error'));
   assert.match(image.src,/office-charging-hq\.webp$/);
   assert.equal(w.document.querySelector('.ceramic-photo figcaption'),null);
   assert.equal(w.document.querySelector('[data-med-select="group:grid_meter"]'),null);
   assert.match(w.document.querySelector('[data-med-select="meter"]').textContent,/Simulated grid meter/);
+  assert.match(w.document.querySelector('[data-med-select="group:pv_system"]').textContent,/1 PV system/);
   w.document.querySelector('[data-med-select="group:pv_system"]').click();
-  assert.match(w.document.querySelector('.ceramic-inspector').textContent,/Production meter/);
+  const solar=w.document.querySelector('.ceramic-inspector');
+  assert.match(solar.textContent,/1 PV system/);
+  assert.doesNotMatch(solar.textContent,/2 devices/);
+  assert.match(solar.querySelector('.ceramic-solar-metering').textContent,/Production meter/);
   w.document.querySelector('.ceramic-inspector [data-med-select="pv-meter"]').click();
   assert.match(w.document.querySelector('.ceramic-inspector').textContent,/Measures on-site solar production/);
+ } finally {dom.window.close();}
+});
+
+test('São Mamede shows the factory photograph and three charger units on one board', () => {
+ const {dom,w,run}=workspace();
+ try {
+  setupScene(run);
+  run(`sceneSite.sourcePayload.external_references=[{system:'percepta-mongo',identifier:'SaoMamede/building_SaoMamede'}];
+    state.site='s';
+    sceneSite.assets=sceneSite.assets.filter(a=>a.assetType!=='ev_charger');
+    for (const serial of ['BB000SMI','M1123089-5','M1123089-6']) for (const plug of ['1','2']) {
+      const id=serial+'_'+plug;
+      sceneSite.assets.push({id,assetType:'ev_charger',name:'Charger · '+id,sourcePayload:{serial_number:serial,plugs:[{id:plug,phases:[]}],external_references:[{system:'energaize-inventory-charging-board',identifier:'common'}]}});
+    }
+    render();`);
+  assert.match(w.document.querySelector('.ceramic-photo img').src,/sao-mamede-factory\.jpg$/);
+  assert.equal(w.document.querySelector('.ceramic-photo figcaption'),null);
+  assert.match(w.document.querySelector('[data-med-select="group:ev_charger"]').textContent,/3 chargers/);
+  run(`render=()=>{app.innerHTML=siteTopology();};render();`);
+  const toggle=w.document.querySelector('[data-med-topology-group="ev_charger"]');
+  assert.match(toggle.textContent,/View charging board/);
+  toggle.click();
+  const board=w.document.querySelector('.ceramic-board-diagram');
+  assert.ok(board);
+  assert.equal(board.querySelectorAll('[data-board-charger]').length,3);
+  assert.equal(board.querySelectorAll('[data-asset]').length,6);
+  assert.equal(board.querySelectorAll('.ceramic-board-phase').length,3);
+  assert.match(board.querySelector('[data-board-charger="BB000SMI"]').textContent,/Phases unconfirmed/);
+  assert.ok(board.querySelector('[data-asset="BB000SMI_2"]'));
+  assert.equal(w.document.querySelector('.ceramic-topology-devices'),null);
+ } finally {dom.window.close();}
+});
+
+test('clicking the active house in the sidebar toggles its equipment without leaving the current view', () => {
+ const {dom,w,run}=workspace();
+ try {
+  setupScene(run);
+  run(`state.site='s'; state.page='sites'; state.tab='topology'; state.equipment='charger';
+    render=()=>{app.innerHTML=tree();}; render();`);
+  const site=w.document.querySelector('[data-site-tree]');
+  const submenu=w.document.getElementById(site.getAttribute('aria-controls'));
+  assert.equal(submenu.hidden,false);
+  site.click();
+  assert.equal(site.getAttribute('aria-expanded'),'false');
+  assert.equal(submenu.hidden,true);
+  assert.equal(run('state.tab'), 'topology');
+  assert.equal(run('state.equipment'), 'charger');
+  site.click();
+  assert.equal(site.getAttribute('aria-expanded'),'true');
+  assert.equal(submenu.hidden,false);
+  assert.equal(run('state.site'), 's');
  } finally {dom.window.close();}
 });
 

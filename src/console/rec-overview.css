@@ -127,6 +127,10 @@
 }
 
 .tree-site-name { min-width: 0; overflow-wrap: anywhere; }
+.tree .tree-site-toggle-icon { flex: 0 0 14px; display: grid; place-items: center; color: var(--muted); }
+.tree-site-toggle-icon svg { width: 14px; height: 14px; }
+[data-site-tree][aria-expanded="true"] .tree-site-toggle-icon { transform: rotate(90deg); }
+.tree .tree-site-assets[hidden] { display: none; }
 
 /* Community identity and scorecard. */
 .rec-community-banner {

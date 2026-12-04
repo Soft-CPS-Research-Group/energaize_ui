@@ -23,11 +23,21 @@ const MediterraneanScenes = (() => {
     return null;
   }
   function select(site, assets) {
-    const hq = site.sourcePayload?.external_references?.some(r => r.system === 'percepta-mongo' && r.identifier === 'i-charging_headquarters_3Phase/building_i-charging_headquarters_3Phase');
-    if (hq) return {
+    const source = site.sourcePayload?.external_references?.find(r => r.system === 'percepta-mongo')?.identifier;
+    if (source === 'i-charging_headquarters_3Phase/building_i-charging_headquarters_3Phase') return {
       src: 'https://i-charging.tech/wp-content/uploads/2025/02/i-charging-headquarters.jpg',
       alt: 'i-charging headquarters in Porto',
       fallback: '/assets/mediterranean/office-charging-hq.webp',
+      fallbackAlt: 'Office with EV charging illustration',
+      points: {},
+    };
+    // OPEVA D6.3, figure 110, right-hand photograph of the factory charging area.
+    if (source === 'SaoMamede/building_SaoMamede') return {
+      src: '/assets/mediterranean/sao-mamede-factory.jpg',
+      alt: 'Outdoor charging area at the i-charging factory in São Mamede',
+      fallback: '/assets/mediterranean/factory-none.webp',
+      fallbackAlt: 'Factory illustration',
+      layout: 'portrait',
       points: {},
     };
     const type = building(site);
