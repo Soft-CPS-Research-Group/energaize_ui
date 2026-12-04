@@ -1,9 +1,9 @@
-name: Pre-Ermesinde UI tests and Docker Hub
+name: UI tests and Docker Hub
 
 on:
   push:
     branches:
-      - codex/pre-ermesinde-responsive-entry
+      - main
   workflow_dispatch:
 
 permissions:
