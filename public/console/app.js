@@ -141,7 +141,19 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-action],[d
  if(t.dataset.action){e.preventDefault();action(t.dataset.action);}
  else if(t.dataset.community!=null){state.community=Number(t.dataset.community);state.metric='energy';state.site=null;state.equipment=null;state.userOpen=false;state.dropdown=false;if(state.page==='communities'||state.page==='account'){state.page='overview';window.AppBridge?.onRoute?.('/app/community/dashboard');}render();}
  else if(t.dataset.page){state.page=t.dataset.page;state.site=null;state.equipment=null;state.userOpen=false;state.dropdown=false;if(state.page==='insights'||state.page==='overview')state.metric='energy';render();}
- else if(t.dataset.site){const wasDetail=state.page==='sites'&&!!state.site;state.page='sites';state.site=t.dataset.site;state.dropdown=false;if(!wasDetail)state.tab='summary';state.equipment=null;if(state.tab==='summary')state.metric='energy';render();}
+ else if(t.dataset.site){
+  if(t.hasAttribute('data-site-tree')&&t.dataset.site===state.site&&t.hasAttribute('aria-controls')){
+   const expanded=t.getAttribute('aria-expanded')==='true';
+   state.collapsedSiteTree=expanded?state.site:null;
+   t.setAttribute('aria-expanded',String(!expanded));
+   const submenu=t.nextElementSibling;
+   if(submenu?.classList.contains('tree-site-assets'))submenu.hidden=expanded;
+   return;
+  }
+  const wasDetail=state.page==='sites'&&!!state.site;
+  state.page='sites';state.site=t.dataset.site;state.collapsedSiteTree=null;state.dropdown=false;
+  if(!wasDetail)state.tab='summary';state.equipment=null;if(state.tab==='summary')state.metric='energy';render();
+ }
  else if(t.dataset.tab){state.equipment=null;state.tab=t.dataset.tab;if(state.tab==='summary')state.metric='energy';render();}
  else if(t.dataset.asset){openEquipment(t.dataset.asset);}
  else if(t.dataset.assetTab){inspectAsset(state.asset,t.dataset.assetTab);}

@@ -388,7 +388,12 @@ tree = function () {
     .map(
       (s) => {
         const reporting = siteReportingState(s.id, true);
-        return `<button data-site="${esc(s.id)}" class="${state.site === s.id ? "selected" : ""}" aria-description="${esc(reporting.label)}" ${state.site === s.id ? 'aria-current="page"' : ""}>${productArt(siteIllustration(s.sourcePayload?.subtype || s.type))}<span class="tree-site-name">${esc(s.name)}</span>${reportingMarker(s.id, reporting)}</button>${state.site === s.id ? s.assets.filter(a=>!allowed||allowed.has(a.backendId||a.id)).map((a) => `<button class="child ${state.equipment === a.id ? "selected" : ""}" data-asset="${esc(a.id)}">${icon(a.icon)}${esc(a.name)}</button>`).join("") : ""}`;
+        const selected = state.site === s.id;
+        const assets = s.assets.filter(a => !allowed || allowed.has(a.backendId || a.id));
+        const expanded = selected && state.collapsedSiteTree !== s.id;
+        const submenuId = 'site-tree-assets-' + s.id;
+        const disclosure = assets.length ? `aria-expanded="${expanded}" ${selected ? `aria-controls="${esc(submenuId)}"` : ''}` : '';
+        return `<button data-site="${esc(s.id)}" data-site-tree class="${selected ? 'selected' : ''}" aria-description="${esc(reporting.label)}" ${selected ? 'aria-current="page"' : ''} ${disclosure}>${productArt(siteIllustration(s.sourcePayload?.subtype || s.type))}<span class="tree-site-name">${esc(s.name)}</span>${reportingMarker(s.id, reporting)}${assets.length ? `<span class="tree-site-toggle-icon" aria-hidden="true">${icon('right')}</span>` : ''}</button>${selected && assets.length ? `<div class="tree-site-assets" id="${esc(submenuId)}"${expanded ? '' : ' hidden'}>${assets.map(a => `<button class="child ${state.equipment === a.id ? 'selected' : ''}" data-asset="${esc(a.id)}">${icon(a.icon)}${esc(a.name)}</button>`).join('')}</div>` : ''}`;
       },
     )
     .join("")}</div></aside>`;
@@ -398,10 +403,11 @@ document.addEventListener("input", event => {
   if(!search)return;
   const normalize=value=>value.normalize("NFD").replace(/\p{Diacritic}/gu,"").toLowerCase();
   const query=normalize(search.value.trim());
-  let visible=true;
-  for (const button of search.closest(".tree").querySelectorAll(".tree-sites > button")) {
-    if(button.hasAttribute("data-site"))visible=normalize(button.textContent).includes(query);
+  for (const button of search.closest(".tree").querySelectorAll(".tree-sites > button[data-site-tree]")) {
+    const visible=normalize(button.textContent).includes(query);
     button.hidden=!visible;
+    const submenu=button.nextElementSibling;
+    if(submenu?.classList.contains('tree-site-assets'))submenu.hidden=!visible || button.getAttribute('aria-expanded')!=='true';
   }
 });
 const experienceInventory = siteList;
@@ -428,7 +434,8 @@ siteList = function () {
 document.addEventListener(
   "click",
   (e) => {
-    if (e.target.closest("[data-site]")) {
+    const site = e.target.closest('[data-site]');
+    if (site && !(site.hasAttribute('data-site-tree') && site.hasAttribute('aria-controls') && site.dataset.site === state.site)) {
       state.operationsPage = null;
       state.inventory = "sites";
     }
