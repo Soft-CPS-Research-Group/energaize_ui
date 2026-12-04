@@ -461,6 +461,22 @@ test('a period still being completed shows no values until it is, then the final
  assert.match(run('energyIndicators()'),/107\.20/);
  }finally{dom.window.close();}
 });
+test('a visible scorecard recovers from a transient failure without a click', async () => {
+  const { dom, w, run } = workspace();
+  try {
+    let retry;
+    w.setTimeout = (cb, ms) => { if (ms === 5000) retry = cb; };
+    run(`communities[0].recId='rec-1';state.community=0;var reads=0;
+      B.request=()=>++reads===1?Promise.reject(Object.assign(new Error(),{status:503})):Promise.resolve(${JSON.stringify(SCORECARD)});
+      app.innerHTML=energyIndicators();`);
+    await new Promise(setImmediate);
+    assert.ok(w.document.querySelector('[data-values="error"]'));
+    retry();
+    await new Promise(setImmediate);
+    assert.equal(run('reads'), 2);
+    assert.match(w.document.querySelector('[data-kpi-scorecard]').textContent, /107\.20/);
+  } finally { dom.window.close(); }
+});
 test('a house asks for its own scorecard, and a missing Community route is not an error',async()=>{
  const {dom,run}=workspace();try{
  run(`communities[0].recId='rec-1';state.community=0;var asked=[];B.request=(service,path)=>{asked.push(path);return Promise.reject(Object.assign(new Error('community: Not Found'),{status:404}));};render=()=>{};`);

@@ -1,9 +1,9 @@
 import type { UserRole } from '../types';
-import { isCommunityConsolePath } from '../../config/communityConsolePaths';
+import { accountPagePath, isCommunityConsolePath } from '../../config/communityConsolePaths';
 export { isCommunityConsolePath, communityConsoleTarget } from '../../config/communityConsolePaths';
 
 export function usesCommunityConsole(role: UserRole | undefined, path: string): boolean {
-  if (role === 'rec_manager' && path.split(/[?#]/, 1)[0].replace(/\/$/, '') === '/app/account') return true;
+  if (role === 'rec_manager' && accountPagePath(path)) return true;
   return (role === 'rec_manager' || role === 'prosumer') && isCommunityConsolePath(path);
 }
 

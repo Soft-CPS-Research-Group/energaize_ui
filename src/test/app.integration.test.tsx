@@ -844,6 +844,9 @@ describe("App integration", () => {
 
   it("keeps the manager account form and primary navigation together without loading inventory", async () => {
     useCommunityBackendFixture();
+    server.use(http.get("*/community-api/api/identity/people", () => HttpResponse.json({
+      homes: [], shareable_homes: [], communities: [], people: [],
+    })));
     seedCommunitySession('rec_manager');
     const reads: string[] = [];
     const record = ({request}: {request: Request}) => { reads.push(new URL(request.url).pathname); };
@@ -857,6 +860,10 @@ describe("App integration", () => {
       fireEvent.change(name,{target:{value:'Draft name'}});
       await user.click(view.getByRole('button',{name:'Open user menu'}));
       expect(name).toHaveValue('Draft name');
+      await user.click(within(view.getByRole('dialog',{name:'User menu'})).getByRole('link',{name:'Homes and people'}));
+      expect(await view.findByRole('heading',{name:'Homes and people'})).toBeVisible();
+      await user.click(view.getByRole('link',{name:'My account'}));
+      expect(await view.findByRole('heading',{name:'My account'})).toBeVisible();
       expect(reads).not.toContain('/community-api/api/assets/');
       expect(reads).not.toContain('/community-api/api/recs/');
       await user.click(within(view.getByRole('navigation',{name:'Primary navigation'})).getByRole('button',{name:'Communities'}));

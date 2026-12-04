@@ -8,6 +8,8 @@ import { useAuthTransition } from '../contexts/AuthTransitionContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useUI } from '../contexts/UIContext';
 import { ProfileAvatar } from '../components/ui/ProfileAvatar';
+import { accountPagePath } from '../../config/communityConsolePaths';
+import { accountPages } from '../routes/accountPages';
 import accountCss from '../pages/Accounts.css?inline';
 import recAccountCss from './rec-account.css?inline';
 import profileCss from '../styles/profile.css?inline';
@@ -37,7 +39,6 @@ import experienceCss from './experience.css?inline';
 import mediterraneanCss from './mediterranean.css?inline';
 import loaderCss from '../components/ui/EVChargingLoader.css?inline';
 
-const AccountPage = deferredView(() => import('../pages/AccountPage').then(module => module.AccountPage), <EntryLoading />);
 const ActivityPanel = deferredView(() => import('./ActivityPanel').then(module => module.ActivityPanel));
 const MeasurementChart = deferredView(() => import('./MeasurementChart').then(module => module.MeasurementChart));
 const MeasurementWorkspace = deferredView(() => import('./MeasurementWorkspace').then(module => module.MeasurementWorkspace));
@@ -62,7 +63,9 @@ export function CommunityWorkspace(): JSX.Element {
   const {ready:workspaceReady}=useAuthTransition();
   const {theme, toggleTheme}=useUI();
   const themeAction = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
-  const {pathname,search}=useLocation();
+  const {pathname,search,state:routeState}=useLocation();
+  const personalPath = accountPagePath(pathname);
+  const PersonalPage = personalPath && accountPages[personalPath];
   const route=pathname+search;
   const navigate=useNavigate();
   const navigation=useRef(navigate);navigation.current=navigate;
@@ -212,13 +215,13 @@ export function CommunityWorkspace(): JSX.Element {
     runtime.current=mountWorkspace(environment,bridge);sync();
     return ()=>{chartLifetime.abort();environment.dispose();observer.disconnect();runtime.current=undefined;const retired=[...roots.values()];queueMicrotask(()=>retired.forEach(root=>root.unmount()));};
   },[session?.email,session?.role,session?.language,logout,workspaceReady]);
-  useEffect(()=>{setActivityScope(null);},[pathname,session?.email,session?.role]);
+  useEffect(()=>{setActivityScope(routeState?.openActivity ? {} : null);},[pathname,routeState,session?.email,session?.role]);
   useEffect(()=>{if(route!==activePath.current){activePath.current=route;runtime.current?.setPath(route);}},[route]);
   useEffect(()=>{if(host.current)host.current.scrollTop=0;},[pathname]);
   return <div className="community-workspace-shell" data-theme={theme}>
     <div ref={host} data-community-workspace data-theme={theme} />
     <InstitutionalDock collapsible />
-    {pathname.replace(/\/$/, '')==='/app/account'&&accountContent&&createPortal(<AccountPage />,accountContent)}
+    {PersonalPage&&accountContent&&createPortal(<PersonalPage />,accountContent)}
     {activitySlot&&createPortal(<div className="workspace-tools">
       <button className="icon-btn workspace-activity" type="button" title="Activity" aria-label="Open activity" aria-haspopup="dialog" onClick={()=>setActivityScope(runtime.current?.activityScope()||{})}><History size={19}/></button>
       <button className="icon-btn workspace-theme" type="button" title={themeAction} aria-label={themeAction} onClick={toggleTheme}>
