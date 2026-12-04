@@ -8,6 +8,7 @@ const kpiScorecards = new Map();
 const expandedScorecards = new Set();
 const KPI_EXPAND_LABEL = "All KPIs";
 const KPI_COLLAPSE_LABEL = "Key KPIs";
+const KPI_SCORECARD_ERROR_RETRIES = [5_000, 15_000, 30_000];
 const KPI_SCORECARD_TTL = 10 * 60 * 1000;
 // While the KPI module completes missing days in the background, ask again this often
 const KPI_SCORECARD_BACKFILL_RETRY = 30 * 1000;
@@ -76,8 +77,20 @@ function kpiScorecard(recId, siteId, days) {
       // Missing days are being computed: look again shortly, if the scorecard is still on screen
       if (data?.backfill?.pending_days) setTimeout(() => refreshScorecard(key), KPI_SCORECARD_BACKFILL_RETRY);
     })
-    .catch((error) => kpiScorecards.set(key, {
-      status: KPI_SCORECARD_ABSENT.includes(error?.status) ? "absent" : "error", error, at: Date.now() }))
+    .catch((error) => {
+      const absent = KPI_SCORECARD_ABSENT.includes(error?.status);
+      const failures = (entry?.failures || 0) + 1;
+      const failed = { status: absent ? "absent" : "error", at: Date.now(), failures };
+      kpiScorecards.set(key, failed);
+      const transient = !error?.status || error.status === 408 || error.status === 429 || error.status >= 500;
+      if (!absent && transient && failures <= KPI_SCORECARD_ERROR_RETRIES.length) {
+        setTimeout(() => {
+          if (kpiScorecards.get(key) !== failed) return;
+          failed.at = 0;
+          refreshScorecard(key);
+        }, KPI_SCORECARD_ERROR_RETRIES[failures - 1]);
+      }
+    })
     .finally(() => refreshScorecard(key));
   return loading;
 }

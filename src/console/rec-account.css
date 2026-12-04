@@ -28,3 +28,23 @@
   .rec-account .account-section { grid-template-columns: 1fr; gap: 14px; }
 }
 :host([data-theme="dark"]) .rec-account .btn-primary { color: var(--bg); }
+
+.rec-account .people-account-link { display: inline-block; margin-bottom: 20px; color: var(--brand-strong); }
+.rec-account .people-table-wrap, .rec-account .notifications-list, .rec-account .empty-state {
+  border: 1px solid var(--line); border-radius: 14px; background: var(--surface);
+}
+.rec-account .people-table th { color: var(--muted); font-weight: 600; background: var(--tint); }
+.rec-account .people-table td { vertical-align: top; }
+.rec-account .people-table tr:last-child td { border-bottom: 0; }
+.rec-account .people-actions { align-items: center; }
+.rec-account .people-actions + .people-actions { margin-top: 8px; }
+.rec-account .people-actions select { border: 1px solid var(--line); background: var(--surface); }
+.rec-account .account-feedback { color: var(--brand-strong); }
+.rec-account .error-text { color: var(--danger); }
+.rec-account .empty-state { padding: 28px; }
+.rec-account .notification-row { display: grid; grid-template-columns: auto 1fr auto; gap: 16px; padding: 20px; }
+.rec-account .notification-row + .notification-row { border-top: 1px solid var(--line); }
+.rec-account .jobs-command-group, .rec-account .notification-copy header, .rec-account .notification-row-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.rec-account .notification-copy small { color: var(--muted); }

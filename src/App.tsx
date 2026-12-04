@@ -3,6 +3,7 @@ import { useState } from "react";
 import { deferredView, EntryLoading } from "./components/ui/deferredView";
 import { loadLoginPage, loadAppShell, loadJobs, loadPredictor, loadKpiWorkspace, loadKpiDashboard } from "./routes/entryViews";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { accountPages } from "./routes/accountPages";
 import { usesCommunityConsole, loadCommunityConsole } from "./routes/communityConsole";
 import { useAuth } from "./contexts/AuthContext";
 import { AccountDeletedPage } from "./pages/AccountDeletedPage";
@@ -14,11 +15,10 @@ import { AuthGuard, RoleGuard, RootRedirect } from "./routes/guards";
 import type { EnergyCommunity } from "./models/energy.model";
 import type { SelectedEquipment } from "./models/energy.selectedEquipment";
 
+const { '/app/account': AccountPage, '/app/people': PeoplePage, '/app/notifications': NotificationsPage } = accountPages;
 const CommunityConsoleEntry = deferredView(loadCommunityConsole, <EntryLoading />);
 const LoginPage = deferredView(loadLoginPage, <EntryLoading />);
 const AppShell = deferredView(loadAppShell, <EntryLoading />);
-const PeoplePage = deferredView(() => import("./pages/PeoplePage").then(module => module.PeoplePage));
-const AccountPage = deferredView(() => import("./pages/AccountPage").then(module => module.AccountPage));
 const CommunitiesPage = deferredView(() => import("./pages/CommunitiesPage").then(module => module.CommunitiesPage));
 const Dashboard = deferredView(loadKpiDashboard, <EntryLoading />);
 const KpiExplorer = deferredView(() => import("./pages/kpi-manager/KpiExplorer").then(module => module.KpiExplorer));
@@ -30,7 +30,7 @@ const AggregateReportPage = deferredView(() => import("./pages/kpi-manager/Aggre
 const CorrelationPage = deferredView(() => import("./pages/kpi-manager/CorrelationPage").then(module => module.CorrelationPage));
 const ThresholdPage = deferredView(() => import("./pages/kpi-manager/ThresholdPage").then(module => module.ThresholdPage));
 const LogsPage = deferredView(() => import("./pages/LogsPage").then(module => module.LogsPage));
-const NotificationsPage = deferredView(() => import("./pages/NotificationsPage").then(module => module.NotificationsPage));
+
 const PredictorWorkspacePage = deferredView(loadPredictor, <EntryLoading />);
 const KpiManagerWorkspacePage = deferredView(loadKpiWorkspace, <EntryLoading />);
 const RoleWorkspacePage = deferredView(() => import("./pages/RoleWorkspacePage").then(module => module.RoleWorkspacePage));
@@ -65,6 +65,13 @@ function AppRoutes(): JSX.Element {
         setSelectedEquipment(equipment);
     };
 
+    if (isRecManager) {
+        const path = pathname.replace(/\/$/, '');
+        if (path === '/app/workspace' || path === '/app') return <Navigate to="/communities" replace />;
+        if (path === '/app/logs' || path === '/app/community/logs') {
+            return <Navigate to="/communities" replace state={{ openActivity: true }} />;
+        }
+    }
     if (usesCommunityConsole(session?.role, pathname)) return <CommunityConsoleEntry />;
 
     return (

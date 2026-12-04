@@ -1,3 +1,4 @@
+import { accountPagePath } from '../../config/communityConsolePaths';
 import type { Session } from '../types';
 
 const profilePath = '/telemetry-api/api/telemetry-profiles/';
@@ -32,7 +33,7 @@ export function prepareLoginPhoto() {
 }
 
 export function prepareCommunityEntry(session: Session, path: string) {
-  if (path === '/app/account') return;
+  if (accountPagePath(path)) return;
   if (session.role === 'rec_manager') {
     if (path === '/communities') {
       void prepareChooserPhoto();

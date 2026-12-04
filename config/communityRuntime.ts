@@ -41,6 +41,7 @@ export function communityRuntime(): Plugin {
         let requestedSite=null;
         let lastScope=null;
         let accountInCommunity=false;
+        let activeAccountPath=null;
         const siteTabs=['summary','topology','assets','deployment','settings'];
         render=function(){
           if(environment.disposed())return;
@@ -53,7 +54,7 @@ export function communityRuntime(): Plugin {
             if(connection.loading)void loadBackend().catch(showConnectionError);
           }
           if(scope!=='workspace'){
-            const path=scope==='directory'?'/communities':'/app/account';
+            const path=scope==='directory'?'/communities':activeAccountPath;
             if(connection.loading||connection.error)app.innerHTML=connectionScreen();
             else{
               state.loggedIn=true;
@@ -100,8 +101,9 @@ export function communityRuntime(): Plugin {
           requestedSite=null;
           const [pathname,query]=path.split('?');
           const part=pathname.split('/').filter(Boolean).at(-1);
-          if(pathname==='/app/account'){
-            accountInCommunity=lastScope==='workspace' && !!connection.raw && communities.length>0;
+          if(bridge.session.role==='rec_manager' && window.AppBridge.accountPagePath(pathname)){
+            activeAccountPath=path;
+            if(lastScope!=='account')accountInCommunity=lastScope==='workspace' && !!connection.raw && communities.length>0;
             state.page='account';state.userOpen=false;state.dropdown=false;
             render();return;
           }

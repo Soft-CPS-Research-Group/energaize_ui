@@ -7,6 +7,10 @@ describe('single community workspace entry', () => {
     expect(usesCommunityConsole('prosumer', path)).toBe(true);
   });
   it.each(['/app/ai/jobs', '/app/ai/deploy', '/app/kpi-manager', '/app/predictor', '/community-api/api/recs/', '/measurement-api/energy-communities'])('preserves unrelated route %s', path => expect(isCommunityConsolePath(path)).toBe(false));
+  it.each(['/app/account', '/app/people/', '/app/notifications?filter=unread'])('keeps the REC account in its workspace at %s', path => {
+    expect(usesCommunityConsole('rec_manager', path)).toBe(true);
+    expect(usesCommunityConsole('training_manager', path)).toBe(false);
+  });
   it('preserves other roles’ community selection and unauthenticated routing', () => {
     expect(usesCommunityConsole('training_manager', '/communities')).toBe(false);
     expect(usesCommunityConsole(undefined, '/communities')).toBe(false);
