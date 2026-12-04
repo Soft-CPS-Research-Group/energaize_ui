@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
-export const communityModules = ['inventory-model', 'app', 'inventory-ui', 'people-model', 'people-ui', 'backend-client', 'connected-ui', 'telemetry-ui', 'domain-form', 'operations-ui', 'price-rules', 'community-charts', 'workspace-refinement', 'equipment-wizard', 'runtime-ui', 'experience-ui', 'product-art', 'flexibility-calendar', 'flexibility-planning', 'community-management', 'mediterranean-scenes', 'mediterranean-ui', 'percepta-demo', 'ermesinde-entry', 'manager-entry'];
+export const communityModules = ['inventory-model', 'app', 'inventory-ui', 'people-model', 'people-ui', 'backend-client', 'connected-ui', 'telemetry-ui', 'domain-form', 'operations-ui', 'price-rules', 'community-charts', 'workspace-refinement', 'equipment-wizard', 'runtime-ui', 'experience-ui', 'product-art', 'flexibility-calendar', 'flexibility-planning', 'community-management', 'mediterranean-scenes', 'mediterranean-ui', 'percepta-demo'];
 const exportsByFile: Record<string, string> = {'inventory-model':'InventoryModel','people-model':'PeopleModel','backend-client':'ConsoleBackend','domain-form':'DomainForm','price-rules':'PriceRules'};
 
 /** Compile the existing workspace into a normal module, inside the React app.
@@ -28,6 +28,7 @@ export function communityRuntime(): Plugin {
         const code = readFileSync(file, 'utf8')
           .replace(/^render\(\);$/gm, '')
           .replace('render();loadBackend().then(()=>refreshHistory()).catch(showConnectionError);', '')
+          .replace(/src="assets\/energaize-light\.png"/g, 'src="/assets/logos/energaize-light.webp"')
           .replace(/src="assets\//g, 'src="/console/assets/');
         return `\n// ${name}\n${code}\n${exportsByFile[name] ? `const ${exportsByFile[name]}=globalThis.${exportsByFile[name]};` : ''}`;
       }).join('\n');
@@ -37,64 +38,41 @@ export function communityRuntime(): Plugin {
         ${modules}
         userMenu=()=>state.userOpen?'<div data-shared-user-menu></div>':'';
         const workspaceRender=render;
-        const demoEntry=mountDemoEntry(bridge, environment.disposed);
-        const managerEntry=bridge.session.role==='rec_manager'?mountManagerEntry(bridge, environment.disposed):null;
         let requestedSite=null;
         const siteTabs=['summary','topology','assets','deployment','settings'];
         render=function(){
           if(environment.disposed())return;
-          const previousEnergy = app.querySelector('[data-community-energy]');
-          const previousPhoto = app.querySelector('.rec-banner-image img, .community-select-panel-head img');
-          const previousControl = app.querySelector('[data-battery-control]');
-          const isDemo = state.page === 'demo' && bridge.demoCommunity;
-          const ready = isDemo || !managerEntry || managerEntry.prepare(!!requestedSite);
-          if(requestedSite&&ready&&!connection.loading&&!connection.error){
+          if(connection.chooserOnly){
+            const detail=state.page!=='communities' || !!state.operationsPage;
+            connection.error=detail ? connection.detailError || null : null;
+            connection.loading=detail && !connection.error;
+          }
+          if(requestedSite&&!connection.loading&&!connection.error){
             const {site,tab,equipment,deviceTab}=requestedSite;
             requestedSite=null;
             const index=communities.findIndex(c=>c.sites.some(s=>s.id===site));
             if(index!==-1){
               state.community=index;
-              sessionStorage.setItem('console-community',communities[index].recId);
               state.site=site;
               state.tab=siteTabs.includes(tab)?tab:'summary';
               state.equipment=chosen().assets.some(asset=>asset.id===equipment)?equipment:null;
-              state.deviceTab=['sensors','control'].includes(deviceTab)?deviceTab:'overview';
+              state.deviceTab=deviceTab==='sensors'?'sensors':'overview';
             }
           }
-          const previousDemo = app.querySelector('[data-ermesinde-demo]');
-          if(isDemo)demoEntry.renderDemo();
-          else if(ready && !managerEntry?.renderSiteProfiles())workspaceRender();
-          const photo = app.querySelector('.rec-banner-image img, .community-select-panel-head img');
-          if(previousPhoto && photo && photo!==previousPhoto && previousPhoto.src === photo.src) photo.replaceWith(previousPhoto);
-          const control = app.querySelector('[data-battery-control]');
-          if(previousControl && control && control!==previousControl
-            && control.dataset.controlAsset===previousControl.dataset.controlAsset
-            && control.dataset.batteryControl===previousControl.dataset.batteryControl) control.replaceWith(previousControl);
-          const energy = app.querySelector('[data-community-energy]');
-          if(previousEnergy && energy && previousEnergy!==energy && energy.dataset.communityEnergy===previousEnergy.dataset.communityEnergy){
-            if(energy.dataset.communityCoverageSites===undefined)delete previousEnergy.dataset.communityCoverageSites;
-            else previousEnergy.dataset.communityCoverageSites=energy.dataset.communityCoverageSites;
-            energy.replaceWith(previousEnergy);
-          }
-          const demo = app.querySelector('[data-ermesinde-demo]');
-          if(demo){
-            if(previousDemo)demo.replaceWith(previousDemo);
-            else demo.dataset.ermesindeArt=JSON.stringify(Object.fromEntries(
-              ['home','office','bolt','sun','battery','charger'].map(kind=>[kind,ceramicArt(kind)])
-            ));
-          }
-          bridge.onRoute(workspacePath());
+          workspaceRender();
+          const path=workspacePath();
+          bridge.onRoute(path);
+          if(!connection.loading)bridge.onReady?.(path==='/communities'?'chooser':undefined);
         };
         function workspacePath(){
-          if(state.page==='demo'||requestedSite)return null;
-          if(!managerEntry&&(!state.loggedIn||connection.loading||connection.error))return null;
-          if(!managerEntry&&person().role!=='manager')return '/app/community/'+(state.personalAsset?(availableAssets().find(a=>a.id===state.personalAsset)?.asset_type==='ev'?'vehicles':'equipment'):state.operationsPage==='sessions'?'flexibility':({sites:'equipment',vehicles:'vehicles'}[state.personalPage]||'dashboard'));
+          if(!state.loggedIn||connection.loading||connection.error)return null;
+          if(person().role!=='manager')return '/app/community/'+(state.personalAsset?(availableAssets().find(a=>a.id===state.personalAsset)?.asset_type==='ev'?'vehicles':'equipment'):state.operationsPage==='sessions'?'flexibility':({sites:'equipment',vehicles:'vehicles'}[state.personalPage]||'dashboard'));
           if(state.operationsPage)return '/app/community/'+(state.operationsPage==='sessions'?'flexibility':'contracts');
           if(state.page==='sites'&&state.site){
             const query=new URLSearchParams({site:state.site,tab:state.tab});
             if(state.equipment){
               query.set('equipment',state.equipment);
-              if(['sensors','control'].includes(state.deviceTab))query.set('deviceTab',state.deviceTab);
+              if(state.deviceTab==='sensors')query.set('deviceTab',state.deviceTab);
             }
             return '/app/community/inventory?'+query;
           }
@@ -108,27 +86,22 @@ export function communityRuntime(): Plugin {
           if(bridge.session.role==='prosumer'){
             state.personalPage=({equipment:'sites',vehicles:'vehicles'}[part]||'overview');
             if(part==='flexibility')state.operationsPage='sessions';
-          }else if(pathname===bridge.demoCommunity?.path||pathname===bridge.demoCommunity?.path+'/'){
-            state.page='demo';
-            const params=new URLSearchParams(query);
-            state.demoSite=params.has('site');
-            state.demoInventory=params.get('tab')==='inventory'||state.demoSite;
           }else{
             state.page=pathname==='/communities'?'communities':({dashboard:'overview',inventory:'sites',topology:'sites',administration:'admin'}[part]||'overview');
             if(part==='inventory'&&query){
               const params=new URLSearchParams(query);
               const site=params.get('site');
-              if(site){state.inventory='sites';requestedSite={site,tab:params.get('tab'),equipment:params.get('equipment'),deviceTab:params.get('deviceTab')};}
+              if(site)requestedSite={site,tab:params.get('tab'),equipment:params.get('equipment'),deviceTab:params.get('deviceTab')};
             }
             if(part==='flexibility')state.operationsPage='sessions';
             if(part==='contracts'||part==='settings')state.page='settings';
             if(part==='insights')state.page='overview';
           }
           if(part==='topology')state.view='topology';
-          if(state.page!=='demo'&&!managerEntry)demoEntry.loadLiveWorkspace();
           render();
         }
         setPath(bridge.path);
+        loadBackend().then(()=>refreshHistory()).catch(showConnectionError);
         return {setPath,closeAccount(){state.userOpen=false;render();},activityScope(){
           if(connection.loading||connection.error||!state.loggedIn||state.page==='communities')return {};
           const manager=person().role==='manager';

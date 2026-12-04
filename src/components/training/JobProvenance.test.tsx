@@ -37,18 +37,3 @@ it('does not assign an unverified community export to houses', async () => {
   expect(screen.queryByText('site-immutable')).not.toBeInTheDocument();
   expect(screen.queryByRole('button',{name:'Register model candidate'})).not.toBeInTheDocument();
 });
-
-it('prepares a separate delivery from the selected building and sealed revision', async () => {
-  vi.mocked(trainingRequest).mockImplementation(async (path, options) => {
-    if (path.endsWith('/sites')) return {algorithm:'Basic', formats:['algorithms_policy'],
-      typed:false, site_preparation:true, source_manifest_sha256:'test-digest',
-      buildings:[{building:'building_1',training_site_id:'site-immutable'}]};
-    if (options?.method === 'POST') return {name:'Basic at site-immutable'};
-    return {input:{},exported:provenance,source_contract:'algorithms.bundle.v2',models:[]};
-  });
-  show();
-  expect(await screen.findByLabelText('Destination site ID')).toHaveValue('site-immutable');
-  await userEvent.click(screen.getByRole('button',{name:'Prepare site bundle'}));
-  await waitFor(() => expect(trainingRequest).toHaveBeenCalledWith(expect.stringContaining('/models/from-job/job/site'),
-    {method:'POST',body:JSON.stringify({building:'building_1',site_id:'site-immutable',device:'cpu',source_manifest_sha256:'test-digest'})}));
-});

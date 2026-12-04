@@ -9,21 +9,15 @@ import { isCommunityUserRole, isKpiManagerRole, isPredictorRole, isTrainingManag
 import { useUI } from "../../contexts/UIContext";
 import { useAlerts } from "../../hooks/useAlerts";
 import { CommunityTree } from "./CommunityTree";
-import { deferredView } from "../ui/deferredView";
+import CommunityList from "../community-tree/CommunityList";
 import { InstitutionalDock } from "./InstitutionalDock";
 import { TopBar } from "./TopBar";
 import { ToastStack } from "./ToastStack";
+import { listHosts } from "../../api/trainingApi";
 import { HOSTS_POLL_MS } from "../../constants";
+import GraphicsView from "../../pages/community/Dashboard/GraphicsView";
 import type { EnergyCommunity } from "../../models/energy.model";
 import type { SelectedEquipment } from "../../models/energy.selectedEquipment";
-
-import "../../styles/training-workspaces.css";
-import "../../styles/ai-ceramic.css";
-import "../../styles/predictor-ceramic.css";
-import "../../styles/kpi-ceramic.css";
-
-const GraphicsView = deferredView(() => import("../../pages/community/Dashboard/GraphicsView").then(module => module.default));
-const CommunityList = deferredView(() => import("../community-tree/CommunityList").then(module => module.default));
 
 interface AppShellProps {
   communityData: EnergyCommunity | null;
@@ -60,7 +54,7 @@ export function AppShell({
 
   const hostsQuery = useQuery({
     queryKey: ["hosts"],
-    queryFn: () => import("../../api/trainingApi").then(module => module.listHosts()),
+    queryFn: listHosts,
     refetchInterval: HOSTS_POLL_MS,
     enabled: isTiago
   });

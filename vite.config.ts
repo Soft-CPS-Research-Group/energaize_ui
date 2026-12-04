@@ -10,7 +10,11 @@ export default defineConfig(({ mode }) => {
   plugins: [react(), communityRuntime(), {
     name: "inline-workspace-vehicle",
     transformIndexHtml(html) {
-      const vehicle = readFileSync(new URL("./src/components/ui/workspace-vehicle.svg", import.meta.url), "utf8");
+      const artwork = new URL("./src/components/ui/", import.meta.url);
+      const dataUrl = (file: string) => "data:image/webp;base64," + readFileSync(new URL(file, artwork)).toString("base64");
+      const vehicle = readFileSync(new URL("workspace-vehicle.svg", artwork), "utf8")
+        .replace("__STATION_IMAGE__", dataUrl("charging-station.webp"))
+        .replace("__CAR_IMAGE__", dataUrl("charging-car.webp"));
       return html.replace("__WORKSPACE_VEHICLE__", () => "data:image/svg+xml," + encodeURIComponent(vehicle));
     }
   }, {

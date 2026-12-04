@@ -529,15 +529,6 @@ test('site navigation shows reporting independently of inventory reviews and kee
   assert.match(run('tree()'),/data-tone="gaps".*reading gaps in the last hour/);
   await run('showConfigurationWork()');
   assert.match(run('tree()'),/data-tone="review".*1 inventory change awaiting review/);
-  const tree = w.document.createElement('div');
-  tree.innerHTML = run('tree()');
-  const filter = tree.querySelector('.tree-status-filter');
-  assert.equal(tree.querySelector('input[type="search"]'), null);
-  for (const status of ['gaps', 'pending', 'missing']) {
-   filter.value = status;
-   run('applyTreeFilter')(tree.firstElementChild);
-   assert.equal(tree.querySelector('[data-site="home-1"]').hidden, status === 'missing');
-  }
   assert.match(run(`configurationNotice(siteConfiguration(chosen()),chosen().name,'','',pendingInventoryReviews(chosen().id))`),/Review changes/);
   assert.match(w.document.querySelector('.configuration-work-list').textContent,/Percepta reviewed.*Applied configuration verified/s);
   assert.equal(w.document.querySelector('[data-review-target="percepta"]'),null);
@@ -715,46 +706,4 @@ test('legacy channel editor forwards each channel version and reports partial co
   const form=w.document.querySelector('#overlay form');form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await new Promise(setImmediate);
   assert.equal(run('writes[0].expected_version'),'a'.repeat(64));assert.equal(run('writes[1].expected_version'),'b'.repeat(64));assert.match(form.textContent,/1 of 2 channels saved/);assert.equal(form.querySelector('[type="submit"]').disabled,true);
  }finally{dom.window.close();}
-});
-
-test('a Portuguese manager opens the English battery Control tab from equipment', () => {
-  const { dom, w, run } = workspace();
-  try {
-    w.AppBridge = { session: { role: 'rec_manager', language: 'pt-PT' } };
-    run(`
-      state.personId = 'manager';
-      state.community = 0;
-      const home = communities[0].sites[0];
-      home.connected = true;
-      state.site = home.id;
-      const actuator = {
-        command_group: 'battery_control', capability_type: 'actuator', value_semantics: 'command', enabled: false
-      };
-      home.assets = [{
-        id: 'test-storage', name: 'Test battery', assetType: 'battery',
-        sourcePayload: { is_simulated: false, lifecycle_status: 'installed', max_charge_kw: 4.8, max_discharge_kw: 2 },
-        channels: [
-          { ...actuator, name: 'manual_mode', unit: 'code', tag: 'M01', collection: { role: 'actuator', parameter_type_id: 'manual_mode' } },
-          { ...actuator, name: 'power_setpoint', unit: 'kW', tag: 'P01', collection: { role: 'actuator', parameter_type_id: 'power' } }
-        ]
-      }];
-      state.equipment = 'test-storage';
-      state.deviceTab = 'overview';
-      render = () => { document.getElementById('app').innerHTML = equipmentContent(); };
-      render();
-    `);
-    const tab = w.document.querySelector('[data-device-tab="control"]');
-    assert.equal(tab.textContent, 'Control');
-    assert.equal(w.document.querySelector('[data-battery-control]'), null);
-    tab.click();
-    const panel = w.document.querySelector('[data-battery-control]');
-    assert.equal(panel.dataset.controlAsset, 'test-storage');
-    assert.deepEqual(JSON.parse(panel.dataset.batteryControl), {
-      modeTag: 'M01', powerTag: 'P01', maxCharge: 4.8, maxDischarge: 2,
-    });
-    w.document.querySelector('[data-device-tab="overview"]').click();
-    assert.equal(w.document.querySelector('[data-battery-control]'), null);
-  } finally {
-    dom.window.close();
-  }
 });

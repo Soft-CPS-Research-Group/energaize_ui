@@ -1,4 +1,4 @@
-/* Give the workspace the full height when the funding strip is folded away. */
+/* Keep the shared funding strip visible without covering workspace content. */
 html:has(.community-workspace-shell),
 body:has(.community-workspace-shell) { overflow: hidden; }
 
@@ -45,51 +45,34 @@ body:has(.community-workspace-shell) { overflow: hidden; }
 }
 
 .community-workspace-shell > .institutional-dock-collapsible {
-  position: relative;
   display: grid;
-  grid-template-rows: minmax(0, 1fr);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  backdrop-filter: none;
-  transition: grid-template-rows .2s ease;
-}
-.community-workspace-shell > .institutional-dock-collapsible[data-expanded="false"] {
-  grid-template-rows: minmax(0, 0fr);
-}
-.institutional-dock-collapsible .institutional-panel {
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  transition: visibility 0s;
-}
-.institutional-dock-collapsible[data-expanded="false"] .institutional-panel {
-  visibility: hidden;
-  transition-delay: .2s;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 14px;
 }
 .institutional-dock-collapsible .institutional-inner {
+  grid-area: 1 / 1;
+  width: 100%;
   min-height: 0;
-  padding: 7px 54px 7px 14px;
-  border-top: 1px solid var(--line);
-  background: var(--bg-elev);
+  padding: 3px 0;
+}
+.institutional-dock-collapsible .institutional-inner[hidden] {
+  display: none;
 }
 .institutional-toggle {
-  position: absolute;
-  z-index: 1;
-  right: 14px;
-  bottom: max(7px, env(safe-area-inset-bottom));
+  grid-area: 1 / 2;
   display: grid;
   place-items: center;
   width: 32px;
-  height: 32px;
+  height: 28px;
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  background: var(--bg-elev);
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
   color: inherit;
   cursor: pointer;
 }
-.institutional-toggle[aria-expanded="false"] { box-shadow: 0 2px 10px #11180f14; }
 .institutional-toggle:is(:hover, :focus-visible) {
   background: color-mix(in srgb, var(--line) 55%, transparent);
   color: var(--text);
@@ -98,8 +81,6 @@ body:has(.community-workspace-shell) { overflow: hidden; }
 .institutional-toggle svg { transition: transform .18s ease; }
 .institutional-toggle[aria-expanded="false"] svg { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) {
-  .community-workspace-shell > .institutional-dock-collapsible,
-  .institutional-dock-collapsible .institutional-panel,
   .institutional-toggle svg { transition: none; }
 }
 

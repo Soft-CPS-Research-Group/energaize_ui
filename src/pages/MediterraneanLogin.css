@@ -88,5 +88,3 @@
 [data-theme="dark"] .mediterranean-login :is(.dock-logo-matisse, .dock-logo-cw) {
   filter: brightness(0) invert(.86);
 }
-
-.mediterranean-login .login-submit .entry-vehicle { width: 48px; margin-right: 8px; flex: none; }

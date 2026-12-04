@@ -37,9 +37,20 @@ function channelConfiguration(c){
 function unusedChannelTemplate(c){
  return c.configuration_status==='template'&&!c.enabled&&!c.tag&&!c.external_device_id&&!c.mongo_binding&&!c.simulation_binding&&!c.collection;
 }
+function missingEquipmentFields(asset){
+ const fields=technicalChecklist[asset.assetType||asset.asset_type]||[];
+ const data=asset.sourcePayload||asset.specification||{};
+ return fields.filter(key=>!hasDefinition(data[key]));
+}
+// Empty communities and sites, or a missing equipment specification, decide
+// the chooser badge regardless of the channel definitions still in flight.
+function communityStatusKnownFromInventory(community){
+ return !community.sites.length || community.sites.some(site=>
+  !site.assets.length || site.assets.some(asset=>missingEquipmentFields(asset).length>0));
+}
 function equipmentConfiguration(a){
  const type=a.assetType||a.asset_type,data=a.sourcePayload||a.specification||{},fields=technicalChecklist[type]||[];
- const missing=fields.filter(k=>!hasDefinition(data[k])).map(k=>DomainForm.label(k));
+ const missing=missingEquipmentFields(a).map(k=>DomainForm.label(k));
  const channels=(a.channels||[]).filter(c=>!unusedChannelTemplate(c));
  const reviews=channels.map(channel=>({channel,review:channelConfiguration(channel)}));
  const collecting=new Set(reviews.filter(({channel,review})=>
@@ -67,7 +78,7 @@ function configurationDot(review,label='Configuration'){
  return `<span class="configuration-dot is-${review.tone}" role="img" tabindex="0" aria-label="${esc(label+': '+detail)}" title="${esc(detail)}"><i aria-hidden="true"></i></span>`;
 }
 siteIssues=s=>siteConfiguration(s).missing.length;
-siteRows=function(list){return list.map(s=>`<tr class="action-row" data-site="${esc(s.id)}" tabindex="0" aria-label="Open ${esc(s.name)}"><td><span class="namebtn"><span class="square">${icon(s.icon)}</span><span>${esc(s.name)}<small>${esc(s.type)} · ${s.assets.length} equipment</small></span></span></td><td>${reportingMarker(s.id, undefined, true)}</td><td>${connection.siteProfilesKnown && !connection.siteProfilesKnown(s) ? '<span class="muted">Open site for channel details</span>' : configurationDot(siteConfiguration(s),s.name)}</td><td>${esc(s.algorithm)}</td></tr>`).join('');};
+siteRows=function(list){return list.map(s=>`<tr class="action-row" data-site="${esc(s.id)}" tabindex="0" aria-label="Open ${esc(s.name)}"><td><span class="namebtn"><span class="square">${icon(s.icon)}</span><span>${esc(s.name)}<small>${esc(s.type)} · ${s.assets.length} equipment</small></span></span></td><td>${reportingMarker(s.id, undefined, true)}</td><td>${configurationDot(siteConfiguration(s),s.name)}</td><td>${esc(s.algorithm)}</td></tr>`).join('');};
 siteTable=function(list){return `<div class="tablewrap"><table><thead><tr><th>Site</th><th>Equipment reporting</th><th>Inventory</th><th>Control</th></tr></thead><tbody>${siteRows(list)||'<tr><td colspan="4" class="empty">No sites match your search.</td></tr>'}</tbody></table></div>`;};
 filteredSites=function(){return siteTable(scoped().filter(s=>s.name.toLowerCase().includes(state.search.toLowerCase())&&(state.filter==='all'||state.filter==='warnings'&&siteConfiguration(s).tone!=='complete'||state.filter==='complete'&&siteConfiguration(s).tone==='complete')));};
 healthSection=function(){

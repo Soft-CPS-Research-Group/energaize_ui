@@ -4,11 +4,30 @@ import {
   useId,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
-import { DeploymentDiagram, DeploymentNode, Overlay, deploymentEdgeName, useDeploymentWidth } from "./DeploymentDiagram";
+import {
+  Activity,
+  Building2,
+  ChartNoAxesCombined,
+  Cloud,
+  Cpu,
+  Database,
+  GripVertical,
+  PlugZap,
+  Gauge,
+  BrainCircuit,
+  KeyRound,
+  CalendarClock,
+  Layers3,
+  Network,
+  Radio,
+  RefreshCw,
+  Server,
+  ShieldCheck,
+  X,
+} from "lucide-react";
 import { runtimeRequest } from "../api/runtimeApi";
-import { FailSafeHistory } from "./FailSafeHistory";
-import { InferenceBundlePicker } from "./InferenceBundlePicker";
 import { ModelInputReport, useModelInputs } from "./ModelInputReport";
 import { HouseAttention } from "./HouseAttention";
 import { ControlPreview } from "./ControlPreview";
@@ -19,8 +38,10 @@ import { PerceptaMessages } from "./PerceptaMessages";
 import { HouseForecastPlan } from "./HouseForecastPlan";
 import { PerceptaSetup, type PerceptaLaunchPlan } from "./PerceptaSetup";
 import {
+  backendKinds,
   graphLayout,
   includedServices,
+  isControlEdge,
   isSecondaryInferenceEdge,
   names,
   placements,
@@ -28,11 +49,12 @@ import {
   servicesForDraft,
   services,
   sharedServices,
+  supportingKinds,
   stamp,
+  stateName,
   supportsHousePlan,
   type DeploymentMap,
   type Draft,
-  type FailSafeMode,
   type GraphNode,
   type InferenceService,
   type Placement,
@@ -58,7 +80,82 @@ import { cycleRefreshSeconds } from "./CycleReadings";
 import { applyCollector, bindModel } from "./deploymentActions";
 export type { DeploymentMap } from "./deploymentModel";
 
+function Overlay({
+  title,
+  children,
+  onClose,
+  wide = false,
+}: {
+  wide?: boolean;
+  title: string;
+  children: ReactNode;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null),
+    id = useId();
+  useEffect(() => {
+    const element = ref.current;
+    const root = element?.getRootNode() as Document | ShadowRoot;
+    const focused = root?.activeElement as HTMLElement | null;
+    element?.showModal();
+    return () => {
+      element?.close();
+      focused?.focus();
+    };
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className={"deployment-dialog" + (wide ? " deployment-dialog-wide" : "")}
+      aria-labelledby={id}
+      onCancel={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="deployment-dialog-content">
+        <header>
+          <h3 id={id}>{title}</h3>
+          <button className="btn text" aria-label="Close" onClick={onClose}>
+            <X size={18} />
+          </button>
+        </header>
+        {children}
+      </div>
+    </dialog>
+  );
+}
 const noChargers: Charger[] = [];
+const icon = (kind: string) =>
+  kind === "sensors" ? (
+    <Gauge size={19} />
+  ) : kind === "flexibility" ? (
+    <CalendarClock size={19} />
+  ) : kind === "actuators" ? (
+    <PlugZap size={19} />
+  ) : kind === "training" ? (
+    <BrainCircuit size={19} />
+  ) : kind === "access" ? (
+    <KeyRound size={19} />
+  ) : kind === "supervisor" || kind === "fail_safe" ? (
+    <ShieldCheck size={19} />
+  ) : kind === "percepta" ? (
+    <Radio size={19} />
+  ) : kind === "controller" || kind === "controller_secondary" ? (
+    <Cpu size={19} />
+  ) : kind === "mongo" ? (
+    <Database size={19} />
+  ) : kind === "forecasting" ? (
+    <ChartNoAxesCombined size={19} />
+  ) : kind === "community" ? (
+    <Building2 size={19} />
+  ) : kind === "telemetry" ? (
+    <Activity size={19} />
+  ) : kind === "runtime" || kind === "backend" ? (
+    <Server size={19} />
+  ) : (
+    <Network size={19} />
+  );
 type Props = {
   initialCycle?: string;
   initialMessages?: boolean;
@@ -109,8 +206,8 @@ function SiteDeployment({
   const [includeInPlan, setIncludeInPlan] = useState(false);
   const [dragging, setDragging] = useState<Service | null>(null),
     [hover, setHover] = useState("");
-  const canvas = useRef<HTMLDivElement>(null);
-  const marker = useId().replaceAll(":", "");
+  const canvas = useRef<HTMLDivElement>(null),
+    marker = useId().replaceAll(":", "");
   const live = useRef(true),
     lock = useRef(false),
     epoch = useRef(0);
@@ -154,7 +251,17 @@ function SiteDeployment({
     };
   }, [reload, planInProgress]);
   const screenRef = useRef<HTMLElement>(null);
-  const width = useDeploymentWidth(screenRef);
+  const [width, setWidth] = useState(920);
+  useEffect(() => {
+    const element = screenRef.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0)
+        setWidth(Math.floor(entry.contentRect.width));
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const flexView =
     selected === "flexibility" || selected === "flow:flex-history";
   const flex = useObservation(
@@ -189,7 +296,7 @@ function SiteDeployment({
     "flow:read",
     "mongo",
   ].includes(selected || "");
-  const detailed = !linkedCycle && [
+  const detailed = [
     "flow:request",
     "flow:observations",
     "flow:decision",
@@ -212,7 +319,7 @@ function SiteDeployment({
   const output = useObservation(
     siteId + "/messages/" + detailed,
     useCallback((s) => feed(siteId, false, !detailed, s), [siteId, detailed]),
-    detailed ? 5000 : cycleRefreshSeconds(period) * 1000,
+    cycleRefreshSeconds(period) * 1000,
   );
   const [receipt, setReceipt] = useState<{batch?: Feed; error?: string}>();
   useEffect(() => {
@@ -369,7 +476,6 @@ function SiteDeployment({
     next: ServicePlacements,
     options: {
       included?: Service[];
-      failSafeMode?: FailSafeMode;
       inference?: { service: InferenceService; model: string; device: "cpu" | "gpu" };
     } = {},
   ) {
@@ -391,7 +497,6 @@ function SiteDeployment({
       body: JSON.stringify({
         services: next,
         included_services: selectedServices,
-        ...(options.failSafeMode ? {fail_safe_mode: options.failSafeMode} : {}),
         connections: housePlan ? draft.connections : {},
         inference_device: deviceFor("controller", draft.inference_device),
         ...(housePlan ? {
@@ -580,27 +685,101 @@ function SiteDeployment({
   },[map,draft,assigned]);
 
   function nodeButton(n: GraphNode, x: number, y: number) {
-    return <DeploymentNode key={n.id} node={n} x={x} y={y} active={activity(n)}
-      arrived={arrivals.includes(n.kind)} dragging={dragging === n.kind} disabled={!!busy}
-      moveHandlers={movableServices.includes(n.kind as Service) ? moveHandlers(n.kind as Service) : undefined}
-      onClick={() => open(n.kind)}/>;
+    const movable = movableServices.includes(n.kind as Service);
+    const lit = activity(n);
+    const supporting = supportingKinds.includes(n.kind);
+    const signalLabel = supporting
+      ? lit
+        ? "Service available"
+        : "Availability unconfirmed"
+      : lit
+        ? "Recent activity"
+        : "No confirmed activity";
+    return (
+      <button
+        key={n.id}
+        type="button"
+        data-module={n.kind}
+        data-supporting={supporting || undefined}
+        {...(supporting ? { title: signalLabel } : {})}
+        data-active={lit}
+        data-service-tone={n.tone}
+        data-arrived={arrivals.includes(n.kind) || undefined}
+        aria-label={n.name + " · " + n.state}
+        className={
+          "deployment-node" +
+          (movable ? " movable" : "") +
+          (dragging === n.kind ? " dragging" : "")
+        }
+        style={{
+          left: n.x - x,
+          top: n.y - y,
+          width: n.width,
+          height: n.height,
+        }}
+        disabled={!!busy}
+        {...(movable ? moveHandlers(n.kind as Service) : {})}
+        onClick={() => open(n.kind)}
+      >
+        <span className="deployment-service-icon">
+          {icon(n.kind)}
+          <i
+            className={"deployment-signal" + (lit ? " active" : "")}
+            aria-label={signalLabel}
+          />
+        </span>
+        <span className="deployment-service-name">
+          <strong>{n.name}</strong>
+          {!supporting && <small>{n.state}</small>}
+        </span>
+        {movable && <GripVertical className="deployment-grip" size={12} />}
+      </button>
+    );
   }
   const flow = layout?.edges.find((e) => "flow:" + e.id === selected);
+  const compact = !!layout && layout.width > width + 2;
+  const edges = layout?.edges || [];
   const secondaryFlow = flow && isSecondaryInferenceEdge(flow);
+  const graphNodes = layout ? [...layout.nodes, ...layout.terminals] : [];
+  function edgeName(e: NonNullable<typeof layout>["edges"][number]) {
+    return (
+      (graphNodes.find((n) => n.id === e.source)?.name || "") +
+      (e.twoWay ? " ↔ " : " → ") +
+      (graphNodes.find((n) => n.id === e.target)?.name || "")
+    );
+  }
+  function edgeButton(e: (typeof edges)[number], listed = false) {
+    const observed = !e.planned && activeEdge(e.id);
+    const relationship = edgeName(e);
+    const technical = housePlan && !isControlEdge(e);
+    const stepOnly = e.stepOnly && !listed;
+    return (
+      <button
+        type="button"
+        key={e.id}
+        data-planned-route={e.planned || undefined}
+        data-infrastructure={technical || undefined}
+        data-step-only={stepOnly || undefined}
+        title={stepOnly ? e.label + (e.planned ? " · Planned" : "") : e.planned ? "Planned · no execution recorded" : observed ? "Recent evidence for this house" : e.label}
+        className={"deployment-edge-label " + (observed ? "observed" : e.channel)}
+        style={listed ? undefined : { left: e.x, top: e.y }}
+        onClick={() => open("flow:" + e.id)}
+        aria-label={relationship + " · " + (e.step ? e.step + " · " : "") + e.label}
+      >
+        {listed && <strong>{relationship}</strong>}
+        {e.step && <b className="deployment-step">{e.step}</b>}
+        {!stepOnly && e.label}
+      </button>
+    );
+  }
   const selectedMove = movableServices.find((s) => "move:" + s === selected);
   const selectedHost = map?.destinations.find(
     (d) => d.placement === (housePlan ? planTarget : assigned?.controller),
   );
-  const selectedNode = layout?.nodes.find(node => node.kind === selected);
-  const observed = selectedInference && selectedNode?.component;
-  const observedHost = observed ? map?.destinations.find(h => h.id === observed.destination_id) : undefined;
-  const running = observed && observed.managed && observed.instance_id && observed.container_id
-    && !observed.planned && !["stopped", "failed", "retired", "simulation"].includes(observed.state)
-    && observedHost && ["local", "cloud"].includes(observedHost.placement);
   const catalogDevice=selectedHost?.selectable_inference_device ? device : undefined;
   const [catalog,setCatalog]=useState<{key:string;models:string[]}>();
   const inferencePlacement = selectedInference ? housePlan ? planTarget : assigned?.controller : undefined;
-  const catalogKey=!running && inferencePlacement ? base+"/model-catalog?"+new URLSearchParams({placement:inferencePlacement,...(catalogDevice?{device:catalogDevice}:{})}) : "";
+  const catalogKey=inferencePlacement ? base+"/model-catalog?"+new URLSearchParams({placement:inferencePlacement,...(catalogDevice?{device:catalogDevice}:{})}) : "";
   useEffect(()=>{
     if(!catalogKey)return;
     const abort=new AbortController();
@@ -609,8 +788,8 @@ function SiteDeployment({
     }).catch(()=>{if(!abort.signal.aborted)setCatalog(undefined);});
     return ()=>abort.abort();
   },[catalogKey]);
-  const inputs=useModelInputs(siteId, inferencePlacement, selectedInference && !running ? model : "", catalogDevice);
-
+  const inputs=useModelInputs(siteId, inferencePlacement, selectedInference ? model : "", catalogDevice);
+  const selectedNode = layout?.nodes.find(node => node.kind === selected);
   const placementOptions = map?.destinations
     .filter(host => host.placement === "cloud" || host.placement === "local")
     .map(host => <option key={host.id} value={host.placement} disabled={!host.registered}>{host.name}</option>);
@@ -646,7 +825,10 @@ function SiteDeployment({
       aria-label="Deployment"
     >
       <header className="deployment-heading">
-        <h2>Deployment</h2>
+        <div>
+          <span className="eyebrow">{siteName}</span>
+          <h2>Deployment</h2>
+        </div>
         <div className="deployment-legend" aria-label="Connection status">
           <span>Observed</span>
           <span className="configured-route">Route</span>
@@ -668,16 +850,183 @@ function SiteDeployment({
           </button>
         </div>
       )}
-      {map && draft && !error && !housePlan && !collector &&
-        <p className="deployment-start">Open Percepta on the map to configure inputs and start collection.</p>}
+      {map && draft && !error && (housePlan
+        ? <p className="deployment-start">Open Percepta on the map to review the house deployment.</p>
+        : !collector && <p className="deployment-start">Open Percepta on the map to configure inputs and start collection.</p>)}
       {busy && <p role="status">{busy}</p>}
       {!layout || !map || !draft ? (
         <p role="status">Loading deployment…</p>
       ) : (
-        <DeploymentDiagram layout={layout} width={width} housePlan={housePlan} canvas={canvas}
-          collectorPlacement={assigned?.percepta || "cloud"} hover={hover} busy={!!busy} checking={checking}
-          activeEdge={activeEdge} renderNode={nodeButton} onOpenRoute={id => open("flow:" + id)}
-          onCheck={id => void check(id)}/>
+        <div className="deployment-scroll">
+          <div
+            ref={canvas}
+            className="deployment-map"
+            data-compact={compact}
+            data-house-plan={housePlan}
+            style={{ width: layout.width, height: layout.height }}
+          >
+            <div
+              role="group"
+              aria-label="External devices"
+              className="deployment-external"
+            >
+              <span
+                className="deployment-external-title"
+                style={{ left: layout.terminals[0]?.x }}
+              >
+                External devices
+              </span>
+              {layout.terminals.map((n) => nodeButton(n, 0, 0))}
+            </div>
+            {layout.hosts.map((h) => (
+              <section
+                key={h.destination.id}
+                aria-label={h.destination.name}
+                data-deployment-host={h.destination.id}
+                data-placement={h.destination.placement}
+                data-device-lines={housePlan && h.destination.placement === (assigned?.percepta || "cloud") || undefined}
+                className={
+                  "deployment-host" +
+                  (hover === h.destination.placement ? " is-drop-target" : "")
+                }
+                style={{
+                  left: h.x,
+                  top: h.y,
+                  width: h.width,
+                  height: h.height,
+                }}
+              >
+                <header>
+                  {h.destination.placement === "cloud" ? <Cloud /> : <Cpu />}
+                  <div className="deployment-host-identity">
+                    <span className="eyebrow">
+                      {h.destination.placement === "cloud"
+                        ? "CENTRAL SERVER"
+                        : "HOUSE MACHINE"}
+                    </span>
+                    <h3>{h.destination.name}</h3>
+                  </div>
+                  <div className="deployment-host-status">
+                    <span
+                      className={
+                        "deployment-state state-" + h.destination.check.state
+                      }
+                    >
+                      <i />
+                      {h.destination.check.state === "online"
+                        ? "Online"
+                        : stateName(h.destination.check.state)}
+                    </span>
+                    <time
+                      dateTime={h.destination.check.checked_at || undefined}
+                    >
+                      {stamp(h.destination.check.checked_at)}
+                    </time>
+                  </div>
+                  <button
+                    className="deployment-refresh"
+                    title={"Refresh " + h.destination.name}
+                    aria-label={"Refresh " + h.destination.name}
+                    disabled={!!checking || !!busy || !h.destination.registered}
+                    onClick={() => void check(h.destination.id)}
+                  >
+                    <RefreshCw
+                      size={15}
+                      className={
+                        checking === h.destination.id
+                          ? "deployment-spinning"
+                          : ""
+                      }
+                    />
+                  </button>
+                </header>
+                {layout.group?.destination === h.destination.id && (
+                  <div
+                    role="group"
+                    aria-label="Platform backends"
+                    className="deployment-backends"
+                    style={{
+                      left: layout.group.x - h.x,
+                      top: layout.group.y - h.y,
+                      width: layout.group.width,
+                      height: layout.group.height,
+                    }}
+                  >
+                    <div className="deployment-backends-footer">
+                      <span className="deployment-backends-name">
+                        <Layers3 size={14} />
+                        Platform backends
+                      </span>
+                    </div>
+                    {layout.nodes
+                      .filter((n) => backendKinds.includes(n.kind))
+                      .map((n) =>
+                        nodeButton(n, layout.group!.x, layout.group!.y),
+                      )}
+                  </div>
+                )}
+                {layout.nodes
+                  .filter(
+                    (n) =>
+                      n.destination === h.destination.id &&
+                      !backendKinds.includes(n.kind),
+                  )
+                  .map((n) => nodeButton(n, h.x, h.y))}
+              </section>
+            ))}
+            <svg
+              className="deployment-wires"
+              width={layout.width}
+              height={layout.height}
+              aria-hidden="true"
+            >
+              <defs>
+                {["http", "amqp", "storage", "observed", "infrastructure"].map((c) => (
+                  <marker
+                    key={c}
+                    id={marker + c}
+                    viewBox="0 0 8 8"
+                    refX="7"
+                    refY="4"
+                    markerWidth="6"
+                    markerHeight="6"
+                    orient="auto-start-reverse"
+                  >
+                    <path
+                      className={"deployment-wire " + c}
+                      d="M 1 1 L 7 4 L 1 7"
+                      fill="none"
+                      strokeWidth="1.6"
+                    />
+                  </marker>
+                ))}
+              </defs>
+              {edges.map((e) => {
+                const observed = !e.planned && activeEdge(e.id);
+                const technical = housePlan && !isControlEdge(e);
+                const type = observed ? "observed" : technical ? "infrastructure" : e.channel;
+                const arrow = `url(#${marker}${type})`;
+                return (
+                  <path
+                    key={e.id}
+                    data-route={e.id}
+                    className={"deployment-wire " + type}
+                    d={e.path}
+                    fill="none"
+                    strokeWidth={technical ? 1.25 : 1.6}
+                    strokeDasharray={e.planned ? "4 4" : undefined}
+                    markerEnd={arrow}
+                    markerStart={e.twoWay ? arrow : undefined}
+                  />
+                );
+              })}
+            </svg>
+            <div className="deployment-routes">
+              {compact && <h3>Connections</h3>}
+              {edges.map(e => edgeButton(e, compact))}
+            </div>
+          </div>
+        </div>
       )}
       {selected === "percepta" && launch && (
         <PerceptaSetup
@@ -704,7 +1053,7 @@ function SiteDeployment({
         <Overlay
           title={
             flow
-              ? (flow.step ? flow.step + " · " : "") + deploymentEdgeName(layout!, flow)
+              ? (flow.step ? flow.step + " · " : "") + edgeName(flow)
               : selectedMove
                 ? "Move " + serviceName(selectedMove, housePlan)
                 : selected === "messages"
@@ -764,12 +1113,6 @@ function SiteDeployment({
                 Received forecasts
               </button>
             </>
-          ) : selectedInference && running && observed && observedHost ? (
-            <InferenceBundlePicker key={siteId + ":" + observed.instance_id} site={siteId} instance={observed.instance_id!}
-              machine={observedHost.name} state={selectedNode!.state} detail={observed.status_message}
-              role={selectedInference === "controller" ? "primary" : "fallback"} placement={observedHost.placement}
-              device={observedHost.selectable_inference_device
-                ? (selectedInference === "controller" ? draft?.inference_device : draft?.secondary_inference_device) || "cpu" : undefined} />
           ) : selectedInference ? (
             <form
               onSubmit={(e) => {
@@ -877,41 +1220,28 @@ function SiteDeployment({
             </>
           ) : flow?.id === "dispatch" ? (
             <p>
-              No device dispatch is confirmed by this map. Open the fail-safe panel
-              for the latest supervisor decision and gateway receipts.
+              The planned final step sends validated commands from Percepta to
+              the equipment through its provider. No device dispatch is
+              confirmed for this house.
             </p>
           ) : selected === "fail_safe" ? (
-            <>
-              <label className="deployment-field">Mode
-                <select value={draft && includedServices(draft).includes("fail_safe") ? draft.fail_safe_mode ?? "observe" : "off"}
-                  disabled={!!busy || !draft || !assigned || !draft.fail_safe_mode}
-                  onChange={event => {
-                    if (!draft || !assigned) return;
-                    const mode = event.target.value as FailSafeMode;
-                    const included = new Set(includedServices(draft));
-                    if (mode !== "off") included.add("fail_safe");
-                    void run("Saving fail-safe mode…", async () => {
-                      await persist(assigned, {included: [...included], failSafeMode: mode});
-                    });
-                  }}>
-                  <option value="observe">Observe</option>
-                  <option value="off">Off</option>
-                  <option value="enforce" disabled={!draft?.fail_safe_enforce_allowed}>Enforce</option>
-                </select>
-              </label>
+            <form onSubmit={event => { event.preventDefault(); saveServiceSettings("fail_safe"); }}>
               {selectedNode && <p className="deployment-service-status" data-service-tone={selectedNode.tone}>
                 <strong>{selectedNode.state}</strong>
                 {selectedNode.component?.status_message && <span>{selectedNode.component.status_message}</span>}
               </p>}
-              {draft?.fail_safe_mode && <FailSafeHistory key={siteId + draft.fail_safe_mode} site={siteId}
-                mode={includedServices(draft).includes("fail_safe") ? draft.fail_safe_mode : "off"}/>}
-            </>
+              <label className="deployment-plan-inclusion"><input type="checkbox" checked={includeInPlan}
+                onChange={event => setIncludeInPlan(event.target.checked)} />Include in house deployment</label>
+              <label className="deployment-field">Machine <select value={planTarget}
+                onChange={event => setPlanTarget(event.target.value as Placement)}>{placementOptions}</select></label>
+              <button className="btn primary" disabled={!!busy}>Save to plan</button>
+            </form>
           ) : selected === "supervisor" ||
             flow?.id === "safety" ||
             flow?.id === "verdict" ? (
             <p>
               {housePlan
-                ? "Open the fail-safe panel to check the supervisor's status, configured mode and recent decisions."
+                ? "Review and verdict routes are planned. Deploying the house can start the fail-safe supervisor."
                 : "The fail-safe supervisor is planned to check proposed actions before dispatch. Deployment is not available for this service yet."}
             </p>
           ) : selected === "community" || flow?.id === "sites" ? (

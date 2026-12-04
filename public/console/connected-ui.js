@@ -8,37 +8,77 @@ async function checkPermission(kind,id,action='manage'){
  const answer=await B.request('access','/api/access/check?'+new URLSearchParams({user_id:person().id,scope_type:kind,scope_id:id,action,resource_type:kind}));
  if(!answer.allowed)throw Error('You no longer have permission for this resource.');return answer;
 }
-const backendResources={
- recs:['community','/api/recs/'], sites:['community','/api/sites/'], assets:['community','/api/assets/'],
- users:['community','/api/users/'], profiles:['telemetry','/api/telemetry-profiles/'],
- roles:['access','/api/roles/'], grants:['access','/api/grants/'], permissions:['community','/api/identity/permissions'],
- events:['flexibility','/api/flexibility-events/'], calendars:['flexibility','/api/calendars/']
-};
-async function readBackendResource(key){
- const [service,path]=backendResources[key];
- try{
-  const largeCatalogue=['profiles','sites','assets'].includes(key);
-  const result=await B.request(service,path,'GET',undefined,largeCatalogue?AbortSignal.timeout(45000):undefined);
-  connection.status[service]='Connected';
-  return result;
- }catch(error){connection.status[service]=error.message;throw error;}
-}
+let catalogueVersion = 0;
 async function loadBackend(){
- const selected=sessionStorage.getItem('console-community')||communities[state.community]?.recId;
- const result={};await Promise.all(Object.keys(backendResources).map(async key=>{result[key]=await readBackendResource(key);}));
- applyBackendModel(result,selected);
- connection.loading=false;connection.error=null;document.body.classList.remove('connecting');render();
+ const version = ++catalogueVersion;
+ const directory = {
+  recs:['community','/api/recs/'], sites:['community','/api/sites/'],
+  assets:['community','/api/assets/'], users:['community','/api/users/'],
+  roles:['access','/api/roles/'], grants:['access','/api/grants/'],
+ };
+ if(window.AppBridge?.session)directory.permissions=['community','/api/identity/permissions'];
+ const details = {
+  profiles:['telemetry','/api/telemetry-profiles/'],
+  events:['flexibility','/api/flexibility-events/'], calendars:['flexibility','/api/calendars/'],
+ };
+ const rows = {};
+ async function read([key,[service,path]]) {
+  try {
+   rows[key] = await B.request(service,path,'GET',undefined,key==='profiles'?AbortSignal.timeout(45000):undefined);
+   connection.status[service]='Connected';
+  } catch(error) {
+   connection.status[service]=error.message;
+   throw error;
+  }
+ }
+ let presentedChooser = false;
+ const firstChooser = window.AppBridge?.session?.role==='rec_manager' && !connection.raw;
+ const readDirectory = Promise.all(Object.entries(directory).map(read)).then(()=>{
+  if(!firstChooser || version!==catalogueVersion || state.page!=='communities')return;
+  const list=B.model(rows.recs,rows.sites,rows.assets,[]);
+  if(!list.length || !list.every(communityStatusKnownFromInventory))return;
+  applyBackendModel({...rows,profiles:[],events:[],calendars:[]},list);
+  presentedChooser=true;
+  connection.chooserOnly=true;
+  connection.loading=false;
+  connection.error=null;
+  render();
+ });
+ // A failed detail read may arrive before the directory. Keep an authorised,
+ // definitive chooser usable even if an equipment service is unavailable.
+ const detailRead=Promise.all(Object.entries(details).map(read)).then(()=>null,error=>error);
+ try {
+  await readDirectory;
+  const error=await detailRead;
+  if(error){
+   if(version!==catalogueVersion)return;
+   if(presentedChooser && error.status!==401 && error.status!==403){
+    connection.detailError=error.message;
+    if(state.page!=='communities' || state.operationsPage)render();
+    return;
+   }
+   throw error;
+  }
+ } catch(error) {
+  if(version!==catalogueVersion)return;
+  ++catalogueVersion;
+  connection.chooserOnly=false;
+  throw error;
+ }
+ if(version!==catalogueVersion)return;
+ const keepChooser=presentedChooser && state.page==='communities' && !connection.loading;
+ applyBackendModel(rows,B.model(rows.recs,rows.sites,rows.assets,rows.profiles));
+ connection.chooserOnly=false;connection.detailError=null;
+ connection.loading=false;connection.error=null;document.body.classList.remove('connecting');
+ if(!keepChooser)render();
 }
-function applyBackendModel(result,selected,managerSession){
- const account=window.AppBridge?.session, effective=result.permissions;
- if(account && ((effective.role && effective.role!==account.role) || (account.id && effective.user_id && account.id!==effective.user_id)))
-  throw Error('Your workspace permissions have changed. Sign out and sign in again.');
+function applyBackendModel(result,list){
+ const selected=sessionStorage.getItem('console-community')||communities[state.community]?.recId;
  connection.raw=result;
  const managers=new Set(result.roles.filter(r=>r.role_name==='rec_manager').map(r=>r.role_id||r.id)),today=P.today();
  const managerIds=new Set(result.grants.filter(g=>managers.has(g.role_id)&&g.grant_status==='active'&&g.validity.start<=today&&today<=g.validity.end).map(g=>g.user_id));
- communities.splice(0,communities.length,...B.model(result.recs,result.sites,result.assets,result.profiles));
- const members=managerSession ? [{...managerSession,id:managerSession.id || result.permissions.user_id || null,role:'manager',rec_memberships:[],site_accesses:[],asset_ownerships:[]}] : result.users.map(u=>({...u,role:managerIds.has(u.id)?'manager':'member'}));
- people.splice(0,people.length,...members);
+ communities.splice(0,communities.length,...list);
+ people.splice(0,people.length,...result.users.map(u=>({...u,role:managerIds.has(u.id)?'manager':'member'})));
  demoVehicles.splice(0,demoVehicles.length,...result.assets.filter(a=>a.asset_type==='ev').map(a=>({id:a.id,name:a.data.name,asset_type:'ev',site_id:null,capacity:a.data.battery_capacity_kwh,sourcePayload:a.data})));
  for(const c of communities)c.vehicles=demoVehicles.filter(a=>people.some(u=>u.rec_memberships.some(m=>m.rec_id===c.recId&&m.membership_status==='active')&&u.asset_ownerships.some(o=>o.energy_asset_id===a.id)));
  state.community=Math.max(0,communities.findIndex(c=>c.recId===selected));
@@ -48,6 +88,7 @@ function applyBackendModel(result,selected,managerSession){
  state.loggedIn=!!current;state.personId=current?.id||null;
  connection.permissions.clear();
  if(current){
+  const effective=result.permissions;
   for(const kind of ['site','asset'])for(const action of ['read','manage','control','request'])for(const id of effective[action+'_'+kind]||[])connection.permissions.set(permissionKey(kind,id,action),true);
  }
 }
@@ -56,7 +97,10 @@ availableAssets=function(u=person()){return peopleCatalog().assets.filter(a=>P.a
 function selectedPersonalSite(){const sites=availableSites();const id=state.activePersonalSite||sessionStorage.getItem('console-site-'+person().id);return sites.find(s=>s.id===id)||sites[0];}
 function sitePicker(){const sites=availableSites(),selected=selectedPersonalSite();return `<label class="personal-site-picker"><span>My site</span><select id="personal-site-picker" aria-label="Select my site">${sites.map(s=>`<option value="${s.id}" ${s.id===selected?.id?'selected':''}>${esc(s.name)}</option>`).join('')||'<option>No assigned site</option>'}</select></label>`;}
 personalHeader=function(){return `<header class="topbar"><div class="topbar-left"><button class="brand" data-personal-page="overview" aria-label="My energy"><img class="brand-logo" src="assets/energaize-light.png" alt="EnergAIze"></button>${sitePicker()}</div><nav class="topbar-nav" aria-label="Primary navigation">${[['overview','Overview'],['sites','Equipment'],['vehicles','My vehicles']].map(([id,label])=>`<button class="top-tab ${state.personalPage===id?'is-active':''}" data-personal-page="${id}">${label}</button>`).join('')}</nav><div class="topbar-right"><button class="avatar-btn" data-action="account" aria-label="Open user menu">${userChip(person())}</button>${userMenu()}</div></header>`;};
-function connectionScreen(){return `<main class="workspace-connection"><section><img src="/assets/logos/energaize-light.webp" alt="EnergAIze"><h1>${connection.error?'Unable to open your workspace':'Preparing your workspace'}</h1>${connection.error?`<p role="alert">${esc(connection.error)}</p><div class="actions"><button class="btn primary" data-reconnect>Try again</button><button class="btn" data-action="logout">Sign out</button></div>`:'<div data-console-loader></div>'}</section></main>`;}
+function connectionScreen(){
+ if(!connection.error)return '<main class="workspace-connection"><section><h1>Preparing your workspace</h1><div data-console-loader></div></section></main>';
+ return `<main class="workspace-connection"><section><img src="/assets/logos/energaize-light.webp" alt="EnergAIze"><h1>Unable to open your workspace</h1><p role="alert">${esc(connection.error)}</p><div class="actions"><button class="btn primary" data-reconnect>Try again</button><button class="btn" data-action="logout">Sign out</button></div></section></main>`;
+}
 
 function personalEquipmentLanding(site){return personalTitle('Equipment',site?esc(site.name):'Direct equipment associations')+personalAssetsTable(availableAssets().filter(a=>a.asset_type!=='ev'&&(!site||a.site_id===site.id)));}
 function siteGraph(s){return '<p>Loading Telemetry…</p>';}
@@ -83,10 +127,7 @@ render=function(){
  if(!state.loggedIn){app.innerHTML=loginPage();return;}
  if(!people.some(u=>u.id===state.personId)){state.loggedIn=false;render();return;}
  if(person().role==='manager'){
-  if(!communities.length){
-   if(window.AppBridge?.demoCommunity&&state.page!=='demo')state.page='communities';
-   else if(state.page!=='demo'){app.innerHTML=`${personalHeader()}<main class="main"><h1>No communities yet</h1>${button('New community','new-community','plus')}</main>`;return;}
-  }
+  if(!communities.length){app.innerHTML=`${personalHeader()}<main class="main"><h1>No communities yet</h1>${button('New community','new-community','plus')}</main>`;return;}
   beforeConnectedRender();
   document.querySelectorAll('.prototypebar').forEach(el=>el.remove());
   document.querySelectorAll('[data-person-switch]').forEach(el=>el.remove());
@@ -141,7 +182,7 @@ administrationServices=function() {
  </section>`;
 };
 document.addEventListener('change',e=>{if(e.target.id==='personal-site-picker'){state.operationsPage=null;state.activePersonalSite=e.target.value;sessionStorage.setItem('console-site-'+person().id,e.target.value);state.personalSite=null;state.personalAsset=null;state.personalPage='overview';state.personalSiteTab='overview';render();refreshHistory();}if(e.target.id==='history-range'){state.historyMinutes=Number(e.target.value);refreshHistory();}});
-document.addEventListener('click',e=>{if(e.target.closest('[data-history-refresh]'))refreshHistory();if(e.target.closest('[data-reconnect]')){connection.loading=true;connection.error=null;render();loadBackend().catch(showConnectionError);}});
+document.addEventListener('click',e=>{if(e.target.closest('[data-history-refresh]'))refreshHistory();if(e.target.closest('[data-reconnect]')){connection.chooserOnly=false;connection.detailError=null;connection.loading=true;connection.error=null;render();loadBackend().catch(showConnectionError);}});
 function showConnectionError(e){connection.loading=false;connection.error=e.message;state.loggedIn=false;render();}
 // Measurement views and refresh are supplied by telemetry-ui.js.
 state.page=window.AppBridge?.path==='/communities'?'communities':'overview';

@@ -1,5 +1,5 @@
 export type ReadingSource = {status: 'fresh' | 'reused'; at: string | null};
-export type SiteCoverage = { reporting: number; expected: number; subtotal: boolean; missingSiteIds?: string[]; unresolvedSiteIds?: string[] };
+export type SiteCoverage = { reporting: number; expected: number; subtotal: boolean };
 
 export interface MeasurementPoint {
   channelId?: string;

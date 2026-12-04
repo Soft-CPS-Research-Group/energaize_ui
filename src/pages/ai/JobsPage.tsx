@@ -87,7 +87,6 @@ import { formatHostName } from "../../utils/hostDisplay";
 import { canDeleteJobStatus, isCompletedForResults, resolveDisplayJobStatus } from "../../utils/jobStatus";
 import { resolveMlflowRunUrl } from "../../utils/mlflow";
 import { buildJobsListStateFromSearchParams, toJobsListSearchParams } from "../../utils/jobsListState";
-import { unionTimingLabel } from "../../utils/unionTiming";
 import { formatDateTime, formatDurationSeconds } from "../../utils/time";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
@@ -850,7 +849,7 @@ export function JobsPage(): JSX.Element {
   const [configPreviewLabel, setConfigPreviewLabel] = useState("");
   const [configPreviewMode, setConfigPreviewMode] = useState<"base" | "resolved">("base");
   const [configPreviewJobId, setConfigPreviewJobId] = useState("");
-  const [dispatchDetailsId, setDispatchDetailsId] = useState<string | null>(null);
+  const [dispatchDetailsTarget, setDispatchDetailsTarget] = useState<JobItem | null>(null);
   const [hostDetailsTarget, setHostDetailsTarget] = useState<{ name: string; data: HostInfo } | null>(null);
   const [hostDetailsOpen, setHostDetailsOpen] = useState(false);
   const [adminConfirm, setAdminConfirm] = useState<AdminConfirmState | null>(null);
@@ -890,8 +889,6 @@ export function JobsPage(): JSX.Element {
     refetchInterval: JOB_POLL_MS,
     networkMode: "always"
   });
-
-  const dispatchDetailsTarget = jobsQuery.data?.find((job) => job.job_id === dispatchDetailsId);
 
   const foldersQuery = useQuery({
     queryKey: ["job-folders", collectionOwner],
@@ -2560,7 +2557,6 @@ export function JobsPage(): JSX.Element {
                     const resolvedConfigAvailable = Boolean(job.job_info.resolved_config_available) && isCompleted;
                     const dispatchedStatus = hasAnyStatus(job.status, ["dispatch", "setup"]);
                     const dispatchSnapshot = readDispatchSnapshot(job);
-                    const gpuTiming = unionTimingLabel(job.status, dispatchSnapshot.details, jobsQuery.dataUpdatedAt, job.dispatched_at);
                     const dispatchTitle = dispatchSnapshot.slurmState
                       ? `Slurm state: ${dispatchSnapshot.slurmState}`
                       : dispatchedStatus
@@ -2677,7 +2673,7 @@ export function JobsPage(): JSX.Element {
                                 title={dispatchTitle}
                                 onClick={(event) => {
                                   event.stopPropagation();
-                                  setDispatchDetailsId(job.job_id);
+                                  setDispatchDetailsTarget(job);
                                 }}
                               >
                                 <StatusPill status={displayStatus} />
@@ -2687,7 +2683,6 @@ export function JobsPage(): JSX.Element {
                                 <StatusPill status={displayStatus} />
                               </span>
                             )}
-                            {gpuTiming && <small className="jobs-meta">{gpuTiming}</small>}
                           </div>
                         </td>
                         <td className="jobs-host-col">
@@ -3886,14 +3881,12 @@ export function JobsPage(): JSX.Element {
       <Modal
         title={`Queue details: ${dispatchDetailsTarget?.job_id || "-"}`}
         open={Boolean(dispatchDetailsTarget)}
-        onClose={() => setDispatchDetailsId(null)}
+        onClose={() => setDispatchDetailsTarget(null)}
         width="md"
       >
         {dispatchDetailsTarget ? (
           (() => {
             const snapshot = readDispatchSnapshot(dispatchDetailsTarget);
-            const isUnion = resolveJobTargetHost(dispatchDetailsTarget) === "union-inesctec";
-            const gpuTiming = unionTimingLabel(dispatchDetailsTarget.status, snapshot.details, jobsQuery.dataUpdatedAt, dispatchDetailsTarget.dispatched_at);
             return (
               <section className="host-details-modal">
                 <dl className="host-details-grid slurm-details-grid">
@@ -3907,67 +3900,58 @@ export function JobsPage(): JSX.Element {
                       <StatusPill status={dispatchDetailsTarget.status} />
                     </dd>
                   </div>
-                  {isUnion ? (
-                    <div>
-                      <dt>Union GPU</dt>
-                      <dd>{gpuTiming || "Awaiting scheduler update"}</dd>
-                    </div>
-                  ) : (
-                    <>
-                      <div>
-                        <dt>Slurm job ID</dt>
-                        <dd>{snapshot.slurmJobId || "-"}</dd>
-                      </div>
-                      <div>
-                        <dt>Slurm state</dt>
-                        <dd>{snapshot.slurmState || "PENDING / not reported yet"}</dd>
-                      </div>
-                      <div>
-                        <dt>Slurm reason</dt>
-                        <dd>{snapshot.slurmReason || "-"}</dd>
-                      </div>
-                      <div>
-                        <dt>Queue position</dt>
-                        <dd>{typeof snapshot.slurmQueuePosition === "number" ? `#${snapshot.slurmQueuePosition}` : "-"}</dd>
-                      </div>
-                      <div>
-                        <dt>Jobs ahead</dt>
-                        <dd>{typeof snapshot.slurmJobsAhead === "number" ? snapshot.slurmJobsAhead : "-"}</dd>
-                      </div>
-                      <div>
-                        <dt>Pending jobs (partition)</dt>
-                        <dd>
-                          {typeof snapshot.slurmPendingJobsInPartition === "number"
-                            ? snapshot.slurmPendingJobsInPartition
-                            : "-"}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>Partition</dt>
-                        <dd>{snapshot.slurmPartition || "-"}</dd>
-                      </div>
-                      <div>
-                        <dt>Priority</dt>
-                        <dd>{typeof snapshot.slurmPriority === "number" ? snapshot.slurmPriority : "-"}</dd>
-                      </div>
-                      <div>
-                        <dt>Slurm submit time</dt>
-                        <dd>{snapshot.slurmSubmitTime ? formatDateTime(snapshot.slurmSubmitTime) : "-"}</dd>
-                      </div>
-                      <div>
-                        <dt>Expected start</dt>
-                        <dd>{snapshot.slurmStartTime ? formatDateTime(snapshot.slurmStartTime) : "-"}</dd>
-                      </div>
-                      <div>
-                        <dt>Slurm elapsed</dt>
-                        <dd>{snapshot.slurmElapsed || "-"}</dd>
-                      </div>
-                      <div>
-                        <dt>Slurm time left</dt>
-                        <dd>{snapshot.slurmTimeLeft || "-"}</dd>
-                      </div>
-                    </>
-                  )}
+                  <div>
+                    <dt>Slurm job ID</dt>
+                    <dd>{snapshot.slurmJobId || "-"}</dd>
+                  </div>
+                  <div>
+                    <dt>Slurm state</dt>
+                    <dd>{snapshot.slurmState || "PENDING / not reported yet"}</dd>
+                  </div>
+                  <div>
+                    <dt>Slurm reason</dt>
+                    <dd>{snapshot.slurmReason || "-"}</dd>
+                  </div>
+                  <div>
+                    <dt>Queue position</dt>
+                    <dd>{typeof snapshot.slurmQueuePosition === "number" ? `#${snapshot.slurmQueuePosition}` : "-"}</dd>
+                  </div>
+                  <div>
+                    <dt>Jobs ahead</dt>
+                    <dd>{typeof snapshot.slurmJobsAhead === "number" ? snapshot.slurmJobsAhead : "-"}</dd>
+                  </div>
+                  <div>
+                    <dt>Pending jobs (partition)</dt>
+                    <dd>
+                      {typeof snapshot.slurmPendingJobsInPartition === "number"
+                        ? snapshot.slurmPendingJobsInPartition
+                        : "-"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Partition</dt>
+                    <dd>{snapshot.slurmPartition || "-"}</dd>
+                  </div>
+                  <div>
+                    <dt>Priority</dt>
+                    <dd>{typeof snapshot.slurmPriority === "number" ? snapshot.slurmPriority : "-"}</dd>
+                  </div>
+                  <div>
+                    <dt>Slurm submit time</dt>
+                    <dd>{snapshot.slurmSubmitTime ? formatDateTime(snapshot.slurmSubmitTime) : "-"}</dd>
+                  </div>
+                  <div>
+                    <dt>Expected start</dt>
+                    <dd>{snapshot.slurmStartTime ? formatDateTime(snapshot.slurmStartTime) : "-"}</dd>
+                  </div>
+                  <div>
+                    <dt>Slurm elapsed</dt>
+                    <dd>{snapshot.slurmElapsed || "-"}</dd>
+                  </div>
+                  <div>
+                    <dt>Slurm time left</dt>
+                    <dd>{snapshot.slurmTimeLeft || "-"}</dd>
+                  </div>
                   <div>
                     <dt>Target host</dt>
                     <dd>{dispatchDetailsTarget.job_info.target_host || "-"}</dd>

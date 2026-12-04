@@ -1,12 +1,9 @@
 /* Deployment is a REC Manager workspace; application settings are nested inside. */
 const beforeRuntimeSite=siteDetailOriginal;
-function runtimeSiteSections(html){
- return html.replace(/<button data-tab="algorithm"[^>]*>Algorithm<\/button>/,person().role==='manager'?`<button data-tab="deployment" class="${state.tab==='deployment'?'active':''}" aria-current="${state.tab==='deployment'?'page':'false'}">Deployment</button>`:'');
-}
 siteDetailOriginal=function(){
  if(state.tab==='percepta'||state.tab==='algorithm')state.tab='deployment';
  let html=beforeRuntimeSite();
- html=runtimeSiteSections(html);
+ html=html.replace(/<button data-tab="algorithm"[^>]*>Algorithm<\/button>/,person().role==='manager'?`<button data-tab="deployment" class="${state.tab==='deployment'?'active':''}" aria-current="${state.tab==='deployment'?'page':'false'}">Deployment</button>`:'');
  html=html.replace(/<section class="surface" style="margin-top:20px"><div class="sectionhead"><h2>Site control<\/h2>[\s\S]*?<\/section>/,'');
  if(state.tab==='deployment'&&person().role==='manager'){
   const chargers=(connection.raw?.assets || []).filter(a=>a.asset_type==="ev_charger" && (a.data.site_id || a.data.site_Id)===chosen().id && (a.data.lifecycle_status || "installed")==="installed").map(a=>({id:a.id,name:a.data.name || "EV charger"}));

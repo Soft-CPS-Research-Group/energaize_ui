@@ -43,23 +43,17 @@ async function chartSettings(){const c=comm(),defs=await operationSchemas('commu
 // DEMFLEX uses RH01’s verified OMIE archive for its market-reference view.
 const demflexCommunity = '51ddd34d-99d0-5bf4-b4df-0e851292c167';
 const demflexMarketSite = 'ab7a6c88-f6fb-50a9-8c87-332ba47f6d2a';
-function communityMeasurementViews(inventoryPending = false, measurementsPending = false) {
- const community = comm();
- const selected = community?.recId || sessionStorage.getItem('console-community');
- const energyCoverage = selected === demflexCommunity;
- const totals = measurementsPending ? [] : totalChannels();
+function communityMeasurementViews() {
+ const community=comm(), energyCoverage=community.recId===demflexCommunity;
+ const marketSite=energyCoverage?scoped().find(site=>site.id===demflexMarketSite):undefined;
+ const totals=totalChannels();
  const tabs=[['totals','Community'],['prices','Prices']];
  if(energyCoverage)tabs.push(['sensors','Sensors']);
  if(energyCoverage && totals.length)tabs.push(['power','Power totals']);
  const view=tabs.some(([key])=>key===state.communityChartView)?state.communityChartView:'totals';
- const nav=`<nav class="tabs" aria-label="Community measurements" data-community-measurements-scope="${esc(selected || '')}">${tabs.map(([key,label])=>`<button type="button" aria-pressed="${view===key}" class="${view===key?'active':''}" data-community-chart-view="${key}">${label}</button>`).join('')}</nav>`;
- if (measurementsPending) return nav + '<div class="rec-chart-pending" role="status">Loading measurements…</div>';
- const marketSite=energyCoverage?scoped().find(site=>site.id===demflexMarketSite):undefined;
- if(energyCoverage && (view==='totals'||view==='sensors')){
-  const sites=scoped().map(site=>({id:site.id,name:site.name,zeroExport:site.sourcePayload?.external_references?.some(reference=>reference.system==='energaize-grid-export'&&reference.identifier==='assumed-zero')}));
-  const slot = view === 'totals' ? 'data-community-energy' : 'data-community-sensors';
-  return nav+`<div ${slot}="${esc(community.recId)}" ${inventoryPending ? '' : 'data-community-coverage-sites="'+esc(JSON.stringify(sites))+'"'}></div>`;
- }
+ const nav=`<nav class="tabs" aria-label="Community measurements" data-community-measurements-scope="${esc(community.recId)}">${tabs.map(([key,label])=>`<button type="button" aria-pressed="${view===key}" class="${view===key?'active':''}" data-community-chart-view="${key}">${label}</button>`).join('')}</nav>`;
+ if(view==='totals' && energyCoverage)return nav+`<div data-community-energy="${esc(community.recId)}"></div>`;
+ if(view==='sensors' && energyCoverage)return nav+`<div data-community-sensors="${esc(community.recId)}" data-community-sensor-sites="${esc(JSON.stringify(Object.fromEntries(scoped().map(site=>[site.id,site.name]))))}"></div>`;
  if(view==='prices' && marketSite){
   const source=perceptaHouseArchive(marketSite,marketSite.assets);
   const archive=source?esc(JSON.stringify({database:source.database,collection:source.collection})):'';

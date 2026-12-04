@@ -121,7 +121,6 @@ function setup(map = data, draft = initial, fail = false) {
     };
     if (path === "/access-api/api/health" || path === "/ai-training-api/health")
       return Response.json({ status: "ok" });
-    if (path.endsWith("/fail-safe-history")) return Response.json({latest: null, flags: []});
     if (path.endsWith("/model-catalog")) return Response.json([]);
     if (path.endsWith("/deployment-draft") && init?.method === "PUT") {
       if (fail)
@@ -246,7 +245,6 @@ it("edits the reserve and fail-safe independently and saves without launching se
   const draft: Draft = {
     ...initial,
     revision: "plan-revision",
-    fail_safe_mode: "observe",
     services: { ...initial.services, controller_secondary: "local", fail_safe: "cloud" },
     included_services: ["percepta", "controller", "controller_secondary"],
     inference_models: { controller: "primary-model" },
@@ -281,17 +279,14 @@ it("edits the reserve and fail-safe independently and saves without launching se
   await waitFor(() => expect(screen.queryByText("Saving house plan…")).not.toBeInTheDocument());
   fireEvent.click(within(central).getByRole("button", { name: "Fail-safe supervisor · Not included in plan" }));
   dialog = screen.getByRole("dialog", { name: "Fail-safe supervisor" });
-  expect(await within(dialog).findByText("No evaluations recorded in this mode.")).toBeVisible();
-  expect(within(dialog).queryByLabelText("Machine")).not.toBeInTheDocument();
-  expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
-  expect(within(dialog).getByRole("option", {name: "Enforce"})).toBeDisabled();
-  fireEvent.change(within(dialog).getByLabelText("Mode"), { target: { value: "observe" } });
-  await waitFor(() => expect(within(dialog).getByLabelText("Mode")).toHaveValue("observe"));
+  fireEvent.click(within(dialog).getByLabelText("Include in house deployment"));
+  fireEvent.change(within(dialog).getByLabelText("Machine"), { target: { value: "local" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save to plan" }));
+  await waitFor(() => expect(within(local).getByRole("button", { name: /^Fail-safe supervisor ·/ })).toBeVisible());
   const writes = calls.mock.calls.filter(([, init]) => init?.method === "PUT");
   expect(writes).toHaveLength(2);
   expect(JSON.parse(String(writes[1][1]?.body))).toMatchObject({
-    services: { percepta: "local", controller: "cloud", controller_secondary: "cloud", fail_safe: "cloud" },
-    fail_safe_mode: "observe",
+    services: { percepta: "local", controller: "cloud", controller_secondary: "cloud", fail_safe: "local" },
     included_services: ["percepta", "controller", "controller_secondary", "fail_safe"],
     inference_models: { controller: "primary-model", controller_secondary: "reserve-model" },
     connections: draft.connections,
@@ -510,23 +505,19 @@ it("keeps the controls on their assigned machines and routes every placement ort
     const [primary, secondary, percepta, failSafe] = [
       find("controller"), find("controller_secondary"), find("percepta"), find("fail_safe"),
     ];
-    const widePrimaryLane = assigned.percepta === "local" && assigned.controller === "local" &&
-      assigned.controller_secondary === "cloud" && assigned.fail_safe === "local";
     const [server, gateway] = layout.hosts;
     expect(server.destination.id).toBe("cloud");
     expect(gateway.destination.id).toBe("pi");
     expect(server.x + server.width).toBeLessThan(gateway.x);
     expect(server.y).toBe(gateway.y);
     expect(gateway.width).toBeGreaterThan(500);
-    if (widePrimaryLane) expect(failSafe.y).toBeGreaterThan(percepta.y + percepta.height);
-    else expect(percepta.y).toBe(failSafe.y);
+    expect(percepta.y).toBe(failSafe.y);
     expect(failSafe.destination).toBe(assigned.fail_safe === "local" ? "pi" : "cloud");
     if (assigned.percepta === "local") {
       const center = (n: { x: number; width: number }) => n.x + n.width / 2;
       const [sensors, actuators] = layout.terminals;
       expect((center(sensors) + center(actuators)) / 2).toBeCloseTo(center(percepta));
-      if (widePrimaryLane) expect(center(percepta)).toBeGreaterThan(center(gateway));
-      else expect(center(percepta)).toBeCloseTo(center(gateway));
+      expect(center(percepta)).toBeCloseTo(center(gateway));
       const broker = find("broker");
       for (const id of ["delivery", "cycles"]) {
         const edge = layout.edges.find(e => e.id === id)!;
@@ -548,16 +539,12 @@ it("keeps the controls on their assigned machines and routes every placement ort
       expect(primary.x).toBe(secondary.x);
       expect(primary.y + primary.height).toBeLessThan(secondary.y);
     }
-    if (percepta.destination === failSafe.destination && !widePrimaryLane) {
+    if (percepta.destination === failSafe.destination) {
       expect(percepta.x + percepta.width).toBeLessThan(failSafe.x);
     }
     for (const terminal of layout.terminals) {
       expect(terminal.y + terminal.height).toBeLessThan(percepta.y);
     }
-    const readings = layout.edges.find(edge => edge.id === "observations")!;
-    const [sensor] = layout.terminals;
-    expect(readings.y - (sensor.y + sensor.height)).toBeGreaterThan(18);
-    expect(readings.path.endsWith(" " + (percepta.y - 5))).toBe(true);
     for (const edge of layout.edges) {
       const points = edge.path.slice(2).split(" L ").map(point => point.split(" ").map(Number));
       expect(points.length).toBeGreaterThanOrEqual(2);
@@ -580,60 +567,6 @@ it("keeps the controls on their assigned machines and routes every placement ort
       expect(node.y + node.height).toBeLessThan(host.y + host.height);
     }
   }
-});
-
-it.each([false, true])("packs a local primary and a standby reserve when server fail-safe is %s", failSafe => {
-  const layout = graphLayout({ ...data, components: [] }, {
-    ...initial,
-    revision: "saved",
-    services: {
-      percepta: "local", controller: "local", controller_secondary: "cloud",
-      fail_safe: "cloud", forecasting: failSafe ? "local" : "cloud",
-    },
-    included_services: ["percepta", "controller", failSafe ? "fail_safe" : "forecasting"],
-  }, "telemetry", 1140);
-  const find = (kind: string) => layout.nodes.find(node => node.kind === kind)!;
-  const primary = find("controller");
-  const percepta = find("percepta");
-  expect(primary.destination).toBe("pi");
-  expect(percepta.destination).toBe("pi");
-  expect(find("controller_secondary").destination).toBe("cloud");
-  expect(find("controller_secondary").y).toBe(percepta.y);
-  if (failSafe) expect(primary.y).toBeGreaterThan(percepta.y);
-  else expect(primary.y).toBe(percepta.y);
-  if (!failSafe) {
-    expect(layout.edges.find(edge => edge.id === "request")?.stepOnly).toBe(false);
-    expect(layout.edges.find(edge => edge.id === "decision")?.stepOnly).toBe(false);
-  }
-  expect(find("broker").y - (primary.y + primary.height)).toBeLessThan(30);
-  const delivery = layout.edges.find(edge => edge.id === "delivery")!;
-  const cycles = layout.edges.find(edge => edge.id === "cycles")!;
-  expect(cycles.y - delivery.y).toBeGreaterThan(24);
-  if (failSafe) {
-    const sites = layout.edges.find(edge => edge.id === "sites")!;
-    const history = layout.edges.find(edge => edge.id === "history")!;
-    expect(history.y - sites.y).toBeGreaterThan(24);
-  }
-});
-
-it("keeps the Cycle and Proposal labels between the primary and Percepta at the narrowest two-host map", () => {
-  const layout = graphLayout({ ...data, components: [] }, {
-    ...initial,
-    revision: "saved",
-    services: {
-      percepta: "local", controller: "local", controller_secondary: "cloud",
-      fail_safe: "local", forecasting: "cloud",
-    },
-    included_services: ["percepta", "controller", "controller_secondary", "fail_safe", "forecasting"],
-  }, "telemetry", 1092);
-  const primary = layout.nodes.find(node => node.kind === "controller")!;
-  const percepta = layout.nodes.find(node => node.kind === "percepta")!;
-  expect(percepta.x - primary.x - primary.width).toBeGreaterThanOrEqual(90);
-  expect(layout.edges.filter(edge => edge.step === 2 || edge.step === 3)).toMatchObject([
-    { label: "Cycle", stepOnly: false },
-    { label: "Proposal", stepOnly: false },
-  ]);
-  expect(layout.terminals.every(terminal => terminal.x + terminal.width <= layout.width)).toBe(true);
 });
 
 it("shows the reserve's planned cycle and proposal alongside the infrastructure connections", async () => {

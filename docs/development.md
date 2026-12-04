@@ -104,6 +104,12 @@ or measured equipment geometry. Scene selection and hotspots are implemented in
 `public/console/mediterranean-scenes.js` and the community view modules. Preserve
 their equipment matching and alignment when replacing an illustration.
 
-The **LoginPage** and **CeramicChargingScene** components reference the
-generated login backgrounds and charging artwork. The app builds from the
-checked-in assets.
+Generation prompts and asset provenance are retained in
+[provenance.json](mediterranean-ceramic/provenance.json),
+[login-backgrounds.json](mediterranean-ceramic/login-backgrounds.json),
+[ev-artwork.json](mediterranean-ceramic/ev-artwork.json),
+[ev-artwork-v2.json](mediterranean-ceramic/ev-artwork-v2.json) and
+[ev-station-v3.json](mediterranean-ceramic/ev-station-v3.json).
+These are historical asset records, not a build manifest. Their original generator
+paths describe the creation environment and are not setup dependencies. The current
+assets, login rotation and charging animation are defined by application code.

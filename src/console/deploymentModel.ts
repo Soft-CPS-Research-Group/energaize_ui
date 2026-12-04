@@ -59,10 +59,7 @@ export interface Connection {
   host?: string | null;
   port?: number | null;
 }
-export type FailSafeMode = "observe" | "off" | "enforce";
 export interface Draft {
-  fail_safe_mode?: FailSafeMode;
-  fail_safe_enforce_allowed?: boolean;
   site_id: string;
   revision: string | null;
   base_revision: string | null;
@@ -183,7 +180,6 @@ export const stateName = (state: string) =>
     missing: "Container missing",
     simulation: "Simulation",
     unknown: "Unknown",
-    replay_ready: "Replay ready",
     awaiting_algorithm: "Awaiting algorithm",
     awaiting_configuration: "Awaiting configuration",
     waiting_for_context: "Waiting for context",
@@ -309,7 +305,7 @@ export function graphLayout(
     const width = destination === cloud ? cloudWidth : localWidth;
     const host = {
       destination, x: right, width,
-      y: extended ? 99 : 120,
+      y: extended ? 125 : 120,
       height: extended ? 86 : 168,
     };
     right += width + gap;
@@ -345,7 +341,6 @@ export function graphLayout(
     const planned = extended ? map.components.find((c) => c.kind === kind && c.planned &&
       (c.planned_destination_id || c.destination_id) === host?.id) : undefined;
     const current =
-      (extended && kind === "controller" ? instances.find(c => c.inference_model === "primary" && c.destination_id === host?.id) : undefined) ||
       (kind === "controller" ? instances.find((c) => c.id === draft.inference_binding?.instance_id && (!extended || c.destination_id === host?.id)) : undefined) ||
       instances.find((c) => c.destination_id === host?.id) ||
       planned ||
@@ -425,56 +420,40 @@ export function graphLayout(
   const primary = node("controller");
   const secondary = node("controller_secondary");
   const forecast = node("forecasting");
-  const controlTop = 174;
+  const controlTop = 213;
   const controlHeight = 64;
   const inferenceRow = 108;
-  const edgeInset = 14;
-  const primaryLinkWidth = 96;
   const runners = [primary, secondary].filter((n): n is GraphNode => !!n);
   const hasLocalRunner = !!collector && runners.some(n => n.destination === collector.destination);
-  const serverSafetySlot = crossHostPercepta && safety?.destination === backendHost?.destination.id;
-  const safetyOnServer = serverSafetySlot && included.includes("fail_safe");
-  const expandedPrimaryLane = crossHostPercepta && !!collector && primary?.destination === collector.destination &&
-    secondary?.destination !== collector.destination && included.includes("controller") && !safetyOnServer;
-  const safetyBelowCollector = expandedPrimaryLane && safety?.destination === collector?.destination;
-  const localPrimaryOnly =
-    crossHostPercepta && !!collector && primary?.destination === collector.destination &&
-    included.includes("controller") && !included.includes("controller_secondary") &&
-    secondary?.destination === backendHost?.destination.id && (!secondary?.component || secondary.component.planned);
+  const safetyOnServer = crossHostPercepta && safety?.destination === backendHost?.destination.id;
   if (extended) {
     for (const host of hosts) {
       const server = host === backendHost;
       const controlWidth = server
-        ? Math.min(216, Math.floor(host.width / 3) - (crossHostPercepta ? 18 : 30))
+        ? Math.min(216, Math.floor(host.width / 3) - (crossHostPercepta ? 18 : 68))
         : Math.min(178, Math.floor((host.width - 84) / 3));
       const onHost = (n?: GraphNode) => n?.destination === host.destination.id;
       if (collector && onHost(collector)) {
-        const center = expandedPrimaryLane
-          ? Math.max(host.width / 2, edgeInset + controlWidth * 1.5 + primaryLinkWidth)
-          : host.width / 2;
-        place(collector, host, host.x + center, controlTop, controlWidth, controlHeight);
+        place(collector, host, host.x + host.width / 2, controlTop, controlWidth, controlHeight);
       }
       if (safety && onHost(safety)) {
         const safetyWidth = server ? controlWidth : Math.min(154, Math.round(host.width * 0.28));
         const right = host.x + (server ? host.width * 5 / 6 : host.width - safetyWidth / 2 - 12);
-        place(safety, host, right, safetyBelowCollector ? controlTop + controlHeight + 70 : controlTop, safetyWidth, controlHeight);
+        place(safety, host, right, controlTop, safetyWidth, controlHeight);
       }
       const runnerX = server
         ? host.x + host.width * (crossHostPercepta ? 5 / 6 : 1 / 6)
-        : host.x + controlWidth / 2 + edgeInset;
+        : host.x + controlWidth / 2 + 14;
       let start = server ? 0 : 1;
       if (crossHostPercepta) {
         // A local inference gets the slot beside Percepta. A remote one
         // uses the next row so its arrows can pass below that local card.
-        start = server ? Number(hasLocalRunner) + Number(serverSafetySlot) : Number(safetyOnServer);
+        start = server ? Number(hasLocalRunner) + Number(safetyOnServer) : Number(safetyOnServer);
       } else if (localCollector && onHost(collector)) {
         start = 0;
       }
       runners.filter(onHost).forEach((n, index) => {
-        const idleReserve = localPrimaryOnly && n === secondary;
-        const column = idleReserve ? host.x + host.width / 6 : runnerX;
-        const row = idleReserve ? 0 : start + index;
-        place(n, host, column, controlTop + row * inferenceRow, controlWidth, controlHeight);
+        place(n, host, runnerX, controlTop + (start + index) * inferenceRow, controlWidth, controlHeight);
       });
     }
     nextY = Math.max(controlTop + controlHeight, ...runners.map(n => n.y + n.height)) + 100;
@@ -483,15 +462,8 @@ export function graphLayout(
     row(["percepta"], 90);
     row(["supervisor"], 60);
   } else row(["controller", "percepta", "supervisor"], 128);
-  if (localPrimaryOnly && primary) {
-    // Keep the AMQP connections below the local inference card, even when
-    // the fail-safe review takes the first route across the two machines.
-    nextY = primary.y + primary.height + 14;
-  } else if (crossHostPercepta && !serverSafetySlot && forecast?.destination === backendHost?.destination.id) {
+  if (crossHostPercepta && !safetyOnServer && forecast?.destination === backendHost?.destination.id) {
     nextY = controlTop + 63;
-  }
-  if (safetyBelowCollector && safety && forecast?.destination === safety.destination) {
-    nextY = Math.max(nextY, safety.y + safety.height + edgeInset);
   }
   row(["forecasting", "broker"], crossHostPercepta ? 94 : extended ? 100 : 112);
   if (crossHostPercepta) {
@@ -539,9 +511,9 @@ export function graphLayout(
         state,
         destination: "external",
         x: center - terminalWidth / 2,
-        y: extended ? 18 : 27,
+        y: extended ? 20 : 27,
         width: terminalWidth,
-        height: extended ? 54 : 50,
+        height: extended ? 62 : 50,
       });
     }
   }
@@ -682,7 +654,7 @@ export function graphLayout(
       [[sx, bottom], [sx, track], [tx, track], [tx, bottom]], [(sx + tx) / 2, track]);
   }
   const activeRunners = runners.filter(n => included.includes(n.kind as InferenceService));
-  const brokerPortY = (n: GraphNode, cycle: boolean) => n.y + (cycle ? 43 : 14);
+  const brokerPortY = (n: GraphNode, cycle: boolean) => n.y + (cycle ? 34 : 15);
   const leftTracks = crossHostPercepta && collector && broker ? [
     brokerPortY(broker, false), brokerPortY(broker, true),
     ...activeRunners.filter(n => n.y > collector.y).flatMap(n => [n.y + 18, n.y + 46]),
@@ -764,17 +736,16 @@ export function graphLayout(
       const terminal = input ? sensors : actuators;
       const sx = centerX(terminal);
       const sy = terminal.y + terminal.height;
-      const railY = extended ? 85 : 96;
+      const railY = extended ? 102 : 96;
       let points: Point[];
       let labelX: number;
       if (extended) {
         const halfPortSpacing = localCollector && collector.width < 160
           ? 60 : Math.min(82, collector.width / 2 - 8);
         const tx = centerX(collector) + (input ? -halfPortSpacing : halfPortSpacing);
-        const targetY = collector.y - (input ? 5 : 0);
-        points = sx === tx ? [[sx, sy], [tx, targetY]] :
-          [[sx, sy], [sx, railY], [tx, railY], [tx, targetY]];
-        labelX = input ? Math.min(sx, tx) - 48 : Math.max(sx, tx) + 56;
+        points = sx === tx ? [[sx, sy], [tx, collector.y]] :
+          [[sx, sy], [sx, railY], [tx, railY], [tx, collector.y]];
+        labelX = (sx + tx) / 2;
       } else {
         const inset = 12;
         const tx = localCollector
@@ -788,18 +759,13 @@ export function graphLayout(
       connect(
         input ? "observations" : "dispatch", input ? terminal : collector, input ? collector : terminal,
         input ? "Readings" : "Command", "http", input ? points : points.reverse(),
-        [labelX, extended ? railY + 8 : railY], input ? 1 : 6, !input,
+        [labelX, railY], input ? 1 : 6, !input,
       );
     }
   }
   if (!extended) {
     parallelPorts("safety", "percepta", supervisor, "Review", true, 4, true);
     parallelPorts("verdict", supervisor, "percepta", "Verdict", false, 5, true);
-  } else if (safetyBelowCollector && included.includes("fail_safe")) {
-    // Keep this pair on the right so it clears the AMQP and reserve links
-    // leaving the opposite side of Percepta.
-    vertical("safety", "percepta", supervisor, "Review", "http", 0.29, 61, -9, 4, true);
-    vertical("verdict", supervisor, "percepta", "Verdict", "http", 0.71, -42, 30, 5, true);
   } else if (collector && safety && included.includes("fail_safe")) {
     const direction = Math.sign(centerX(safety) - centerX(collector));
     const fromX = centerX(collector) + direction * collector.width / 2;
@@ -898,15 +864,14 @@ export function graphLayout(
       [(sx + tx) / 2, track],
     );
   }
-  const forecastOnEdge = distributed && !!forecast && forecast.destination !== backendHost?.destination.id;
-  vertical("sites", "community", "forecasting", "Sites", "http", forecastOnEdge ? 0.42 : 0.53, extended ? -27 : 0, -27);
+  vertical("sites", "community", "forecasting", "Sites", "http", 0.53, extended ? -27 : 0, -27);
   vertical(
     "history",
     "telemetry",
     "forecasting",
     "Energy history",
     "http",
-    forecastOnEdge ? 0.74 : extended ? 0.51 : 0.65,
+    extended ? 0.51 : 0.65,
     -36,
     15,
   );

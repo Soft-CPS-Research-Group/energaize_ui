@@ -41,21 +41,6 @@
 .charger-timeline-pending { animation: telemetry-ghost-pulse 1.3s ease-in-out infinite alternate; }
 .charger-latest-power { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .price-horizon-key{display:flex;justify-content:flex-end;gap:20px;color:var(--muted);font-size:11px;padding:0 20px 8px}.price-horizon-key span{display:flex;align-items:center;gap:8px}.price-horizon-key span:before{content:'';width:24px;border-top:2px solid var(--brand)}.price-horizon-key span+span:before{border-top-style:dashed;opacity:.65}
-.telemetry-sensor-scope { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 18px; margin-bottom: 13px; font-size: 12px; }
-.telemetry-sensor-scope > span { color: var(--muted); }
-.telemetry-sensor-scope details[open] { flex: 1 1 100%; }
-.telemetry-sensor-scope summary { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; color: var(--brand); font-weight: 600; }
-.telemetry-sensor-scope details[open] summary svg { transform: rotate(180deg); }
-.telemetry-sensor-scope .telemetry-setup-list { margin-top: 6px; padding-block: 0; }
-.telemetry-setup-list ul { margin-top: 0; }
-.telemetry-sensor-scope .telemetry-setup-list li {
-  display: grid;
-  grid-template-columns: minmax(64px, 12%) minmax(0, 1fr);
-  gap: 8px 16px;
-  align-items: start;
-}
-.telemetry-setup-list li:first-child { border-top: 0; }
-.telemetry-sensor-detail li .btn.text { width: fit-content; padding: 2px 0; }
 .telemetry-sensor-legend { margin-bottom: 12px; gap: 16px; }
 .telemetry-sensor-legend span { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; }
 .telemetry-sensor-legend i { width: 8px; height: 8px; border-radius: 2px; background: currentColor; }
@@ -115,10 +100,6 @@
 .telemetry-sensor-detail ul { list-style: none; padding: 0; margin: 8px 0 0; max-height: 16rem; overflow-y: auto; }
 .telemetry-sensor-detail li { border-top: 1px solid var(--line); padding: 8px 0; }
 .telemetry-sensor-detail li div { display: grid; gap: 3px; font-size: 12px; }
-.telemetry-coverage-group { padding-top: 10px; font-size: 12px; }
-.telemetry-coverage-group > span { margin-left: 8px; color: var(--muted); }
-.telemetry-coverage-group li { padding: 2px 0; }
-.telemetry-coverage-group li .btn { padding: 5px 0; }
 .telemetry-sensor-status { text-align: end; justify-items: end; }
 .telemetry-sensor-status strong { padding: 3px 7px; border-radius: 5px; font-size: 11px; }
 .telemetry-sensor-status [data-status="incomplete"] { color: #7a500b; background: #f6e5bd; }
