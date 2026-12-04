@@ -167,21 +167,20 @@
   color: var(--muted);
 }
 
-.rec-chart-pending .entry-vehicle,
-.rec-overview :is([data-community-energy], [data-community-sensors]) .telemetry-loading-grid::after {
-  width: 158px;
+.rec-overview-data > .rec-section-heading {
+  position: relative;
+}
+
+.rec-overview-data:has(.rec-chart-pending, .telemetry-loading-grid) > .rec-section-heading::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  width: 108px;
   aspect-ratio: 2;
   background: center / contain no-repeat var(--workspace-vehicle);
 }
-
-.rec-overview :is([data-community-energy], [data-community-sensors]) .telemetry-loading-grid::after {
-  content: "";
-  position: absolute;
-  inset: 16px 0 auto;
-  margin-inline: auto;
-}
-
-.rec-overview :is([data-community-energy], [data-community-sensors]) .telemetry-loading-columns { visibility: hidden; }
 
 .rec-community-banner {
   isolation: isolate;

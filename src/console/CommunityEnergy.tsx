@@ -6,10 +6,7 @@ import type { MeasurementPoint, MeasurementSeries, SiteCoverage, TimeWindow } fr
 
 const MeasurementChart = deferredView(
   () => import('./MeasurementChart').then(module => module.MeasurementChart),
-  <div className="rec-chart-pending" role="status">
-    <span className="entry-vehicle" aria-hidden="true" />
-    Loading measurements…
-  </div>,
+  <div className="rec-chart-pending" role="status">Loading measurements…</div>,
 );
 
 const energySources = [

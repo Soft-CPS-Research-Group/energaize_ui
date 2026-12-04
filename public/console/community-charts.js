@@ -53,7 +53,7 @@ function communityMeasurementViews(inventoryPending = false, measurementsPending
  if(energyCoverage && totals.length)tabs.push(['power','Power totals']);
  const view=tabs.some(([key])=>key===state.communityChartView)?state.communityChartView:'totals';
  const nav=`<nav class="tabs" aria-label="Community measurements" data-community-measurements-scope="${esc(selected || '')}">${tabs.map(([key,label])=>`<button type="button" aria-pressed="${view===key}" class="${view===key?'active':''}" data-community-chart-view="${key}">${label}</button>`).join('')}</nav>`;
- if (measurementsPending) return nav + '<div class="rec-chart-pending" role="status"><span class="entry-vehicle" aria-hidden="true"></span>Loading measurements…</div>';
+ if (measurementsPending) return nav + '<div class="rec-chart-pending" role="status">Loading measurements…</div>';
  const marketSite=energyCoverage?scoped().find(site=>site.id===demflexMarketSite):undefined;
  if(energyCoverage && (view==='totals'||view==='sensors')){
   const sites=scoped().map(site=>({id:site.id,name:site.name,zeroExport:site.sourcePayload?.external_references?.some(reference=>reference.system==='energaize-grid-export'&&reference.identifier==='assumed-zero')}));

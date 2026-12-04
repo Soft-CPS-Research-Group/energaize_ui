@@ -855,8 +855,7 @@ describe("App integration", { timeout: 15000 }, () => {
       expect(view.getByRole("heading", { name: "Scorecard" })).toBeVisible();
       expect(view.getByRole("heading", { name: "Community energy" })).toBeVisible();
       expect(view.getByRole("complementary", { name: "Site navigator" })).toBeVisible();
-      const visual = workspace.querySelector('.rec-chart-pending .entry-vehicle');
-      expect(visual).toBeVisible();
+      expect(view.getByText('Loading measurements…')).toBeVisible();
       expect(workspace.querySelector('.rec-banner-image')).toBeNull();
       await act(async () => releaseDirectory());
       expect(await view.findByRole("heading", { name: "DEMFLEX" })).toBeVisible();
