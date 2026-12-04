@@ -1,6 +1,7 @@
 import { ApiError, jobOrchestratorHttp } from "../api/client";
+import { TRAINING_ENABLED } from "../api/trainingContext";
 import type { SimulationDataFileEntry } from "../types";
-import { parseSimulationDataFile } from "../utils/simulationData";
+import { parseSimulationDataFile, simulationPartGroup } from "../utils/simulationData";
 
 interface MockCsvEntry {
   jobId: string;
@@ -22,6 +23,7 @@ export interface SimulationDataSource {
   rootPath: string;
   files: SimulationDataFileEntry[];
   availableDays?: string[];
+  partsByFile?: Map<string, string[]>;
 }
 
 interface GetSimulationDataIndexInput {
@@ -68,33 +70,37 @@ function resolveJobId(jobId: string, simulationDataDir: string | null): string {
   if (jobId) return jobId;
   if (!simulationDataDir) return "";
   const normalized = simulationDataDir.replace(/\\/g, "/");
-  const match = normalized.match(/\/jobs\/([^/]+)\/results\/simulation_data/i);
+  const match = normalized.match(/\/jobs\/([^/]+)(?:\/attempts\/[^/]+)?\/results\/simulation_data/i);
   return match ? match[1] : "";
 }
 
-async function getBackendIndex(jobId: string, session: string | null): Promise<BackendIndexResponse> {
-  return jobOrchestratorHttp<BackendIndexResponse>("/simulation-data/index", {
-    method: "POST",
-    body: JSON.stringify({
-      job_id: jobId,
-      session: session || "latest"
-    })
-  });
+async function readBackend<T>(path: string, fields: Record<string, string>, responseType: "json" | "text" | "blob") {
+  if (TRAINING_ENABLED) {
+    try {
+      const query = new URLSearchParams(fields);
+      return await jobOrchestratorHttp<T>(`${path}?${query}`, undefined, { responseType });
+    } catch (error) {
+      // Older Training deployments expose this read as a POST only.
+      if (!(error instanceof ApiError) || error.status !== 405) throw error;
+    }
+  }
+  return jobOrchestratorHttp<T>(path, { method: "POST", body: JSON.stringify(fields) }, { responseType });
 }
 
-async function readBackendFile(jobId: string, session: string | null, relativePath: string): Promise<string> {
-  return jobOrchestratorHttp<string>(
-    "/simulation-data/file",
-    {
-      method: "POST",
-      body: JSON.stringify({
-        job_id: jobId,
-        session: session || "latest",
-        relative_path: relativePath
-      })
-    },
-    { responseType: "text" }
-  );
+export async function readJobFile<T extends string | Blob>(
+  jobId: string,
+  session: string | null,
+  relativePath: string,
+  responseType: "text" | "blob",
+  representation?: "csv"
+): Promise<T> {
+  const fields: Record<string, string> = {
+    job_id: jobId,
+    session: session || "latest",
+    relative_path: normalizePath(relativePath)
+  };
+  if (representation) fields.representation = representation;
+  return readBackend<T>("/simulation-data/file", fields, responseType);
 }
 
 function getMockFiles(jobId: string): SimulationDataFileEntry[] {
@@ -123,10 +129,19 @@ export async function getSimulationDataIndex({
     // Absence of simulation CSVs does not imply absence of a deployment bundle.
     if (simulationDataAvailable === false) return emptySource;
     try {
-      const response = await getBackendIndex(resolvedJobId, simulationDataSessionDefault || null);
-      const files = response.files
-        .map((relativePath) => parseSimulationDataFile(relativePath))
-        .sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+      const response = await readBackend<BackendIndexResponse>("/simulation-data/index", {
+        job_id: resolvedJobId,
+        session: simulationDataSessionDefault || "latest"
+      }, "json");
+      const groups = new Map<string, string[]>();
+      for (const path of [...response.files].sort()) {
+        const key = simulationPartGroup(path);
+        const parts = groups.get(key) || [];
+        parts.push(path);
+        groups.set(key, parts);
+      }
+      const partsByFile = new Map([...groups.values()].map((parts) => [parts[0], parts]));
+      const files = [...partsByFile.keys()].map(parseSimulationDataFile);
 
       return {
         provider: "backend",
@@ -134,6 +149,7 @@ export async function getSimulationDataIndex({
         session: response.session || simulationDataSessionDefault || "latest",
         rootPath: response.root_path || simulationDataDir || "",
         files,
+        partsByFile,
         availableDays: response.available_days || []
       };
     } catch (error) {
@@ -158,7 +174,14 @@ export async function readSimulationDataFile(
 ): Promise<string> {
   const normalized = normalizePath(relativePath);
   if (source.provider === "backend") {
-    return readBackendFile(source.jobId, source.session, normalized);
+    const parts = source.partsByFile?.get(normalized) || [normalized];
+    const records: string[] = [];
+    for (const part of parts) {
+      const projection = /\.parquet$/i.test(part) ? "csv" : undefined;
+      const csv = await readJobFile<string>(source.jobId, source.session, part, "text", projection);
+      records.push(records.length === 0 ? csv : csv.slice(csv.indexOf("\n") + 1));
+    }
+    return records.join("");
   }
 
   const candidates = mockByJob.get(source.jobId) || [];

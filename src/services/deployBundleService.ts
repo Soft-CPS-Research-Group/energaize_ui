@@ -1,4 +1,4 @@
-import { jobOrchestratorHttp } from "../api/client";
+import { readJobFile } from "./simulationDataService";
 
 export interface ExampleBundleManifestFile {
   content: string;
@@ -69,18 +69,7 @@ export function resolveExampleOnnxAssetUrl(jobId: string, relativePath: string):
 
 async function readBackendFileText(jobId: string, session: string | null, relativePath: string): Promise<string | null> {
   try {
-    return await jobOrchestratorHttp<string>(
-      "/simulation-data/file",
-      {
-        method: "POST",
-        body: JSON.stringify({
-          job_id: jobId,
-          session: session || "latest",
-          relative_path: normalizePath(relativePath)
-        })
-      },
-      { responseType: "text" }
-    );
+    return await readJobFile<string>(jobId, session, relativePath, "text");
   } catch {
     return null;
   }
@@ -88,18 +77,7 @@ async function readBackendFileText(jobId: string, session: string | null, relati
 
 async function readBackendFileBlob(jobId: string, session: string | null, relativePath: string): Promise<Blob | null> {
   try {
-    return await jobOrchestratorHttp<Blob>(
-      "/simulation-data/file",
-      {
-        method: "POST",
-        body: JSON.stringify({
-          job_id: jobId,
-          session: session || "latest",
-          relative_path: normalizePath(relativePath)
-        })
-      },
-      { responseType: "blob" }
-    );
+    return await readJobFile<Blob>(jobId, session, relativePath, "blob");
   } catch {
     return null;
   }
