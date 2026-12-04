@@ -6,7 +6,8 @@ import {
   extractKpisFromSimulationData,
   filterFilesToLatestEpisode,
   parseSimulationDataFile,
-  scoreKpiImprovement
+  scoreKpiImprovement,
+  simulationPartGroup
 } from "./simulationData";
 
 describe("simulationData utils", () => {
@@ -36,6 +37,16 @@ describe("simulationData utils", () => {
     expect(evAlias.kind).toBe("electric_vehicle");
     expect(evAlias.vehicleId).toBe("demo9_001");
     expect(kpi.kind).toBe("kpi");
+  });
+
+  it("recognises the simulator's partitioned Parquet files", () => {
+    const data = "exported_data_pt-s0330_PT-S0330-CH1_ep2_part00000.parquet";
+    expect(parseSimulationDataFile(data)).toMatchObject({
+      kind: "charger", episode: "ep2", buildingId: "pt_s0330", chargerId: "pt_s0330_ch1"
+    });
+    expect(simulationPartGroup(data)).toBe("exported_data_pt-s0330_PT-S0330-CH1_ep2.parquet");
+    expect(parseSimulationDataFile("exported_data_pt-s0330_ep0_part00000.parquet").kind).toBe("building");
+    expect(parseSimulationDataFile("exported_kpis.parquet").kind).toBe("kpi");
   });
 
   it("builds a tree with grouped buildings", () => {

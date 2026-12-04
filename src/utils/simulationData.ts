@@ -50,7 +50,8 @@ function isLikelyElectricVehicleEntity(entity: string): boolean {
   return (
     normalized.startsWith("electric_vehicle_") ||
     normalized.startsWith("ev_") ||
-    normalized.startsWith("vehicle_")
+    normalized.startsWith("vehicle_") ||
+    /^pt_s\d+_vv\d+[a-z]*$/.test(normalized)
   );
 }
 
@@ -70,6 +71,7 @@ function isKnownNamedSite(entity: string): boolean {
   if (normalized === "hq" || normalized === "boavista") return true;
   if (normalized === "sao_mamede" || normalized === "saomamede") return true;
   if (/^r_h_\d+$/i.test(normalized) || /^rh\d+$/i.test(normalized)) return true;
+  if (/^pt_s\d+$/.test(normalized)) return true;
   return false;
 }
 
@@ -83,12 +85,16 @@ export function inferMetricUnit(metric: string): string | undefined {
   return undefined;
 }
 
+export function simulationPartGroup(relativePath: string): string {
+  return relativePath.replace(/_part\d+(?=\.parquet$)/i, "");
+}
+
 export function parseSimulationDataFile(relativePath: string): SimulationDataFileEntry {
   const normalized = relativePath.replace(/\\/g, "/");
   const segments = normalized.split("/").filter(Boolean);
   const fileName = segments[segments.length - 1] || normalized;
   const runFolder = segments.length > 1 ? segments[0] : null;
-  const baseName = fileName.replace(/\.csv$/i, "");
+  const baseName = simulationPartGroup(fileName).replace(/\.(csv|parquet)$/i, "");
   const lower = baseName.toLowerCase();
   const episodeMatch = lower.match(/_ep(\d+)$/);
   const episode = episodeMatch ? `ep${episodeMatch[1]}` : null;
@@ -118,7 +124,8 @@ export function parseSimulationDataFile(relativePath: string): SimulationDataFil
     const buildingBatteryMatch = entity.match(/^building_(\d+)_battery$/i);
     const buildingMatch = entity.match(/^building_(\d+)$/i);
     const evMatch = entity.match(/^electric_vehicle_(\d+)$/i);
-    const siteChargerMatch = entity.match(/^(.+?)_charger_(.+)$/i);
+    const siteChargerMatch = entity.match(/^(.+?)_charger_(.+)$/i) ||
+      entity.match(/^(pt-s\d+)_(pt-s\d+-ch\d+)$/i);
     const siteBatteryMatch = entity.match(/^(.+?)_battery$/i);
 
     if (buildingChargerMatch) {

@@ -119,7 +119,8 @@ import {
   flattenTreeNodes,
   latestEpisode,
   listEpisodes,
-  loadSimulationCsv
+  loadSimulationCsv,
+  parseSimulationDataFile
 } from "../../utils/simulationData";
 import {
   deriveChargerActivityOverlay,
@@ -567,7 +568,7 @@ function formatPickerDay(date: Date): string {
 function resolveFileTitle(relativePath: string): string {
   const fileName = relativePath.split("/").pop() || relativePath;
   const base = fileName
-    .replace(/\.csv$/i, "")
+    .replace(/(?:_part\d+)?\.(csv|parquet)$/i, "")
     .replace(/^exported_data_/i, "")
     .replace(/_ep\d+$/i, "")
     .replaceAll("_", " ");
@@ -623,11 +624,11 @@ function shouldRenderAsLine(entry: SimulationSeries): boolean {
 }
 
 function isChargerFileRef(fileRef: string): boolean {
-  return /exported_data_[^/]+_charger_[^/]+_ep\d+\.csv$/i.test(fileRef);
+  return parseSimulationDataFile(fileRef).kind === "charger";
 }
 
 function isElectricVehicleFileRef(fileRef: string): boolean {
-  return /exported_data_(electric_vehicle_\d+|ev_[^/]+|vehicle_[^/]+)_ep\d+\.csv$/i.test(fileRef);
+  return parseSimulationDataFile(fileRef).kind === "electric_vehicle";
 }
 
 function isChargerConsumptionSeries(entry: Pick<SimulationSeries, "id" | "metric">): boolean {
@@ -813,16 +814,13 @@ function isNonShiftableSeries(entry: SimulationSeries): boolean {
 }
 
 function isCommunityFileRef(fileRef: string): boolean {
-  return /exported_data_community_ep\d+\.csv$/i.test(fileRef);
+  return parseSimulationDataFile(fileRef).kind === "community";
 }
 
 function isPrimaryEntityFileRef(fileRef: string): boolean {
-  const fileName = fileRef.split("/").pop() || fileRef;
-  if (!/^exported_data_.+_ep\d+\.csv$/i.test(fileName)) return false;
-  if (/^exported_data_(community|pricing)_ep\d+\.csv$/i.test(fileName)) return false;
-  if (/_battery_/i.test(fileName)) return false;
-  if (/_charger_/i.test(fileName)) return false;
-  return true;
+  const { kind, episode, fileName } = parseSimulationDataFile(fileRef);
+  return Boolean(episode && /^exported_data_/i.test(fileName) &&
+    (kind === "building" || kind === "electric_vehicle" || kind === "unknown"));
 }
 
 function isEvSocSeries(entry: Pick<SimulationSeries, "id" | "metric">): boolean {
@@ -5310,7 +5308,7 @@ export function JobDetailPage(): JSX.Element {
 	                        </label>
 	                        <small>
 	                          {filteredKpis.length} entries
-	                          {kpiRows.length > 0 ? ` · ${kpiRows.length} KPI rows from exported_kpis.csv` : ""}
+	                          {kpiRows.length > 0 && kpiFilePath ? ` · ${kpiRows.length} rows from ${kpiFilePath.split("/").at(-1)}` : ""}
 	                        </small>
 	                      </section>
 	                      {filteredKpis.length === 0 ? (
