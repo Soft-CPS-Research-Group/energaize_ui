@@ -60,8 +60,9 @@ export function communityRuntime(): Plugin {
             }
           }
           workspaceRender();
-          bridge.onRoute(workspacePath());
-          if(!connection.loading)bridge.onReady?.();
+          const path=workspacePath();
+          bridge.onRoute(path);
+          if(!connection.loading)bridge.onReady?.(path==='/communities'?'chooser':undefined);
         };
         function workspacePath(){
           if(!state.loggedIn||connection.loading||connection.error)return null;

@@ -8,7 +8,7 @@ export interface WorkspaceBridge {
   logout: () => void;
   navigate: (path: string) => void;
   onRoute: (path: string | null) => void;
-  onReady?: () => void;
+  onReady?: (view?: 'chooser') => void;
   charts: unknown;
 }
 
