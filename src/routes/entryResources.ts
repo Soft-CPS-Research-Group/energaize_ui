@@ -1,11 +1,17 @@
 import type { Session } from '../types';
 
 const profilePath = '/telemetry-api/api/telemetry-profiles/';
-const chooserPaths = [
-  '/community-api/api/recs/', '/community-api/api/sites/', '/community-api/api/assets/',
-  '/community-api/api/users/', '/community-api/api/identity/permissions',
-  '/access-api/api/roles/', '/access-api/api/grants/',
-];
+const directoryPath = '/community-api/api/recs/';
+let chooserPhoto: Promise<void> | undefined;
+export function prepareChooserPhoto() {
+  if (!chooserPhoto) {
+    const photo = new Image();
+    photo.fetchPriority = 'high';
+    photo.src = '/assets/mediterranean/login-coastal-village.webp';
+    chooserPhoto = (photo.decode?.() ?? Promise.resolve()).catch(() => { chooserPhoto = undefined; });
+  }
+  return chooserPhoto;
+}
 type EntryRequests = Map<string, Promise<Response | null>>;
 const initialRequests = new WeakMap<Session, EntryRequests>();
 
@@ -26,10 +32,10 @@ export function prepareLoginPhoto() {
 }
 
 export function prepareCommunityEntry(session: Session, path: string) {
+  if (path === '/app/account') return;
   if (session.role === 'rec_manager') {
     if (path === '/communities') {
-      preloadPhoto('coastal-village');
-      preloadPhoto('community', 'low');
+      void prepareChooserPhoto();
     }
     if (path === '/app/community/dashboard') preloadPhoto('community');
   }
@@ -39,12 +45,11 @@ export function prepareCommunityEntry(session: Session, path: string) {
   const requests: EntryRequests = new Map();
   initialRequests.set(session, requests);
   const chooser = session.role === 'rec_manager' && path === '/communities';
-  for (const url of chooser ? [...chooserPaths, profilePath] : [profilePath]) {
-    requests.set(url, fetch(url, {
-      headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(url === profilePath ? 45000 : 15000),
-    }).catch(() => null));
-  }
+  const url = chooser ? directoryPath : profilePath;
+  requests.set(url, fetch(url, {
+    headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(chooser ? 15000 : 45000),
+  }).catch(() => null));
 }
 
 export function takeEntryRequests(session: Session) {

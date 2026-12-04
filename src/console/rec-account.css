@@ -1,0 +1,30 @@
+#app:has(+ .rec-account:not(:empty)) { position: sticky; top: 0; z-index: 20; }
+.rec-account:empty { display: none; }
+.rec-account {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 40px 18px 64px;
+  color: var(--text);
+  --border-color: var(--line);
+  --input-bg: var(--surface);
+  --text-secondary: var(--muted);
+}
+.rec-account .page-header { padding-bottom: 20px; }
+.rec-account h1, .rec-account h2 { font-family: var(--heading); color: var(--text); }
+.rec-account h1 { margin: 0; font-size: 30px; letter-spacing: -.035em; }
+.rec-account .page-header p, .rec-account .account-section p { color: var(--muted); }
+.rec-account .account-section {
+  grid-template-columns: minmax(180px, .8fr) minmax(280px, 1.4fr);
+  gap: 32px;
+  padding: 26px 0;
+}
+.rec-account .account-section h2 { font-size: 18px; }
+.rec-account .account-fields input, .rec-account .account-fields select { font: inherit; }
+.rec-account .btn-primary { background: var(--brand); color: var(--on-brand, white); }
+.rec-account .btn-secondary { background: var(--surface); border: 1px solid var(--line); }
+.rec-account .profile-avatar { color: var(--brand-strong); background: var(--tint); }
+.rec-account a.btn { text-decoration: none; }
+@media (max-width: 700px) {
+  .rec-account .account-section { grid-template-columns: 1fr; gap: 14px; }
+}
+:host([data-theme="dark"]) .rec-account .btn-primary { color: var(--bg); }

@@ -8,12 +8,14 @@ import { useAuthTransition } from '../contexts/AuthTransitionContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useUI } from '../contexts/UIContext';
 import { ProfileAvatar } from '../components/ui/ProfileAvatar';
+import accountCss from '../pages/Accounts.css?inline';
+import recAccountCss from './rec-account.css?inline';
 import profileCss from '../styles/profile.css?inline';
 import { UserMenu } from '../components/layout/UserMenu';
 import { InstitutionalDock } from '../components/layout/InstitutionalDock';
 import './community-shell.css';
 import recOverviewCss from './rec-overview.css?inline';
-import { EntryLoading } from '../components/ui/deferredView';
+import { deferredView, EntryLoading } from '../components/ui/deferredView';
 import { AUTH_SCENE_STORAGE_KEY } from '../constants';
 import type { MeasurementChartProps } from './MeasurementChart';
 import type { MeasurementWorkspaceProps } from './MeasurementWorkspace';
@@ -24,7 +26,6 @@ import calendarCss from 'react-day-picker/style.css?inline';
 import telemetryCss from './telemetry.css?inline';
 import { readJson } from './readJson';
 import { recentCommunitySensorPath } from './communityEnergyWindow';
-import { deferredView } from '../components/ui/deferredView';
 import deploymentCss from './deployment.css?inline';
 import type { CalendarEquipment } from './FlexibilityCalendar';
 import availabilityCss from './flexibility-calendar.css?inline';
@@ -36,6 +37,7 @@ import experienceCss from './experience.css?inline';
 import mediterraneanCss from './mediterranean.css?inline';
 import loaderCss from '../components/ui/EVChargingLoader.css?inline';
 
+const AccountPage = deferredView(() => import('../pages/AccountPage').then(module => module.AccountPage), <EntryLoading />);
 const ActivityPanel = deferredView(() => import('./ActivityPanel').then(module => module.ActivityPanel));
 const MeasurementChart = deferredView(() => import('./MeasurementChart').then(module => module.MeasurementChart));
 const MeasurementWorkspace = deferredView(() => import('./MeasurementWorkspace').then(module => module.MeasurementWorkspace));
@@ -49,7 +51,7 @@ const DeploymentWorkspace = deferredView(() => import('./DeploymentWorkspace').t
 const FlexibilityCalendar = deferredView(() => import('./FlexibilityCalendar').then(module => module.FlexibilityCalendar));
 const ResidentServices = deferredView(() => import('./ResidentServices').then(module => module.ResidentServices));
 
-const styles = [deploymentCss,baseCss,calendarCss,telemetryCss,presentationCss,runtimeCss,experienceCss,loaderCss,mediterraneanCss,profileCss,perceptaCss,messagesCss,availabilityCss,recOverviewCss].join('\n')
+const styles = [deploymentCss,baseCss,calendarCss,telemetryCss,presentationCss,runtimeCss,experienceCss,loaderCss,mediterraneanCss,profileCss,perceptaCss,messagesCss,availabilityCss,recOverviewCss,accountCss,recAccountCss].join('\n')
   .replaceAll(':root', ':host').replace(/\bbody\b(?=[\s.{:#])/g, '.console-root');
 type ChartProps = MeasurementChartProps & Partial<Pick<MeasurementWorkspaceProps,'channels'|'batteryWindow'|'showChannelConfiguration'|'onLinkChannel'|'onUnlinkChannel'|'onConfigureChannel'>>;
 
@@ -67,6 +69,7 @@ export function CommunityWorkspace(): JSX.Element {
   const host=useRef<HTMLDivElement>(null);
   const runtime=useRef<ReturnType<typeof mountWorkspace>>();
   const activePath=useRef(route);
+  const [accountContent,setAccountContent]=useState<HTMLElement|null>(null);
   const [avatarSlot,setAvatarSlot]=useState<HTMLElement|null>(null);
   const [accountSlot,setAccountSlot]=useState<HTMLElement|null>(null);
   const [activitySlot,setActivitySlot]=useState<HTMLElement|null>(null);
@@ -78,6 +81,10 @@ export function CommunityWorkspace(): JSX.Element {
     const sheet=document.createElement('style');sheet.textContent=styles;
     const body=document.createElement('div');body.className='console-root';
     body.innerHTML='<div id="app"></div><div id="overlay"></div><div id="toast" role="status"></div>';
+    const accountMain=document.createElement('main');
+    accountMain.className='rec-account';
+    body.insertBefore(accountMain,body.querySelector('#overlay'));
+    setAccountContent(accountMain);
     shadow.replaceChildren(sheet,body);
     const roots=new Map<HTMLElement,Root>();
     const settledCommunityCharts = new WeakSet<HTMLElement>();
@@ -211,6 +218,7 @@ export function CommunityWorkspace(): JSX.Element {
   return <div className="community-workspace-shell" data-theme={theme}>
     <div ref={host} data-community-workspace data-theme={theme} />
     <InstitutionalDock collapsible />
+    {pathname.replace(/\/$/, '')==='/app/account'&&accountContent&&createPortal(<AccountPage />,accountContent)}
     {activitySlot&&createPortal(<div className="workspace-tools">
       <button className="icon-btn workspace-activity" type="button" title="Activity" aria-label="Open activity" aria-haspopup="dialog" onClick={()=>setActivityScope(runtime.current?.activityScope()||{})}><History size={19}/></button>
       <button className="icon-btn workspace-theme" type="button" title={themeAction} aria-label={themeAction} onClick={toggleTheme}>

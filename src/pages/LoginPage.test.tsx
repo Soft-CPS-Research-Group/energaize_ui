@@ -27,13 +27,10 @@ it('navigates immediately to start workspace loading but holds the scene for thr
  expect(mocks.navigate).toHaveBeenCalledTimes(1);
  expect(view.container.querySelector('.auth-transition-content')?.hasAttribute('inert')).toBe(false);
 });
-it('reveals a ready chooser when the vehicle connects', async () => {
+it('reveals the chooser as soon as its communities are ready', async () => {
  const view=mount();
  await act(async()=> {fireEvent.click(screen.getByRole('button',{name:'Log in'}));});
  act(()=>{vi.advanceTimersByTime(600);controls.ready('chooser');});
- act(()=>vi.advanceTimersByTime(1139));
- expect(view.container.querySelector('.is-arrive')).not.toBeNull();
- act(()=>vi.advanceTimersByTime(1));
  expect(view.container.querySelector('.is-arrive')).toBeNull();
 });
 it('keeps the same scene past three seconds until a slow workspace is ready',async()=>{

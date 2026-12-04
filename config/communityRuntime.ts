@@ -39,13 +39,30 @@ export function communityRuntime(): Plugin {
         userMenu=()=>state.userOpen?'<div data-shared-user-menu></div>':'';
         const workspaceRender=render;
         let requestedSite=null;
+        let lastScope=null;
+        let accountInCommunity=false;
         const siteTabs=['summary','topology','assets','deployment','settings'];
         render=function(){
           if(environment.disposed())return;
-          if(connection.chooserOnly){
-            const detail=state.page!=='communities' || !!state.operationsPage;
-            connection.error=detail ? connection.detailError || null : null;
-            connection.loading=detail && !connection.error;
+          const scope=communityViewScope();
+          if(scope!==lastScope){
+            ++catalogueVersion;
+            lastScope=scope;
+            connection.error=null;
+            connection.loading=scope==='workspace'?!connection.raw:scope==='directory'&&!hasDirectory;
+            if(connection.loading)void loadBackend().catch(showConnectionError);
+          }
+          if(scope!=='workspace'){
+            const path=scope==='directory'?'/communities':'/app/account';
+            if(connection.loading||connection.error)app.innerHTML=connectionScreen();
+            else{
+              state.loggedIn=true;
+              const header=managerHeader(scope==='directory'||!accountInCommunity);
+              app.innerHTML=scope==='account'?header:header+'<div class="shell community-selection"><main class="main content">'+allCommunities()+'</main></div>';
+            }
+            bridge.onRoute(path);
+            if(!connection.loading)bridge.onReady?.('chooser');
+            return;
           }
           if(requestedSite&&!connection.loading&&!connection.error){
             const {site,tab,equipment,deviceTab}=requestedSite;
@@ -83,6 +100,11 @@ export function communityRuntime(): Plugin {
           requestedSite=null;
           const [pathname,query]=path.split('?');
           const part=pathname.split('/').filter(Boolean).at(-1);
+          if(pathname==='/app/account'){
+            accountInCommunity=lastScope==='workspace' && !!connection.raw && communities.length>0;
+            state.page='account';state.userOpen=false;state.dropdown=false;
+            render();return;
+          }
           if(bridge.session.role==='prosumer'){
             state.personalPage=({equipment:'sites',vehicles:'vehicles'}[part]||'overview');
             if(part==='flexibility')state.operationsPage='sessions';
@@ -100,10 +122,14 @@ export function communityRuntime(): Plugin {
           if(part==='topology')state.view='topology';
           render();
         }
+        if(bridge.session.role==='rec_manager'){
+          communities.length=0;
+          people.splice(0,people.length,{...bridge.session,role:'manager'});
+          state.personId=bridge.session.id;
+        }
         setPath(bridge.path);
-        loadBackend().then(()=>refreshHistory()).catch(showConnectionError);
         return {setPath,closeAccount(){state.userOpen=false;render();},activityScope(){
-          if(connection.loading||connection.error||!state.loggedIn||state.page==='communities')return {};
+          if(connection.loading||connection.error||!state.loggedIn||communityViewScope()!=='workspace')return {};
           const manager=person().role==='manager';
           const site=manager?(state.page==='sites'&&state.site?chosen():null):selectedPersonalSite();
           const resourceId=manager?state.equipment:state.personalAsset;

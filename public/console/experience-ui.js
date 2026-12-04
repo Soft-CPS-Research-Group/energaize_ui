@@ -941,10 +941,6 @@ function personalChargingPlan(site) {
  const next=events.filter(e=>Date.parse(e.ends_at)>+start&&Date.parse(e.starts_at)<+end).sort((a,b)=>Date.parse(a.ends_at)-Date.parse(b.ends_at))[0];
  return `<section class="personal-next-plan"><span class="plan-product-art">${productArt('charger')}</span><div><h2>${next?'Next departure':'Your charging plan'}</h2><p>${next?esc(new Date(next.ends_at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))+' · '+esc(flexRequirement(next)):'No charging request in the next 31 days.'}</p><small>${next?'Requested target · charging completion is not confirmed':'Choose when you need your vehicle and its minimum charge.'}</small></div><button class="btn" data-op-page="sessions">${next?'View plan':'Plan charging'}</button></section>`;
 }
-// The catalogue can assess setup, not connectivity. Never infer Offline from an empty reading cache.
-communityState=function(c){return !c.sites.length?'offline':c.sites.every(s=>siteConfiguration(s).tone==='complete')?'normal':'alerts';};
-const setupCommunityList=communityList;
-communityList=function(){return setupCommunityList().replaceAll('>Offline<','>Not configured<').replaceAll('>Normal<','>Configuration complete<').replaceAll('>With alerts<','>Needs setup<');};
 
 // Refresh the inventory after closing its collection editor, preserving the open form while saving.
 document.addEventListener('collection-settings-saved',()=>{void loadBackend().catch(error=>toast(error.message));});

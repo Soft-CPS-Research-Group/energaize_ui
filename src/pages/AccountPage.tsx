@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {Link,useNavigate} from 'react-router-dom';
 import {UserCircle2} from 'lucide-react';
+import {ProfileAvatar} from '../components/ui/ProfileAvatar';
 import {useAuth} from '../contexts/AuthContext';
 import {useUI} from '../contexts/UIContext';
 import {identity} from '../api/identityApi';
@@ -20,7 +21,7 @@ export function AccountPage():JSX.Element{
     <PageHeader title="My account" subtitle="Your profile, contact details and sign-in."/>
     {message&&<p role="status" className="account-feedback">{message}</p>}{error&&<p role="alert" className="error-text">{error}</p>}
     <section className="account-section"><div><h2>Profile</h2><p>Your name and photo appear across EnergAIze.</p></div><div>
-      <div className="account-photo-row">{session?.avatar_url?<img className="account-photo" src={session.avatar_url} alt={session.name}/>:<UserCircle2 size={80} aria-label="No profile photo"/>}<div>
+      <div className="account-photo-row">{session?.role==='rec_manager'?<ProfileAvatar session={session} size="large"/>:session?.avatar_url?<img className="account-photo" src={session.avatar_url} alt={session.name}/>:<UserCircle2 size={80} aria-label="No profile photo"/>}<div>
         <label className="btn btn-secondary account-upload">Choose photo<input aria-label="Profile photo" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>{const file=e.target.files?.[0];if(file)void run(()=>upload(file),'Photo saved.');e.target.value='';}}/></label>
         {session?.avatar_url&&<button type="button" className="btn text" disabled={busy} onClick={()=>void run(async()=>{await identity('/avatar','DELETE');await refreshProfile();},'Photo removed.')}>Remove</button>}<small>JPG, PNG or WebP · up to 5 MB</small>
       </div></div>
