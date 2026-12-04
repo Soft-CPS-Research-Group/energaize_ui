@@ -1,43 +1,49 @@
 import { AuthTransitionProvider } from "./contexts/AuthTransitionContext";
 import { useState } from "react";
+import { deferredView } from "./components/ui/deferredView";
+import { EVChargingLoader } from "./components/ui/EVChargingLoader";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { CommunityConsoleEntry } from "./routes/CommunityConsoleEntry";
 import { usesCommunityConsole } from "./routes/communityConsole";
-import { AppShell } from "./components/layout/AppShell";
 import { useAuth } from "./contexts/AuthContext";
 import { AccountDeletedPage } from "./pages/AccountDeletedPage";
 import { AccountAccessPage } from "./pages/AccountAccessPage";
-import { PeoplePage } from "./pages/PeoplePage";
-import { AccountPage } from "./pages/AccountPage";
-import { CommunitiesPage } from "./pages/CommunitiesPage";
-import { Dashboard } from "./pages/kpi-manager/Dashboard";
-import { KpiExplorer } from "./pages/kpi-manager/KpiExplorer";
-import { ComparePage } from "./pages/kpi-manager/ComparePage";
-import { SchedulerPage } from "./pages/kpi-manager/SchedulerPage";
-import { KpiLibraryPage } from "./pages/kpi-manager/KpiLibraryPage";
-import { DataProfilingPage } from "./pages/kpi-manager/DataProfilingPage";
-import { AggregateReportPage } from "./pages/kpi-manager/AggregateReportPage";
-import { CorrelationPage } from "./pages/kpi-manager/CorrelationPage";
-import { ThresholdPage } from "./pages/kpi-manager/ThresholdPage";
 import { LoginPage } from "./pages/LoginPage";
-import { LogsPage } from "./pages/LogsPage";
-import { NotificationsPage } from "./pages/NotificationsPage";
-import { PredictorWorkspacePage } from "./pages/PredictorWorkspacePage";
-import { KpiManagerWorkspacePage } from "./pages/KpiManagerWorkspacePage";
 import { KPI_LEGACY_REDIRECTS } from "./pages/kpi-manager/kpiSections";
-import { RoleWorkspacePage } from "./pages/RoleWorkspacePage";
-import { CommunityLogsPage } from "./pages/community/CommunityLogsPage";
-import { ProsumerFlexibilityPage } from "./pages/community/ProsumerFlexibilityPage";
-import { ConfigsPage } from "./pages/ai/ConfigsPage";
-import { DatasetsPage } from "./pages/ai/DatasetsPage";
-import { JobDetailPage } from "./pages/ai/JobDetailPage";
-import { JobKpiComparePage } from "./pages/ai/JobKpiComparePage";
-import { JobsPage } from "./pages/ai/JobsPage";
 import { AppIndexRedirect } from "./routes/AppIndexRedirect";
 import { AuthGuard, RoleGuard, RootRedirect } from "./routes/guards";
-import MapBuildings from "./pages/community/CommunityMap/map";
 import type { EnergyCommunity } from "./models/energy.model";
 import type { SelectedEquipment } from "./models/energy.selectedEquipment";
+
+const CommunityConsoleEntry = deferredView(
+    () => import("./routes/CommunityConsoleEntry").then(module => module.CommunityConsoleEntry),
+    <div className="auth-scene-overlay ceramic-transition-overlay"><EVChargingLoader /></div>,
+);
+const AppShell = deferredView(() => import("./components/layout/AppShell").then(module => module.AppShell));
+const PeoplePage = deferredView(() => import("./pages/PeoplePage").then(module => module.PeoplePage));
+const AccountPage = deferredView(() => import("./pages/AccountPage").then(module => module.AccountPage));
+const CommunitiesPage = deferredView(() => import("./pages/CommunitiesPage").then(module => module.CommunitiesPage));
+const Dashboard = deferredView(() => import("./pages/kpi-manager/Dashboard").then(module => module.Dashboard));
+const KpiExplorer = deferredView(() => import("./pages/kpi-manager/KpiExplorer").then(module => module.KpiExplorer));
+const ComparePage = deferredView(() => import("./pages/kpi-manager/ComparePage").then(module => module.ComparePage));
+const SchedulerPage = deferredView(() => import("./pages/kpi-manager/SchedulerPage").then(module => module.SchedulerPage));
+const KpiLibraryPage = deferredView(() => import("./pages/kpi-manager/KpiLibraryPage").then(module => module.KpiLibraryPage));
+const DataProfilingPage = deferredView(() => import("./pages/kpi-manager/DataProfilingPage").then(module => module.DataProfilingPage));
+const AggregateReportPage = deferredView(() => import("./pages/kpi-manager/AggregateReportPage").then(module => module.AggregateReportPage));
+const CorrelationPage = deferredView(() => import("./pages/kpi-manager/CorrelationPage").then(module => module.CorrelationPage));
+const ThresholdPage = deferredView(() => import("./pages/kpi-manager/ThresholdPage").then(module => module.ThresholdPage));
+const LogsPage = deferredView(() => import("./pages/LogsPage").then(module => module.LogsPage));
+const NotificationsPage = deferredView(() => import("./pages/NotificationsPage").then(module => module.NotificationsPage));
+const PredictorWorkspacePage = deferredView(() => import("./pages/PredictorWorkspacePage").then(module => module.PredictorWorkspacePage));
+const KpiManagerWorkspacePage = deferredView(() => import("./pages/KpiManagerWorkspacePage").then(module => module.KpiManagerWorkspacePage));
+const RoleWorkspacePage = deferredView(() => import("./pages/RoleWorkspacePage").then(module => module.RoleWorkspacePage));
+const CommunityLogsPage = deferredView(() => import("./pages/community/CommunityLogsPage").then(module => module.CommunityLogsPage));
+const ProsumerFlexibilityPage = deferredView(() => import("./pages/community/ProsumerFlexibilityPage").then(module => module.ProsumerFlexibilityPage));
+const ConfigsPage = deferredView(() => import("./pages/ai/ConfigsPage").then(module => module.ConfigsPage));
+const DatasetsPage = deferredView(() => import("./pages/ai/DatasetsPage").then(module => module.DatasetsPage));
+const JobDetailPage = deferredView(() => import("./pages/ai/JobDetailPage").then(module => module.JobDetailPage));
+const JobKpiComparePage = deferredView(() => import("./pages/ai/JobKpiComparePage").then(module => module.JobKpiComparePage));
+const JobsPage = deferredView(() => import("./pages/ai/JobsPage").then(module => module.JobsPage));
+const MapBuildings = deferredView(() => import("./pages/community/CommunityMap/map").then(module => module.default));
 
 export default function App(): JSX.Element {
     return <AuthTransitionProvider><AppRoutes /></AuthTransitionProvider>;

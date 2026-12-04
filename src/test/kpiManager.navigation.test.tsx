@@ -45,10 +45,10 @@ describe("KPI Manager navigation", () => {
   it("lists the five visible sections and keeps Scenarios hidden", async () => {
     renderApp("/app/kpi-manager");
 
-    const nav = await screen.findByRole("navigation", { name: "Primary navigation" });
+    const nav = await screen.findByRole("navigation", { name: "Primary navigation" }, { timeout: 5000 });
     const labels = within(nav).getAllByRole("link").map((link) => link.textContent);
     expect(labels).toEqual(["Overview", "Analysis", "Data quality", "Automation", "Catalogue"]);
-    expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Overview" }, { timeout: 5000 })).toBeInTheDocument();
     expect(document.body).toHaveAttribute("data-workspace", "ai");
   });
 

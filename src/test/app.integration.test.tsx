@@ -88,7 +88,7 @@ describe("App integration", () => {
     seedAiSession();
     const user = userEvent.setup();
     renderApp("/app/account");
-    const trigger = await screen.findByRole("button", { name: "Open user menu" });
+    const trigger = await screen.findByRole("button", { name: "Open user menu" }, { timeout: 5000 });
     await user.click(trigger);
     expect(screen.getByRole("dialog", { name: "User menu" })).toBeInTheDocument();
     expect(screen.getAllByRole("img", { name: "Tiago Fonseca" })).toHaveLength(2);
@@ -96,11 +96,11 @@ describe("App integration", () => {
     expect(screen.queryByRole("dialog", { name: "User menu" })).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
     await user.click(trigger);
-    await user.click(screen.getByRole("heading", { name: "My account" }));
+    await user.click(await screen.findByRole("heading", { name: "My account" }, { timeout: 5000 }));
     expect(screen.queryByRole("dialog", { name: "User menu" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Notifications" }));
     await user.click(screen.getByRole("link", { name: "View all notifications" }));
-    expect(screen.getByRole("heading", { name: "Notifications" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Notifications" }, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
@@ -615,7 +615,7 @@ describe("App integration", () => {
       })
     );
 
-    expect(await screen.findByRole("heading", { name: /job-completed-001/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /job-completed-001/i }, { timeout: 5000 })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /back to jobs/i }));
 
     expect(await screen.findByRole("heading", { name: "Jobs" })).toBeInTheDocument();

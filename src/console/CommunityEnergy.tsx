@@ -1,7 +1,9 @@
 import { useCallback, useMemo, useState } from 'react';
-import { readJson } from './DeploymentFlow';
+import { readJson } from './readJson';
+import { communityEnergyBase, communityEnergyWindow, communityWindowQuery } from './communityEnergyWindow';
+export { communityEnergyWindow, recentCommunitySensorPath } from './communityEnergyWindow';
 import { MeasurementChart } from './MeasurementChart';
-import type { MeasurementPoint, MeasurementSeries, TimeWindow } from './measurementData';
+import type { MeasurementPoint, MeasurementSeries } from './measurementData';
 
 const energySources = [
   { id: 'grid-import', title: 'Total grid import', color: '#566f9d', showArea: false, strokeWidth: 1.5, note: 'Total energy the sites drew from the grid.' },
@@ -176,33 +178,6 @@ function withSensorIncidents(point: SensorPoint): MeasurementPoint[] {
 }
 
 const hour = 3_600_000;
-export function communityEnergyWindow({ start, end }: TimeWindow, sensors = false) {
-  const duration = end - start;
-  const bucket = sensors
-    ? duration <= 6 * hour ? 900 : duration <= 24 * hour ? 3600 : duration <= 7 * 24 * hour ? 21600 : 86400
-    : duration <= 24 * hour ? 900 : duration <= 7 * 24 * hour ? 3600 : 86400;
-  const width = bucket * 1000;
-  const from = Math.ceil(start / width) * width;
-  const until = Math.floor(end / width) * width;
-  return { from, until, bucket };
-}
-
-const communityEnergyBase = (communityId: string) =>
-  '/telemetry-api/api/measurements/communities/' + encodeURIComponent(communityId) + '/energy/';
-
-function communityWindowQuery({ from, until, bucket }: ReturnType<typeof communityEnergyWindow>) {
-  return new URLSearchParams({
-    from_ts: new Date(from).toISOString(),
-    until_ts: new Date(until).toISOString(),
-    bucket_seconds: String(bucket),
-  });
-}
-
-export function recentCommunitySensorPath(communityId: string, now = Date.now()) {
-  const window = communityEnergyWindow({ start: now - 24 * hour, end: now }, true);
-  return communityEnergyBase(communityId) + 'sensor-reporting/series?' + communityWindowQuery(window);
-}
-
 function useCommunityMeasurements(communityId: string, sensors: boolean, read: typeof readJson, siteNames?: Record<string, string>) {
   return useCallback(async (path: string, signal: AbortSignal) => {
     const params = new URL(path, 'http://console.local').searchParams;

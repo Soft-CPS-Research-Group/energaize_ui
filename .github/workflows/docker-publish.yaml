@@ -1,10 +1,9 @@
-name: UI tests and Docker Hub
+name: Pre-Ermesinde UI tests and Docker Hub
 
 on:
   push:
     branches:
-      - main
-  pull_request:
+      - codex/pre-ermesinde-responsive-entry
   workflow_dispatch:
 
 permissions:
@@ -33,17 +32,13 @@ jobs:
           npm run build
 
       - name: Log in to Docker Hub
-        if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Build Docker image
-        run: docker build --build-arg VITE_AI_TRAINING_ENABLED=true -t calof/energaize_ui:${{ github.sha }} -t calof/energaize_ui:latest .
+        run: docker build --build-arg VITE_AI_TRAINING_ENABLED=true -t calof/energaize_ui:${{ github.sha }} .
 
       - name: Push Docker image
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        run: |
-          docker push calof/energaize_ui:${{ github.sha }}
-          docker push calof/energaize_ui:latest
+        run: docker push calof/energaize_ui:${{ github.sha }}
