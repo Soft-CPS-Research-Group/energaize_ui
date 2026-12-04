@@ -24,7 +24,12 @@ const MediterraneanScenes = (() => {
   }
   function select(site, assets) {
     const hq = site.sourcePayload?.external_references?.some(r => r.system === 'percepta-mongo' && r.identifier === 'i-charging_headquarters_3Phase/building_i-charging_headquarters_3Phase');
-    if (hq) return {file:'office-charging-hq',src:'/assets/mediterranean/office-charging-hq.webp',points:{solar:[52,10],charger:[60.5,72]},exact:false,type:'office with EV charging',signature:'charger+solar'};
+    if (hq) return {
+      src: 'https://i-charging.tech/wp-content/uploads/2025/02/i-charging-headquarters.jpg',
+      alt: 'i-charging headquarters in Porto',
+      fallback: '/assets/mediterranean/office-charging-hq.webp',
+      points: {},
+    };
     const type = building(site);
     const devices = assets.filter(a => a.sourcePayload?.lifecycle_status !== 'retired').map(kind).filter(Boolean);
     const signature = [...new Set(devices)].sort().join('+') || 'none';
