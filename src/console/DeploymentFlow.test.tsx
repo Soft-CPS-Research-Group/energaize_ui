@@ -36,7 +36,6 @@ it("follows new cycles, preserves a pinned reading, and displays the check indep
   };
   const { rerender } = render(<CycleFlow kind="write" batch={batch} />);
   expect(screen.getByText("10 kW")).toBeVisible();
-  expect(screen.getByText("MongoDB cycle archive via Telemetry")).toBeVisible();
   expect(screen.getByText("15 seconds")).toBeVisible();
   fireEvent.click(
     within(screen.getByRole("navigation")).getAllByRole("button")[0],
@@ -112,15 +111,5 @@ it("keeps a linked receipt separate from live polling and shows its proposed val
   render(<CycleFlow kind="decision" batch={batch} recordedCycle={frame.timestamp}/>);
   expect(screen.getByText("Returned to Percepta")).toBeVisible();
   expect(screen.getByText("2.2404 kW")).toBeVisible();
-  expect(screen.getByText("Inference decisions recorded in MongoDB, via Runtime")).toBeVisible();
   expect(screen.queryByText("Follow latest")).toBeNull();
-});
-
-it("distinguishes captured RabbitMQ readings from legacy MongoDB readings", () => {
-  const frame = cycle(10);
-  const batch: Feed = {site_id: "site", available: true, checked_at: frame.timestamp, messages: [frame]};
-  const {rerender} = render(<CycleFlow kind="observations" batch={{...batch, source: "collector.cycles"}} />);
-  expect(screen.getByText("RabbitMQ cycles captured by Runtime")).toBeVisible();
-  rerender(<CycleFlow kind="observations" batch={{...batch, source: "community_archive/house_a"}} />);
-  expect(screen.getByText("Stored Percepta cycles in MongoDB, via Runtime")).toBeVisible();
 });

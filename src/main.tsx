@@ -1,5 +1,6 @@
 import { TrainingWorkspaceProvider } from './contexts/TrainingWorkspaceContext';
 import { PredictorWorkspaceProvider } from './contexts/PredictorWorkspaceContext';
+import './styles/training-workspaces.css';
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
@@ -9,6 +10,9 @@ import type { Session } from "./types";
 import { AuthProvider } from "./contexts/AuthContext";
 import { UIProvider } from "./contexts/UIContext";
 import "./styles/index.css";
+import "./styles/ai-ceramic.css";
+import "./styles/predictor-ceramic.css";
+import "./styles/kpi-ceramic.css";
 import "./styles/profile.css";
 
 const queryClient = new QueryClient({

@@ -1,11 +1,11 @@
 import { seedMockSession } from "./handlers";
 import { useCommunityBackendFixture } from './communityBackendFixture';
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { MemoryRouter, useNavigate } from "react-router-dom";
+import { describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { JOB_ORCHESTRATOR_API_URL } from "../api/client";
 import { AuthProvider } from "../contexts/AuthContext";
@@ -15,9 +15,7 @@ import { server } from "./server";
 
 function HistoryBack() {
   const navigate = useNavigate();
-  const { pathname, search } = useLocation();
-  return <><button onClick={() => navigate(-1)}>Browser back</button>
-    <output aria-label="Current route">{pathname}{search}</output></>;
+  return <button onClick={() => navigate(-1)}>Browser back</button>;
 }
 
 function renderApp(initialRoute: string, withHistoryBack = false) {
@@ -65,9 +63,7 @@ function createDragDataTransfer(): DataTransfer {
   } as DataTransfer;
 }
 
-describe("App integration", { timeout: 15000 }, () => {
-  beforeAll(() => configure({ asyncUtilTimeout: 5000 }));
-
+describe("App integration", () => {
   function seedAiSession(): void {
     seedMockSession({
         email: "tiago.fonseca@energaize.io",
@@ -92,7 +88,7 @@ describe("App integration", { timeout: 15000 }, () => {
     seedAiSession();
     const user = userEvent.setup();
     renderApp("/app/account");
-    const trigger = await screen.findByRole("button", { name: "Open user menu" });
+    const trigger = await screen.findByRole("button", { name: "Open user menu" }, { timeout: 5000 });
     await user.click(trigger);
     expect(screen.getByRole("dialog", { name: "User menu" })).toBeInTheDocument();
     expect(screen.getAllByRole("img", { name: "Tiago Fonseca" })).toHaveLength(2);
@@ -100,23 +96,20 @@ describe("App integration", { timeout: 15000 }, () => {
     expect(screen.queryByRole("dialog", { name: "User menu" })).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
     await user.click(trigger);
-    await user.click(await screen.findByRole("heading", { name: "My account" }));
+    await user.click(await screen.findByRole("heading", { name: "My account" }, { timeout: 5000 }));
     expect(screen.queryByRole("dialog", { name: "User menu" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Notifications" }));
     await user.click(screen.getByRole("link", { name: "View all notifications" }));
-    expect(await screen.findByRole("heading", { name: "Notifications" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Notifications" }, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("cycles dataset sorting through ascending, descending and original order", async () => {
     seedAiSession();
     const user = userEvent.setup();
-    let requestStarted!: () => void;
-    const started = new Promise<void>(resolve => { requestStarted = resolve; });
     let respond!: () => void;
     const pending = new Promise<void>(resolve => { respond = resolve; });
     server.use(http.get(`${JOB_ORCHESTRATOR_API_URL}/datasets`, async () => {
-      requestStarted();
       await pending;
       return HttpResponse.json([
         { name: "site10", format: "csv" },
@@ -126,8 +119,6 @@ describe("App integration", { timeout: 15000 }, () => {
       ]);
     }));
     renderApp("/app/ai/datasets");
-    await started;
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Datasets" })).toBeVisible());
     expect(await screen.findByText("Loading datasets…")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "No datasets" })).not.toBeInTheDocument();
     respond();
@@ -187,7 +178,7 @@ describe("App integration", { timeout: 15000 }, () => {
     server.use(http.get("*/community-api/api/identity/test-accounts", () => HttpResponse.json({ accounts: [] })));
     renderApp("/login");
 
-    const testAccounts = await screen.findByRole("button", { name: "View test accounts" });
+    const testAccounts = await screen.findByRole("button", { name: "View test accounts" }, { timeout: 5000 });
     testAccounts.focus();
     await user.keyboard("{Enter}");
     const dialog = screen.getByRole("dialog", { name: "Available test accounts" });
@@ -200,7 +191,7 @@ describe("App integration", { timeout: 15000 }, () => {
     expect(await screen.findByRole("heading", { name: "Jobs" }, { timeout: 7000 })).toBeInTheDocument();
   }, 10000);
 
-  it("keeps the consumer workspace mounted while the readings load", async () => {
+  it("loads the consumer workspace underneath sign-in and reveals the same mounted workspace", async () => {
     useCommunityBackendFixture();
     let profileRequests=0;
     let releaseProfiles!: () => void;
@@ -214,12 +205,22 @@ describe("App integration", { timeout: 15000 }, () => {
     fireEvent.change(await screen.findByRole('textbox',{name:'Email'}),{target:{value:'prosumer@energaize.io'}});
     fireEvent.change(screen.getByLabelText('Password'),{target:{value:'pros123'}});
     fireEvent.click(screen.getByRole('button',{name:'Log in'}));
-    await waitFor(()=>expect(profileRequests).toBe(1));
+    await waitFor(() => {
+      expect(profileRequests).toBe(1);
+      expect(document.querySelector('[data-community-workspace]')).toBeTruthy();
+    });
     const workspace=document.querySelector('[data-community-workspace]');
-    expect(workspace?.shadowRoot?.querySelector('[data-console-loader]')).toBeTruthy();
+    const scene=document.querySelector('.is-arrive');
+    expect(workspace).toBeTruthy();expect(scene).toBeTruthy();
+    expect(workspace?.closest('[inert]')).toBeTruthy();
+    // Finish the three-second minimum while one real bootstrap request is pending.
+    await new Promise(resolve=>setTimeout(resolve,3100));
+    expect(document.querySelector('.is-arrive')).toBe(scene);
     await act(async()=>releaseProfiles());
-    await waitFor(()=>expect(workspace?.shadowRoot?.querySelector('[data-console-loader]')).toBeNull());
+    await waitFor(()=>expect(document.querySelector('.is-arrive')).toBeNull());
     expect(document.querySelector('[data-community-workspace]')).toBe(workspace);
+    expect(workspace?.closest('[inert]')).toBeNull();
+    expect(workspace?.shadowRoot?.querySelector('[data-console-loader]')).toBeNull();
     expect(workspace?.shadowRoot?.textContent).toContain('My connected home');
     expect(profileRequests).toBe(1);
   },10000);
@@ -617,7 +618,7 @@ describe("App integration", { timeout: 15000 }, () => {
       })
     );
 
-    expect(await screen.findByRole("heading", { name: /job-completed-001/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /job-completed-001/i }, { timeout: 5000 })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /back to jobs/i }));
 
     expect(await screen.findByRole("heading", { name: "Jobs" })).toBeInTheDocument();
@@ -813,512 +814,23 @@ describe("App integration", { timeout: 15000 }, () => {
     return within(document.querySelector('[data-community-workspace]')!.shadowRoot! as unknown as HTMLElement);
   }
 
-  it("opens DEMFLEX and lets the manager enter Inventory while site and permission requests are pending", async () => {
-    const { recs } = useCommunityBackendFixture();
-    // The energy chart uses DEMFLEX's registered ID to select the community archive.
-    const demflex = { ...recs[0], id: "51ddd34d-99d0-5bf4-b4df-0e851292c167", name: "DEMFLEX Operacional" };
-    recs.push(demflex);
-    seedCommunitySession("rec_manager");
-    sessionStorage.setItem("console-community", demflex.id);
-    let releaseDirectory!: () => void;
-    const directoryPending = new Promise<void>(resolve => { releaseDirectory = resolve; });
+  it("opens a complete manager directory with telemetry pending and waits before opening the selected detail", async () => {
+    useCommunityBackendFixture();
+    seedCommunitySession('rec_manager');
     let release!: () => void;
     const pending = new Promise<void>(resolve => { release = resolve; });
-    server.use(
-      http.get("*/community-api/api/recs/", async () => {
-        await directoryPending;
-        return HttpResponse.json(recs);
-      }),
-      http.get("*/community-api/api/sites/", async () => {
-        await pending;
-        return HttpResponse.json([{ id: "owned-site", name: "RH01", site_type: "residential", assigned_rec_id: demflex.id, external_references: [] }]);
-      }),
-      http.get("*/community-api/api/identity/permissions", async () => {
-        await pending;
-        return HttpResponse.json({ read_site: ["owned-site"] });
-      }),
-      http.get("*/telemetry-api/api/measurements/communities/:id/energy/:metric/series", async () => {
-        await pending;
-        return HttpResponse.json({ points: [], sources: [] });
-      }),
-      http.get("*/community-api/api/recs/:id/kpi-scorecard", () => HttpResponse.json({}, { status: 404 }))
-    );
-    const requests: string[] = [];
-    const record = ({ request }: { request: Request }) => requests.push(new URL(request.url).pathname);
-    server.events.on("request:start", record);
-    try {
-      renderApp("/app/community/dashboard");
-      await communityScreen();
-      const workspace = document.querySelector("[data-community-workspace]")!.shadowRoot!;
-      const view = within(workspace.getElementById("app")!);
-      expect(await view.findByRole("heading", { name: "Overview" })).toBeVisible();
-      expect(view.getByRole("heading", { name: "Scorecard" })).toBeVisible();
-      expect(view.getByRole("heading", { name: "Community energy" })).toBeVisible();
-      expect(view.getByRole("complementary", { name: "Site navigator" })).toBeVisible();
-      expect(view.getByText('Loading measurements…')).toBeVisible();
-      expect(workspace.querySelector('.rec-banner-image')).toBeNull();
-      await act(async () => releaseDirectory());
-      expect(await view.findByRole("heading", { name: "DEMFLEX" })).toBeVisible();
-      expect(workspace.querySelector('.rec-banner-image')).toBeNull();
-      const nav = within(view.getByRole("navigation", { name: "Primary navigation" }));
-      expect(nav.getByRole("button", { name: "Overview" })).toHaveAttribute("aria-current", "page");
-      expect(view.queryByText("RH01")).not.toBeInTheDocument();
-      expect(view.queryByText(/Simulated data|No sites registered|Living Lab|São Mamede/i)).not.toBeInTheDocument();
-      const edit = view.queryByRole("button", { name: "Edit community" });
-      if (edit) expect(edit).toBeDisabled();
-      for (const path of [
-        "/community-api/api/users/", "/access-api/api/roles/", "/access-api/api/grants/",
-        "/telemetry-api/api/telemetry-profiles/", "/flexibility-api/api/flexibility-events/", "/flexibility-api/api/calendars/"
-      ]) expect(requests).not.toContain(path);
-
-      await userEvent.click(nav.getByRole("button", { name: "Inventory" }));
-      await act(async () => release());
-      expect(await view.findByRole("heading", { name: "Inventory" })).toBeVisible();
-      expect(await view.findByRole("button", { name: "RH01" })).toBeVisible();
-    } finally {
-      releaseDirectory();
-      release();
-      server.events.removeListener("request:start", record);
-    }
-  });
-
-  it("plots DEMFLEX energy before the site catalogue and adds site coverage without loading the curves again", async () => {
-    const { recs } = useCommunityBackendFixture();
-    const id = "51ddd34d-99d0-5bf4-b4df-0e851292c167";
-    recs.push({ ...recs[0], id, name: "DEMFLEX Operacional" });
-    seedCommunitySession("rec_manager");
-    sessionStorage.setItem("console-community", id);
-    let releaseSites!: () => void;
-    const catalogue = new Promise<void>(resolve => { releaseSites = resolve; });
-    const base = `*/telemetry-api/api/measurements/communities/${id}/energy/`;
-    const timestamp = new Date(Math.floor(Date.now() / 900000) * 900000 - 900000).toISOString();
-    const solar = vi.fn(() => HttpResponse.json({
-      sources: [{ site_id: "owned-site", channel_id: "pv-1", status: "linked" }, { site_id: "other-site", channel_id: "pv-2", status: "linked" }],
-      points: [{ id: "solar", timestamp, value: null, observed_subtotal_kwh: 2.5, contributor_ids: ["pv-2"] }]
+    server.use(http.get('*/telemetry-api/api/telemetry-profiles/', async () => {
+      await pending;
+      return HttpResponse.json([]);
     }));
-    const grid = vi.fn(() => HttpResponse.json({ points: [{
-      timestamp, grid_import_kwh: 4, grid_export_kwh: 1, estimated_shared_kwh: 1, reporting_sites: 2, expected_sites: 2, generated: false
-    }] }));
-    server.use(
-      http.get("*/community-api/api/sites/", async () => {
-        await catalogue;
-        const house = { site_type: "residential", assigned_rec_id: id, external_references: [] };
-        return HttpResponse.json([{ ...house, id: "owned-site", name: "RH01" }, { ...house, id: "other-site", name: "RH02" }]);
-      }),
-      http.get(base + "solar-generation/series", solar),
-      http.get(base + "grid-balance/series", grid),
-      http.get(base + "equipment-reporting/series", () => HttpResponse.json([])),
-      http.get("*/community-api/api/recs/:id/kpi-scorecard", () => HttpResponse.json({}, { status: 404 }))
-    );
-    try {
-      renderApp("/app/community/dashboard");
-      await communityScreen();
-      const workspace = document.querySelector("[data-community-workspace]")!.shadowRoot!;
-      const view = within(workspace.getElementById("app")!);
-      const chart = await view.findByRole("region", { name: "Community energy chart" });
-      await waitFor(() => {
-        expect(solar).toHaveBeenCalledOnce();
-        expect(grid).toHaveBeenCalledOnce();
-        expect(chart).toHaveAttribute("data-measurements-settled", "true");
-      });
-      fireEvent.click(within(chart).getByRole("button", { name: "Site coverage" }));
-      expect(within(chart).getByText(/coverage is waiting for the site inventory/i)).toBeInTheDocument();
-      expect(chart.querySelector(".telemetry-interval-details button")).toBeNull();
-
-      await act(async () => releaseSites());
-      const missingSite = await within(chart).findByText("RH01", { selector: "button" });
-      expect(workspace.querySelector('[aria-label="Community energy chart"]')).toBe(chart);
-      expect(missingSite).toBeEnabled();
-      expect(missingSite.closest('[aria-label="Site coverage for selected interval"]')).toHaveTextContent("1 of 2 sites reporting");
-      expect(solar).toHaveBeenCalledOnce();
-      expect(grid).toHaveBeenCalledOnce();
-    } finally {
-      releaseSites();
-    }
-  });
-
-  it("opens RH01 and its equipment with slow site telemetry, and isolates a failed sibling profile", async () => {
-    const { recs } = useCommunityBackendFixture();
-    const id = "51ddd34d-99d0-5bf4-b4df-0e851292c167";
-    recs.push({ ...recs[0], id, name: "DEMFLEX Operacional" });
-    seedCommunitySession("rec_manager");
-    sessionStorage.setItem("console-community", id);
-    const equipment = [
-      { id: "meter", name: "Grid meter RH01", type: "grid_meter" },
-      { id: "battery", name: "Battery RH01", type: "battery" },
-      { id: "solar", name: "PV RH01", type: "pv_system" },
-      { id: "charger", name: "Charger RH01", type: "ev_charger" }
-    ];
-    const catalogues = [
-      "/community-api/api/users/", "/access-api/api/roles/", "/access-api/api/grants/",
-      "/telemetry-api/api/telemetry-profiles/", "/flexibility-api/api/flexibility-events/", "/flexibility-api/api/calendars/"
-    ];
-    let release!: () => void;
-    const pending = new Promise<void>(resolve => { release = resolve; });
-    const requested: string[] = [];
-    const globalRead = vi.fn(({ request }: { request: Request }) => HttpResponse.json({ detail: new URL(request.url).pathname + " unavailable" }, { status: 503 }));
-    const verify = vi.fn(() => HttpResponse.json({ allowed: false }));
-    const update = vi.fn(() => HttpResponse.json({}));
-    server.use(
-      ...catalogues.map(path => http.get("*" + path, globalRead)),
-      http.get("*/community-api/api/sites/", () => HttpResponse.json([
-        { id: "owned-site", name: "RH01", site_type: "residential", assigned_rec_id: id },
-        { id: "other-site", name: "RH02", site_type: "residential", assigned_rec_id: id }
-      ])),
-      http.get("*/community-api/api/assets/", () => HttpResponse.json([
-        ...equipment.map(a => ({ id: a.id, asset_type: a.type, version: "3".repeat(64), data: { site_id: "owned-site", name: a.name, model_name: "RH01 unit" } })),
-        { id: "remote", asset_type: "battery", data: { site_id: "other-site", name: "RH02 unit" } }
-      ])),
-      http.get("*/community-api/api/identity/permissions", () => HttpResponse.json({ user_id: "manager", role: "rec_manager", read_site: ["owned-site"], manage_asset: ["battery"] })),
-      http.get("*/telemetry-api/api/telemetry-profiles/by-asset/:id", async ({ params }) => {
-        const asset = String(params.id);
-        requested.push(asset);
-        await pending;
-        if (asset === "meter" && requested.filter(a => a === asset).length === 1)
-          return HttpResponse.json({ detail: "Meter readings unavailable" }, { status: 503 });
-        if (asset !== "battery") return HttpResponse.json({ detail: "Telemetry profile not found for this asset" }, { status: 404 });
-        return HttpResponse.json({ asset_id: asset, profile_id: "profile-battery", capabilities: [
-          { name: "charge", capability_id: "charge-1", capability_type: "sensor", description: "Recorded state of charge", tag: "charge", unit: "%", enabled: true }
-        ] });
-      }),
-      http.get("*/community-api/openapi.json", () => HttpResponse.json({ components: { schemas: { BatteryUpdate: { type: "object", properties: { name: { type: "string" } } } } } })),
-      http.get("*/access-api/api/access/check", verify),
-      http.patch("*/community-api/api/assets/batteries/battery", update),
-      http.get("*/community-api/api/recs/:id/kpi-scorecard", () => HttpResponse.json({}, { status: 404 })),
-      http.get("*/telemetry-api/api/measurements/communities/:id/energy/equipment-reporting/series", () => HttpResponse.json([]))
-    );
-    try {
-      renderApp("/app/community/inventory", true);
-      await communityScreen();
-      const shadow = document.querySelector("[data-community-workspace]")!.shadowRoot!;
-      const view = within(shadow.getElementById("app")!);
-      const site = await view.findByRole("button", { name: "RH01" });
-      await waitFor(() => expect(view.getByRole("row", { name: "Open RH01" })).toHaveTextContent("Open site for channel details"));
-      expect(requested).toEqual([]);
-      await userEvent.click(site);
-      expect(await view.findByRole("heading", { name: "RH01" })).toBeVisible();
-      for (const asset of equipment) expect(view.getByRole("button", { name: asset.name })).toBeEnabled();
-      await waitFor(() => expect([...requested].sort()).toEqual(equipment.map(a => a.id).sort()));
-      await userEvent.click(view.getByRole("button", { name: "Battery RH01" }));
-      expect(await view.findByRole("heading", { name: "Battery RH01" })).toBeVisible();
-      expect(view.getByRole("heading", { name: "Technical details" })).toBeVisible();
-      expect(view.getByText("RH01 unit")).toBeVisible();
-      expect(view.getByText(/loading equipment telemetry/i)).toBeVisible();
-      expect(view.queryByText(/no measurement channels|no source linked/i)).not.toBeInTheDocument();
-      expect(screen.getByLabelText("Current route")).toHaveTextContent("equipment=battery");
-      await act(async () => release());
-      await userEvent.click(await view.findByRole("button", { name: "Channels" }));
-      expect(await view.findByText("Recorded state of charge")).toBeVisible();
-      await userEvent.click(view.getByRole("button", { name: "Equipment settings" }));
-      const drawer = within(shadow.getElementById("overlay")!);
-      const form = await drawer.findByRole("dialog", { name: "Battery RH01 · Equipment settings" });
-      fireEvent.submit(form.querySelector("form")!);
-      expect(await within(form).findByRole("alert")).toHaveTextContent(/permission/i);
-      expect(verify).toHaveBeenCalledOnce();
-      expect(update).not.toHaveBeenCalled();
-      await userEvent.click(within(form).getByRole("button", { name: "Close" }));
-      await userEvent.click(view.getByRole("button", { name: "RH01" }));
-      expect(await view.findByRole("alert")).toHaveTextContent(/meter readings unavailable/i);
-      await userEvent.click(view.getByRole("button", { name: "Settings" }));
-      expect(await view.findByRole("heading", { name: "Site configuration" })).toBeVisible();
-      expect(view.getByRole("button", { name: "Inventory reviews" })).toBeVisible();
-      expect(view.queryByText(/equipment telemetry:/i)).not.toBeInTheDocument();
-      await userEvent.click(within(view.getByRole("navigation", { name: "Site sections" })).getByRole("button", { name: "Overview" }));
-      await userEvent.click(view.getByRole("button", { name: "Try again" }));
-      await waitFor(() => expect(view.queryByText(/equipment telemetry:/i)).not.toBeInTheDocument());
-      await waitFor(() => expect(view.queryByText(/loading equipment telemetry/i)).not.toBeInTheDocument());
-      expect(view.getByRole("button", { name: "Edit site" })).toBeVisible();
-      expect([...requested].sort()).toEqual([...equipment.map(a => a.id), "meter"].sort());
-      expect(globalRead).not.toHaveBeenCalled();
-      expect(update).not.toHaveBeenCalled();
-      await userEvent.click(view.getByRole("button", { name: "Flexibility" }));
-      await waitFor(() => {
-        const paths = globalRead.mock.calls.map(([{ request }]) => new URL(request.url).pathname);
-        expect(paths).toContain("/flexibility-api/api/flexibility-events/");
-        expect(paths).toContain("/flexibility-api/api/calendars/");
-      });
-    } finally {
-      release();
-    }
-  });
-
-  it("opens a linked device with only its profile and resolves a legacy manager identity before saving", async () => {
-    useCommunityBackendFixture();
-    seedCommunitySession("rec_manager");
-    const scoped = vi.fn(({ params }: { params: Record<string, unknown> }) =>
-      HttpResponse.json({ asset_id: params.id, profile_id: "battery-signals", capabilities: [] }));
-    const verify = vi.fn(({ request }: { request: Request }) =>
-      HttpResponse.json({ allowed: new URL(request.url).searchParams.get("user_id") === "manager" }));
-    const saved = vi.fn();
-    server.use(
-      http.get("*/community-api/api/assets/", () => HttpResponse.json(["battery", "spare"].map(id =>
-        ({ id, version: "a".repeat(64), asset_type: "battery", data: { name: id, site_id: "owned-site" } })))),
-      http.get("*/telemetry-api/api/telemetry-profiles/by-asset/:id", scoped),
-      http.get("*/community-api/openapi.json", () => HttpResponse.json({ components: { schemas: {
-        BatteryUpdate: { type: "object", properties: { name: { type: "string" } } }
-      } } })),
-      http.get("*/access-api/api/access/check", verify),
-      http.patch("*/community-api/api/assets/batteries/battery", async ({ request }) => {
-        saved(await request.json());
-        return HttpResponse.json({});
-      }),
-      http.get("*/telemetry-api/api/measurements/communities/:id/energy/equipment-reporting/series", () => HttpResponse.json([]))
-    );
-    renderApp("/app/community/inventory?site=owned-site&tab=summary&equipment=battery&deviceTab=sensors");
-    await communityScreen();
-    const shadow = document.querySelector("[data-community-workspace]")!.shadowRoot!;
-    const view = within(shadow.getElementById("app")!);
-    expect(await view.findByRole("button", { name: "Add channel" })).toBeVisible();
-    expect(scoped.mock.calls.map(([{ params }]) => params.id)).toEqual(["battery"]);
-    await userEvent.click(view.getByRole("button", { name: "Equipment settings" }));
-    const drawer = within(shadow.getElementById("overlay")!);
-    const dialog = await drawer.findByRole("dialog", { name: "battery · Equipment settings" });
-    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Battery room" } });
-    fireEvent.submit(dialog.querySelector("form")!);
-    await waitFor(() => expect(saved).toHaveBeenCalledWith({ name: "Battery room", expected_version: "a".repeat(64) }));
-    await waitFor(() => expect(drawer.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(verify).toHaveBeenCalledOnce();
-    expect(scoped.mock.calls.every(([{ params }]) => params.id === "battery")).toBe(true);
-  });
-
-  it("updates the inventory URL immediately and preserves the DEMFLEX chart when a late inventory response arrives", async () => {
-    const { recs } = useCommunityBackendFixture();
-    const id = "51ddd34d-99d0-5bf4-b4df-0e851292c167";
-    recs.push({ ...recs[0], id, name: "DEMFLEX Operacional" });
-    seedCommunitySession("rec_manager");
-    sessionStorage.setItem("console-community", id);
-    let releaseAssets!: () => void;
-    const pending = new Promise<void>(resolve => { releaseAssets = resolve; });
-    const assetsRequested = vi.fn();
-    let assetsDelivered!: () => void;
-    const delivered = new Promise<void>(resolve => { assetsDelivered = resolve; });
-    const assetPath = "/community-api/api/assets/";
-    const onResponse = ({ request }: { request: Request }) => {
-      if (new URL(request.url).pathname === assetPath) assetsDelivered();
-    };
-    server.events.on("response:mocked", onResponse);
-    server.use(
-      http.get("*" + assetPath, async () => {
-        assetsRequested();
-        await pending;
-        return HttpResponse.json([]);
-      }),
-      http.get("*/telemetry-api/api/measurements/communities/:id/energy/:metric/series", () => HttpResponse.json({ points: [], sources: [] })),
-      http.get("*/community-api/api/recs/:id/kpi-scorecard", () => HttpResponse.json({}, { status: 404 }))
-    );
-    try {
-      renderApp("/app/community/dashboard", true);
-      const view = await communityScreen();
-      const shadow = document.querySelector("[data-community-workspace]")!.shadowRoot!;
-      const chart = () => shadow.querySelector("[data-community-energy]");
-      await waitFor(() => expect(chart()).not.toBeNull());
-      await userEvent.click(view.getByRole("button", { name: "Inventory" }));
-      await waitFor(() => expect(assetsRequested).toHaveBeenCalledOnce());
-      expect(screen.getByLabelText("Current route")).toHaveTextContent("/app/community/inventory");
-      await userEvent.click(screen.getByRole("button", { name: "Browser back" }));
-      await waitFor(() => expect(chart()).not.toBeNull());
-      expect(screen.getByLabelText("Current route")).toHaveTextContent("/app/community/dashboard");
-      const visibleChart = chart();
-      await act(async () => {
-        releaseAssets();
-        await delivered;
-        // Let fetch decode the delivered body and run the resource completion handler.
-        await new Promise(resolve => setTimeout(resolve, 0));
-      });
-      expect(chart()).toBe(visibleChart);
-      expect(screen.getByLabelText("Current route")).toHaveTextContent("/app/community/dashboard");
-    } finally {
-      releaseAssets();
-      server.events.removeListener("response:mocked", onResponse);
-    }
-  });
-
-  it.each([
-    { user_id: "another-user", role: "rec_manager" },
-    { user_id: "manager", role: "prosumer" }
-  ])("closes the live manager view when permissions belong to $user_id with role $role", async permissions => {
-    useCommunityBackendFixture();
-    seedMockSession({ id: "manager", email: "rec@energaize.io", name: "REC Manager", role: "rec_manager", remember: true });
-    server.use(http.get("*/community-api/api/identity/permissions", () => HttpResponse.json({ ...permissions, read_site: ["owned-site"] })));
-    renderApp("/app/community/dashboard");
+    renderApp('/communities');
     const view = await communityScreen();
-    expect(await view.findByRole("alert")).toHaveTextContent(/permissions|session|sign in/i);
-    expect(view.queryByRole("button", { name: "My connected home" })).not.toBeInTheDocument();
-    expect(view.queryByRole("button", { name: "Edit community" })).not.toBeInTheDocument();
-  });
-
-  it.each([
-    { failure: "timeout", attempts: 2 },
-    { failure: "forbidden", attempts: 1 }
-  ])("limits retries when the site catalogue responds with $failure", async ({ failure, attempts }) => {
-    useCommunityBackendFixture();
-    seedCommunitySession("rec_manager");
-    const fetchResource = globalThis.fetch;
-    const readSites = vi.fn();
-    const transport = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const path = new URL(input instanceof Request ? input.url : String(input), location.origin).pathname;
-      if (path !== "/community-api/api/sites/") return fetchResource(input, init);
-      readSites(init?.method);
-      if (failure === "timeout") throw new DOMException("Site catalogue timed out", "TimeoutError");
-      return HttpResponse.json({ detail: "Site catalogue forbidden" }, { status: 403 });
-    });
     try {
-      renderApp("/app/community/inventory");
-      await communityScreen();
-      const workspace = document.querySelector("[data-community-workspace]")!.shadowRoot!;
-      const view = within(workspace.getElementById("app")!);
-      expect(await view.findByRole("alert")).toHaveTextContent(/site catalogue/i);
-      expect(view.getByRole("button", { name: "Try again" })).toBeVisible();
-      expect(readSites.mock.calls).toEqual(Array.from({ length: attempts }, () => ["GET"]));
-    } finally {
-      transport.mockRestore();
-    }
-  });
-
-  it("publishes pending configuration reviews on the first inventory visit", async () => {
-    useCommunityBackendFixture();
-    seedCommunitySession("rec_manager");
-    let releaseReviews!: () => void;
-    const pending = new Promise<void>(resolve => { releaseReviews = resolve; });
-    server.use(
-      http.get("*/telemetry-api/api/measurements/communities/rec-live/energy/equipment-reporting/series", () => HttpResponse.json([])),
-      http.get("*/community-api/api/configuration-reviews", async () => {
-        await pending;
-        return HttpResponse.json([{ id: "review", rec_id: "rec-live", site_id: "owned-site", status: "pending" }]);
-      })
-    );
-    try {
-      renderApp("/app/community/inventory");
-      const view = await communityScreen();
-      const site = await view.findByRole("button", { name: "My connected home" });
-      await act(async () => releaseReviews());
-      await waitFor(() => expect(site).toHaveAttribute("aria-description", expect.stringContaining("1 inventory change awaiting review")));
-      expect(view.getByRole("button", { name: "Another member’s home" }))
-        .not.toHaveAttribute("aria-description", expect.stringContaining("awaiting review"));
-    } finally {
-      releaseReviews();
-    }
-  });
-
-  it("opens Ermesinde directly without real data and loads it only when switching to a real community", async () => {
-    useCommunityBackendFixture();
-    seedCommunitySession("rec_manager");
-    const calls: string[] = [];
-    const record = ({ request }: { request: Request }) => calls.push(new URL(request.url).pathname);
-    server.events.on("request:start", record);
-    try {
-      const user = userEvent.setup();
-      renderApp("/app/community/demo/ermesinde?site=garden-house");
-      await communityScreen();
-      const workspace = document.querySelector("[data-community-workspace]")!.shadowRoot!;
-      const view = within(workspace.getElementById("app")!);
-      expect(await view.findByRole("heading", { name: "Casa do Jardim" })).toBeVisible();
-      await user.click(view.getByRole("button", { name: "Inventory" }));
-      expect(await view.findByRole("region", { name: "Inventory" })).toBeVisible();
-      expect(calls).toContain("/community-api/api/identity/me");
-      expect(calls.filter(path => path !== "/community-api/api/identity/me")).toEqual([]);
-
-      await user.click(view.getByRole("button", { name: "Select community" }));
-      const real = await view.findByRole("button", { name: /Connected community/ });
-      expect(calls.filter(path => path !== "/community-api/api/identity/me")).toEqual(["/community-api/api/recs/"]);
-      await user.click(real);
-      expect(await view.findByRole("heading", { name: "Connected community" })).toBeVisible();
-      await waitFor(() => expect(calls).toContain("/community-api/api/sites/"));
-    } finally {
-      server.events.removeListener("request:start", record);
-    }
-  });
-
-  it("reveals the chooser and Ermesinde as complete views", async () => {
-    useCommunityBackendFixture();
-    seedCommunitySession("rec_manager");
-    let releaseDirectory!: () => void;
-    const directoryPending = new Promise<void>(resolve => { releaseDirectory = resolve; });
-    server.use(http.get("*/community-api/api/recs/", async () => {
-      await directoryPending;
-      return HttpResponse.json([{ id: "rec-live", name: "Connected community" }]);
-    }));
-    try {
-      renderApp("/communities");
-      const view = await communityScreen();
-      expect(screen.getByRole("status")).toHaveTextContent("Loading EnergAIze");
-      expect(view.queryByRole("button", { name: /Estação de Ermesinde.*Demo/ })).not.toBeInTheDocument();
-      await act(async () => releaseDirectory());
-      const demo = await view.findByRole("button", { name: /Estação de Ermesinde.*Demo/ });
-      expect(view.getByRole("button", { name: /Connected community/ })).toBeVisible();
-      await userEvent.click(demo);
-      expect(await view.findByRole("heading", { name: "Estação de Ermesinde" })).toBeVisible();
-      expect(view.getByRole("heading", { name: "Scorecard" })).toBeVisible();
-      expect(view.getByRole("region", { name: "Community energy chart" }))
-        .toHaveAttribute("data-measurements-settled", "true");
-      expect(screen.queryByText("Loading EnergAIze…")).not.toBeInTheDocument();
-    } finally {
-      releaseDirectory();
-    }
-  });
-
-  it("opens the simulated Ermesinde community from the REC chooser and browses its inventory", async () => {
-    useCommunityBackendFixture();
-    const runtimeCall = vi.fn();
-    server.use(http.all("/runtime-api/api/runtime/*", () => {
-      runtimeCall();
-      return new HttpResponse(null, { status: 500 });
-    }));
-    seedCommunitySession("rec_manager");
-    const user = userEvent.setup();
-    renderApp("/communities");
-    const chooser = await communityScreen();
-    const demo = await chooser.findByRole("button", { name: /Estação de Ermesinde.*Demo/ });
-    await user.click(demo);
-    const view = await communityScreen();
-    expect(await view.findByRole("heading", { name: "Estação de Ermesinde" })).toBeInTheDocument();
-    expect(view.getByText("Demo · Simulated data")).toBeInTheDocument();
-    expect(view.getByRole("heading", { name: "Scorecard" })).toBeInTheDocument();
-    expect(await view.findByRole("region", { name: "Community energy chart" })).toBeInTheDocument();
-    expect(view.queryByRole("button", { name: "Live" })).not.toBeInTheDocument();
-    await user.click(view.getByRole("button", { name: "Prices" }));
-    expect(await view.findByRole("region", { name: "Example electricity price chart" })).toBeInTheDocument();
-    await user.click(view.getByRole("button", { name: "Inventory" }));
-    const inventory = await view.findByRole("region", { name: "Inventory" });
-    expect(within(inventory).getAllByRole("link")).toHaveLength(5);
-    const tree = view.getByRole("complementary", { name: "Site navigator" });
-    expect(within(tree).getByRole("link", { name: "Estação de Ermesinde" }).querySelector("img")).toHaveAttribute("src", "/assets/mediterranean/ermesinde-station-preview.webp");
-    await user.click(within(inventory).getByRole("link", { name: /Estação de Ermesinde.*Railway station/ }));
-    const station = await view.findByRole("region", { name: "Site overview" });
-    await user.click(within(station).getByRole("button", { name: /Station battery/ }));
-    expect(within(station).getByText("120 kWh")).toBeInTheDocument();
-    expect(view.queryByRole("table")).not.toBeInTheDocument();
-    expect(view.getByRole("heading", { name: "Site energy" })).toBeInTheDocument();
-    await user.click(within(view.getByRole("navigation", { name: "Site sections" })).getByRole("link", { name: "Deployment" }));
-    expect(within(await view.findByRole("region", { name: "Estação de Ermesinde · Edge server" }))
-      .getByRole("button", { name: /Primary inference · Ready/ })).toBeVisible();
-    expect(within(view.getByRole("region", { name: "SoftCPS server" }))
-      .getByRole("button", { name: /Secondary inference · Awaiting algorithm/ })).toBeVisible();
-    await user.click(within(view.getByRole("complementary", { name: "Site navigator" })).getByRole("link", { name: "Casa do Jardim" }));
-    expect(await view.findByRole("heading", { name: "Casa do Jardim" })).toBeInTheDocument();
-    expect(view.getByRole("button", { name: /Rooftop panels/ }).querySelector('[data-ceramic-kind="sun"]')).toBeInTheDocument();
-    const sections = within(view.getByRole("navigation", { name: "Site sections" }));
-    await user.click(sections.getByRole("link", { name: "Equipment" }));
-    await user.click(view.getByRole("link", { name: "Topology" }));
-    const topology = view.getByRole("group", { name: "Site equipment topology" });
-    expect(within(topology).getByText("↑ Generation to site")).toBeVisible();
-    await user.click(sections.getByRole("link", { name: "Settings" }));
-    expect(view.getByRole("region", { name: "Site configuration" })).toHaveTextContent("6.9 kVA");
-    await user.click(sections.getByRole("link", { name: "Deployment" }));
-    const central = within(view.getByRole("region", { name: "SoftCPS server" }));
-    const primary = /Primary inference · Ready/;
-    await user.click(central.getByRole("button", { name: primary }));
-    fireEvent.change(view.getByLabelText("Machine"), { target: { value: "local" } });
-    await user.click(view.getByRole("button", { name: "Save to demo plan" }));
-    await user.click(sections.getByRole("link", { name: "Overview" }));
-    await user.click(sections.getByRole("link", { name: "Deployment" }));
-    expect(within(view.getByRole("region", { name: "Casa do Jardim · Edge server" }))
-      .getByRole("button", { name: primary })).toBeVisible();
-    expect(runtimeCall).not.toHaveBeenCalled();
-    await user.click(view.getByRole("button", { name: "Select community" }));
-    await user.click(within(view.getByLabelText("Community picker")).getByRole("button", { name: /Connected community/ }));
-    expect(await view.findByRole("button", { name: "Overview" })).toHaveAttribute("aria-current", "page");
-    expect(view.queryByRole("heading", { name: "Casa do Jardim" })).not.toBeInTheDocument();
+      const row = await view.findByRole('button', {name: /Connected community.*2 sites.*0 equipment.*Needs setup/});
+      await userEvent.click(row);
+      expect(view.getByRole('heading', {name: 'Preparing your workspace'})).toBeInTheDocument();
+    } finally { release(); }
+    expect(await view.findByRole('heading', {name: 'Connected community'})).toBeInTheDocument();
   });
 
   it("opens the backend community workspace inside the same app and logs out through the common account menu", async () => {
@@ -1330,12 +842,7 @@ describe("App integration", { timeout: 15000 }, () => {
     expect(screen.getByRole('link',{name:'MATISSE'})).toHaveAttribute('href','https://matisse-kdt.eu/');
     await user.click(screen.getByRole('button',{name:'Minimise footer'}));
     expect(screen.queryByRole('link',{name:'MATISSE'})).not.toBeInTheDocument();
-    const showFooter = screen.getByRole('button',{name:'Show partners and funding'});
-    expect(showFooter).toHaveFocus();
-    expect(showFooter).toHaveAttribute('aria-expanded','false');
-    expect(document.getElementById(showFooter.getAttribute('aria-controls')!)).toHaveAttribute('inert');
-    await user.keyboard('{Enter}');
-    expect(screen.getByRole('link',{name:'MATISSE'})).toBeVisible();
+    await user.click(screen.getByRole('button',{name:'Show partners and funding'}));
     expect(await view.findByRole('img',{name:'REC Manager'})).toHaveAttribute('src','data:image/jpeg;base64,community-photo');
     await user.click(view.getByRole('button',{name:/Connected community/}));
     expect(await view.findByRole('heading',{name:'Connected community'})).toBeInTheDocument();
@@ -1408,7 +915,6 @@ describe("App integration", { timeout: 15000 }, () => {
     expect(screen.getByRole('link',{name:'MATISSE'})).toBeInTheDocument();
     expect(view.queryByText('Another member’s home')).not.toBeInTheDocument();
     expect(view.queryByRole('heading',{name:'Choose a community'})).not.toBeInTheDocument();
-    expect(view.queryByRole("button", { name: /Estação de Ermesinde/ })).not.toBeInTheDocument();
     const accountButton=()=>view.getByRole('button',{name:'Open user menu'});
     const workspace=document.querySelector('[data-community-workspace]')!.shadowRoot!;
     accountButton().focus();

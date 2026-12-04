@@ -146,8 +146,8 @@ export function CommunitiesPage(): JSX.Element {
         <header className="topbar community-select-appbar">
           <div className="topbar-left">
             <button className="brand community-select-brand" type="button" onClick={() => navigate("/app/community/dashboard")}>
-              <img className="brand-logo brand-logo-light" src="/assets/logos/energaize-light.webp" alt={APP_NAME} />
-              <img className="brand-logo brand-logo-dark" src="/assets/logos/energaize-dark.webp" alt={APP_NAME} />
+              <img className="brand-logo brand-logo-light" src="/assets/logos/energaize-light.png" alt={APP_NAME} />
+              <img className="brand-logo brand-logo-dark" src="/assets/logos/energaize-dark.png" alt={APP_NAME} />
             </button>
           </div>
 
@@ -244,8 +244,8 @@ export function CommunitiesPage(): JSX.Element {
       <header className="topbar community-select-appbar">
         <div className="topbar-left">
           <button className="brand community-select-brand" type="button" onClick={() => navigate("/communities")}>
-            <img className="brand-logo brand-logo-light" src="/assets/logos/energaize-light.webp" alt={APP_NAME} />
-            <img className="brand-logo brand-logo-dark" src="/assets/logos/energaize-dark.webp" alt={APP_NAME} />
+            <img className="brand-logo brand-logo-light" src="/assets/logos/energaize-light.png" alt={APP_NAME} />
+            <img className="brand-logo brand-logo-dark" src="/assets/logos/energaize-dark.png" alt={APP_NAME} />
           </button>
         </div>
 

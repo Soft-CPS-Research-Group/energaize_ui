@@ -80,12 +80,11 @@ editProfile=function(id){
  });
 };
 const reviewLabels={algorithm:'Algorithm configuration',percepta:'Percepta configuration',other_integrations:'Other integrations'};
-const configurationWork={rows:[],error:null,loaded:false};
+const configurationWork={rows:[],error:null};
 async function refreshConfigurationWork(){
  if(person().role!=='manager')return;
  try{configurationWork.rows=await B.request('community','/api/configuration-reviews');configurationWork.error=null;}
  catch(e){configurationWork.error='Configuration reviews are unavailable.';}
- finally{configurationWork.loaded=true;}
 }
 const managementLoad=loadBackend;
 loadBackend=async function(){await managementLoad();await refreshConfigurationWork();updateInventoryReviewIndicators(true);};
@@ -96,9 +95,9 @@ function currentConfigurationWork(){
 }
 const inventoryReviewReasons={site_created:'Site registered',equipment_created:'Equipment registered',site_updated:'Site details edited',equipment_updated:'Equipment details edited'};
 const managementRender=render;
-render=function(){managementRender();document.querySelectorAll('.tree').forEach(applyTreeFilter);void refreshEquipmentReporting();updateInventoryReviewIndicators();};
+render=function(){managementRender();void refreshEquipmentReporting();updateInventoryReviewIndicators();};
 function updateInventoryReviewIndicators(refreshNotice = false){
- if(connection.loading||connection.error||!state.loggedIn||person().role!=='manager'||state.page==='communities'||state.page==='demo')return;
+ if(connection.loading||connection.error||!state.loggedIn||person().role!=='manager'||state.page==='communities')return;
  const pending=currentConfigurationWork().filter(r=>r.status==='pending');
  if(refreshNotice){
   const notice=document.querySelector('[data-inventory-notice]');

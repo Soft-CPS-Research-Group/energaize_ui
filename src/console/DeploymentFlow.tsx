@@ -1,5 +1,5 @@
-import { readJson } from "./readJson";
-export { readJson } from "./readJson";
+import { readJson } from './readJson';
+export { readJson } from './readJson';
 import { useEffect, useRef, useState } from "react";
 import {Radio} from "lucide-react";
 import { runtimeRequest } from "../api/runtimeApi";
@@ -7,6 +7,7 @@ import { MessageEquipment, type MeasurementNames } from "./PerceptaMessages";
 import {
   clockTime,
   cyclePeriod,
+  cycleRefreshSeconds,
   FieldValues,
   fieldName,
 } from "./CycleReadings";
@@ -30,7 +31,6 @@ export interface Feed {
   available: boolean;
   messages: Cycle[];
   checked_at: string;
-  source?: string | null;
   owner?: string | null;
   period_seconds?: number;
   instance_id?: string;
@@ -191,17 +191,6 @@ type FlowProps = {
   recordedCycle?: string;
 };
 const archiveKinds = ["archive", "write", "read"];
-function dataSource(kind: string, batch: Feed, recordedCycle?: string) {
-  if (!batch.available) return "No source linked";
-  if (archiveKinds.includes(kind)) return "MongoDB cycle archive via Telemetry";
-  if (kind === "decision") return "Inference decisions recorded in MongoDB, via Runtime";
-  if (batch.source?.includes("/")) return "Stored Percepta cycles in MongoDB, via Runtime";
-  if (recordedCycle) return "Recorded cycles via Runtime · RabbitMQ capture or MongoDB archive";
-  if (batch.source) return kind === "request"
-    ? "RabbitMQ cycles captured by Runtime, matched with decisions recorded in MongoDB"
-    : "RabbitMQ cycles captured by Runtime";
-  return "Recorded Percepta output via Runtime";
-}
 export function CycleFlow({
   kind,
   batch,
@@ -230,10 +219,16 @@ export function CycleFlow({
   const labels = batch.measurement_names ?? measurementNames ?? {};
   return (
     <>
-      <p className="cycle-source"><strong>Data source</strong> {dataSource(kind, batch, recordedCycle)}</p>
       {!recordedCycle && <div className="cycle-timing">
         <div>
-          <span title="The last time the API checked for new records">Last API refresh</span>
+          <span>Page check</span>
+          <strong>
+            Every {cycleRefreshSeconds(periodSeconds ?? batch.period_seconds)}{" "}
+            seconds
+          </strong>
+        </div>
+        <div>
+          <span>Last checked</span>
           <strong>
             <time dateTime={batch.checked_at}>
               {clockTime(batch.checked_at)}
@@ -241,7 +236,7 @@ export function CycleFlow({
           </strong>
         </div>
         <div>
-          <span>House interval</span>
+          <span>House cycle</span>
           <strong>{period ? period + " seconds" : "Unknown"}</strong>
         </div>
         <div>

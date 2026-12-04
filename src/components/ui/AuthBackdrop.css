@@ -27,12 +27,8 @@
   transition: opacity 1.6s ease-in-out;
 }
 
-.auth-backdrop[data-night="true"] .auth-scene-night { opacity: 1; }
-.auth-scene-plane[data-day-loaded="false"] .auth-scene-day,
-.auth-scene-plane[data-night-loaded="false"] .auth-scene-night,
-.auth-backdrop[data-night="true"] .auth-scene-plane[data-night-loaded="false"] .auth-scene-day {
-  visibility: hidden;
-}
+.auth-scene-plane img:not([data-ready]) { visibility: hidden; }
+.auth-backdrop[data-night="true"] .auth-scene-night[data-ready] { opacity: 1; }
 
 @media (max-width: 600px) and (orientation: portrait) {
   .auth-backdrop .auth-scene-plane {

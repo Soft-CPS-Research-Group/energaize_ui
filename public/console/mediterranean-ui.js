@@ -10,9 +10,12 @@ function ceramicTile(kind) {
   const extra = { bolt: 0, appliance: 1, heat: 2, factory: 3, apartment: 4, building: 4, office: 5, store: 5 }[kind];
   return extra === undefined ? null : { sheet: 'ceramic-extra', index: extra };
 }
-function ceramicArt(kind) {
+function ceramicArt(kind, thumbnail = false) {
   const tile = ceramicTile(kind);
-  return !tile ? vectorProductArt(kind) : `<span class="ceramic-art" data-ceramic-kind="${esc(kind)}" aria-hidden="true" style="background-image:url('/assets/mediterranean/${tile.sheet}.webp');background-position:${(tile.index % 3) * 50}% ${tile.index < 3 ? 0 : 100}%"></span>`;
+  if (!tile) return vectorProductArt(kind);
+  const original = `url('/assets/mediterranean/${tile.sheet}.webp')`;
+  const image = thumbnail ? `var(--chooser-${tile.sheet}, ${original})` : original;
+  return `<span class="ceramic-art" data-ceramic-kind="${esc(kind)}" aria-hidden="true" style="background-image:${image};background-position:${(tile.index % 3) * 50}% ${tile.index < 3 ? 0 : 100}%"></span>`;
 }
 // Existing surfaces retain their SVG-sized slots; exports embed the icon sheets.
 productArt = function(kind = 'home') {
@@ -62,35 +65,13 @@ function ceramicSpecs(asset) {
   return values.slice(0, 4);
 }
 function ceramicFacts(values) { return `<dl class="ceramic-facts">${values.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>`; }
-function ceramicEnergySummary(site, assets) {
-  const intervalEnergy = channel => channel.enabled && channel.mongo_binding && !channel.simulation_binding &&
-    channel.source_kind !== 'simulated' && channel.value_semantics === 'interval' && channel.timestamp_semantics === 'interval_end' &&
-    (channel.canonical_unit || channel.unit) === 'kWh' && channel.backendId &&
-    Number.isInteger(channel.sampling_interval_seconds) && channel.sampling_interval_seconds > 0;
-  const type = channel => channel.collection?.parameter_type_id || channel.quantity || channel.name;
-  const singleChannel = (channels, matches) => {
-    const candidates = channels.filter(channel => intervalEnergy(channel) && matches(type(channel)));
-    if (candidates.length === 1) return { id: candidates[0].backendId, seconds: candidates[0].sampling_interval_seconds };
-  };
-  const installed = assets.filter(asset => !asset.sourcePayload?.is_simulated && (asset.sourcePayload?.lifecycle_status || 'installed') === 'installed');
-  const meters = siteGridChannels({ ...site, assets: installed });
-  const incoming = singleChannel(meters, key => key === 'energy_in_total');
-  const outgoing = singleChannel(meters, key => key === 'energy_out_total');
-  const zeroExport = !meters.some(channel => channel.enabled && channel.mongo_binding && type(channel) === 'energy_out_total') &&
-    site.sourcePayload?.external_references?.some(reference => reference.system === 'energaize-grid-export' && reference.identifier === 'assumed-zero');
-  const solar = installed.filter(asset => ceramicAssetType(asset) === 'pv_system').map(asset =>
-    singleChannel(asset.channels || [], key => ['energy', 'energy_production', 'solar_generation', 'energy_produced_total'].includes(key)) || null
-  );
-  return `<div data-site-energy-summary="${esc(JSON.stringify({ incoming, outgoing, zeroExport, solar }))}"></div>`;
-}
-
 function ceramicInspector(site, assets, selected, scene, group) {
   if (group) return `<span class="ceramic-kicker">YOUR EQUIPMENT</span><h2>${esc(ceramicGroupLabel(group.type))}</h2><p>${group.items.length} devices at this site. Select one to explore.</p><div class="ceramic-device-list">${group.items.map(a => `<button data-med-select="${esc(a.id)}" data-med-owner="${esc(site.id)}"><span><strong>${esc(a.name)}</strong><small>${esc(ceramicSpecs(a).slice(0, 2).map(([k,v]) => `${k}: ${v}`).join(' · ') || DomainForm.label(ceramicAssetType(a)))}</small></span>${icon('right')}</button>`).join('')}</div>`;
   if (!selected) {
     const facts = [['Equipment', assets.length], ['Site type', DomainForm.label(site.sourcePayload?.subtype || site.type || 'Not specified')]];
     const total = (type, key, label, unit) => { const items = assets.filter(a => ceramicAssetType(a) === type && a.sourcePayload?.lifecycle_status !== 'retired'); if (items.length && items.every(a => typeof a.sourcePayload?.[key] === 'number')) facts.push([label, `${num(items.reduce((sum,a) => sum + a.sourcePayload[key], 0))} ${unit}`]); };
     total('pv_system', 'dc_peak_power_kwp', 'Installed solar', 'kWp'); total('battery', 'capacity_kwh', 'Battery capacity', 'kWh');
-    return `<h2>At a glance</h2>${ceramicEnergySummary(site, assets)}${person().role === 'manager' ? '' : personalChargingPlan(site, true)}${ceramicFacts(facts)}<button type="button" class="btn primary" data-med-site-energy-link>${icon('chart')} View energy data</button>`;
+    return `<span class="ceramic-kicker">YOUR ENERGY SPACE</span><div class="ceramic-inspector-art">${ceramicArt(siteIllustration(site.sourcePayload?.subtype || site.type))}</div><h2>At a glance</h2><p>Select equipment to explore your energy system.</p>${ceramicFacts(facts)}<button type="button" class="btn primary" data-med-site-energy-link>${icon('chart')} View energy data</button>`;
   }
   const type = ceramicAssetType(selected), id = selected.backendId || selected.id;
   const canRequest = ['ev_charger', 'appliance', 'heat_pump', 'heater', 'water_pump'].includes(type) && sessionAssets().some(a => a.id === id) && flexCanRequest(id);
@@ -138,17 +119,18 @@ siteGraph = function(site) {
     </section>
   </div>`;
 };
-overview = function({ inventoryPending = false, measurementsPending = false, scorecardPending = false } = {}) {
+overview = function() {
   const community = comm();
-  return `<header class="community-identity rec-overview-heading">
-    <div><h1>${esc(communityLabel(community) || 'Overview')}</h1>${community?.place ? `<p>${esc(community.place)}</p>` : ''}</div>
-    <div class="identity-actions">${inventoryPending ? '' : communityNotice()+identityIcon('Edit community', 'edit-community-details')}</div>
+  return `<header class="community-identity rec-community-banner">
+    <div class="rec-banner-image" aria-hidden="true"><img src="/assets/mediterranean/login-community.webp" alt="" width="1536" height="1024" decoding="async"></div>
+    <div class="rec-banner-title"><h1>${esc(communityLabel(community))}</h1>${community.place ? `<p>${esc(community.place)}</p>` : ''}</div>
+    <div class="identity-actions">${communityNotice()}${identityIcon('Edit community', 'edit-community-details')}</div>
   </header>
   <div class="energy-overview rec-overview">
-    ${energyIndicators('community', true, null, scorecardPending)}
+    ${energyIndicators('community', true)}
     <section class="rec-overview-data" aria-labelledby="community-energy-title">
       <div class="sectionhead rec-section-heading"><h2 id="community-energy-title">Community energy</h2></div>
-      ${communityMeasurementViews(inventoryPending, measurementsPending)}
+      ${communityMeasurementViews()}
     </section>
   </div>`;
 };

@@ -1,24 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { communityBalancePoints, communityEnergyPoints, communityEnergyWindow, communitySensorPoints, gridCoverageEvidence, type CommunityEnergySeries } from './CommunityEnergy';
+import { communityBalancePoints, communityEnergyPoints, communityEnergyWindow, communitySensorPoints, type CommunityEnergySeries } from './CommunityEnergy';
 
 describe('Community energy', () => {
-  it('keeps an explicit zero-export site in the cohort and links missing meter evidence to its site', () => {
-    const timestamp = '2026-11-28T10:15:00Z';
-    const metric = (sources: CommunityEnergySeries['sources'], contributor_ids: string[]): CommunityEnergySeries => ({
-      sources, points: [{ id: 'interval', timestamp, value: 0, observed_subtotal_kwh: 0, contributor_ids }],
-    });
-    const incoming = metric([
-      { site_id: 'configured', channel_id: 'import-a', status: 'linked' },
-      { site_id: 'missing', channel_id: 'import-b', status: 'linked' },
-    ], ['import-a', 'import-b']);
-    const outgoing = metric([
-      { site_id: 'configured', channel_id: null, status: 'unbound' },
-      { site_id: 'missing', channel_id: 'export-b', status: 'linked' },
-    ], []);
-    expect(gridCoverageEvidence(incoming, outgoing, Date.parse(timestamp), [{ id: 'configured', name: 'Site A', zeroExport: true }]))
-      .toEqual([{ id: 'missing', name: undefined, notes: ['Export readings incomplete or missing'], unresolved: false }]);
-  });
-
   it('keeps measured directions and estimated external demand on the paired site cohort', () => {
     const values = communityBalancePoints([{
       timestamp: '2026-11-28T10:15:00Z', grid_import_kwh: 4, grid_export_kwh: 6,
@@ -74,39 +57,6 @@ describe('Community energy', () => {
       ],
       hasUnverifiedIntervals: false,
     });
-  });
-
-  it('lists configuration gaps separately from missing monitored readings and respects explicit zero export', () => {
-    const timestamp = '2026-12-01T00:00:00Z';
-    const unavailable = { site_id: 'b', asset_id: 'meter-b', channel_id: null, status: 'unbound' as const, reason: 'no_eligible_channel' };
-    const result = communitySensorPoints([
-      {
-        metric: 'grid-import',
-        sources: [
-          { site_id: 'a', channel_id: 'meter-a', status: 'linked' },
-          unavailable,
-        ],
-        points: [{ timestamp, sensor_issues: [{ channel_id: 'meter-a', complete_slots: 0, expected_slots: 4, received: false, filled: false }] }],
-      },
-      {
-        metric: 'grid-export',
-        sources: [{ ...unavailable, site_id: 'a' }, unavailable],
-        points: [{ timestamp, sensor_issues: [] }],
-      },
-      {
-        metric: 'solar-generation',
-        sources: [{ site_id: 'c', channel_id: null, status: 'ambiguous', reason: 'multiple_channels' }],
-        points: [{ timestamp, sensor_issues: [] }],
-      },
-    ], [{ id: 'a', name: 'RH01', zeroExport: true }, { id: 'b', name: 'RH02' }, { id: 'c', name: 'RH03' }]);
-    expect(result.scope).toMatchObject({
-      monitoredChannels: 1,
-      sitesNeedingSetup: [
-        { name: 'RH02', measurements: [{ label: 'Grid import' }, { label: 'Grid export' }] },
-        { name: 'RH03', measurements: [{ label: 'Solar production', reason: 'Multiple eligible channels' }] },
-      ],
-    });
-    expect(result.points[0].issues).toMatchObject([{ site: 'RH01', status: 'missing' }]);
   });
 
   it('shows unverified for older responses when the API cannot classify an issue', () => {

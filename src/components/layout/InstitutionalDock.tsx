@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
-import { ChevronDown } from "lucide-react";
 import { useThemeMode } from "../../contexts/UIContext";
+import { ChevronDown } from "lucide-react";
 
 type DockLogo = {
   id: string;
@@ -39,14 +39,14 @@ const DOCK_LOGOS: DockLogo[] = [
     id: "chips",
     href: "https://cleanwattsdigital.com/",
     label: "Cleanwatts Digital",
-    src: "/assets/logos/CWD.svg",
+    src: "/assets/logos/CWD-dock.webp",
     className: "dock-logo-cw"
   },
   {
     id: "digital-rp",
     href: "https://www.portugal.gov.pt/pt/gc25",
     label: "Portuguese Republic",
-    src: "/assets/logos/Digital_RP_4C.svg",
+    src: "/assets/logos/Digital_RP_4C-dock.webp",
     className: "dock-logo-digital"
   },
   {
@@ -66,14 +66,16 @@ const DOCK_LOGOS: DockLogo[] = [
   }
 ];
 
-const dockImageHints = { decoding: "async", loading: "lazy", fetchpriority: "low" } as const;
-
 export function InstitutionalDock({ collapsible = false }: { collapsible?: boolean }): JSX.Element {
-  const [expanded, setExpanded] = useState(true);
   const theme = useThemeMode();
+  const [expanded, setExpanded] = useState(true);
   const contentId = "institutional-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const content = (
-      <div className="institutional-inner">
+  return (
+    <footer className={`institutional-dock${collapsible ? " institutional-dock-collapsible" : ""}`} aria-label="Institutional partners">
+      {collapsible && <button type="button" className="institutional-toggle" aria-expanded={expanded} aria-controls={contentId} aria-label={expanded ? "Minimise footer" : "Show partners and funding"} onClick={() => setExpanded(!expanded)}>
+        <ChevronDown size={17} aria-hidden="true" />
+      </button>}
+      <div className="institutional-inner" id={collapsible ? contentId : undefined} hidden={!expanded}>
         <div className="institutional-note-wrap">
           <p className="institutional-note institutional-note-compact">
             Funded by DEMFLEX, OPEVA, MATISSE and FCT - Fundacao para a Ciencia e a Tecnologia under
@@ -102,7 +104,8 @@ export function InstitutionalDock({ collapsible = false }: { collapsible?: boole
               <img
                 className={`dock-logo${logo.className ? ` ${logo.className}` : ""}`}
                 src={(theme === "dark" ? logo.darkSrc : logo.lightSrc) ?? logo.src}
-                {...dockImageHints}
+                {...{ fetchpriority: "low" }}
+                decoding="async"
                 alt=""
                 aria-hidden="true"
               />
@@ -110,14 +113,6 @@ export function InstitutionalDock({ collapsible = false }: { collapsible?: boole
           ))}
         </div>
       </div>
-  );
-  return (
-    <footer className={`institutional-dock${collapsible ? " institutional-dock-collapsible" : ""}`} aria-label="Institutional partners"
-      data-expanded={collapsible ? expanded : undefined}>
-      {collapsible && <button type="button" className="institutional-toggle" aria-expanded={expanded} aria-controls={contentId} aria-label={expanded ? "Minimise footer" : "Show partners and funding"} onClick={() => setExpanded(value => !value)}>
-        <ChevronDown size={17} aria-hidden="true" />
-      </button>}
-      {collapsible ? <div className="institutional-panel" id={contentId} aria-hidden={!expanded} {...(!expanded && { inert: "" })}>{content}</div> : content}
     </footer>
   );
 }

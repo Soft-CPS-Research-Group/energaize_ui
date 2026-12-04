@@ -8,7 +8,7 @@ interface AuthContextValue {
   login:(payload:{email:string;password:string;remember:boolean})=>Promise<Session>;
   logout:()=>Promise<void>;
   updateProfile:(patch:{name:string;timezone:string;language:string})=>Promise<void>;
-  refreshProfile:()=>Promise<void>;switchRole:(role:UserRole)=>Promise<void>;
+  refreshProfile:()=>Promise<void>;switchRole:(role:UserRole)=>Promise<Session>;
 }
 const AuthContext=createContext<AuthContextValue|undefined>(undefined);
 export function AuthProvider({children,initialSession}:{children:ReactNode;initialSession?:Promise<Session|null>}):JSX.Element{
@@ -21,7 +21,11 @@ export function AuthProvider({children,initialSession}:{children:ReactNode;initi
   const logout=useCallback(async()=>{await identity('/logout','POST');setSession(null);sessionStorage.removeItem('console-session-email');},[]);
   const refreshProfile=useCallback(async()=>{setSession(await currentAccount());},[]);
   const updateProfile=useCallback(async(patch:{name:string;timezone:string;language:string})=>{setSession(await identity<Session>('/me','PATCH',patch));},[]);
-  const switchRole=useCallback(async(role:UserRole)=>{setSession(await identity<Session>('/role','POST',{role}));},[]);
+  const switchRole=useCallback(async(role:UserRole)=>{
+    const value=await identity<Session>('/role','POST',{role});
+    setSession(value);
+    return value;
+  },[]);
   const value=useMemo(()=>({session,isAuthenticated:!!session,isLoading,login,logout,updateProfile,refreshProfile,switchRole}),[session,isLoading,login,logout,updateProfile,refreshProfile,switchRole]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
