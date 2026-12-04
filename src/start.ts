@@ -1,23 +1,23 @@
 import { currentAccount } from './api/identityApi';
 import { loadCommunityConsole, usesCommunityConsole } from './routes/communityConsole';
-import { loadAppShell, loadLoginPage } from './routes/entryViews';
+import { prepareAppRoute, loadLoginPage } from './routes/entryViews';
 import { prepareCommunityEntry, prepareLoginPhoto } from './routes/entryResources';
 import { roleHomePath } from './utils/roles';
 
 async function start() {
   const path = location.pathname.replace(/\/$/, '') || '/';
   const session = currentAccount().catch(() => null);
-  void session.then(account => {
+  void session.then(async account => {
     const target = account && (path === '/' || path === '/login') ? roleHomePath(account.role) : path;
     if (account && usesCommunityConsole(account.role, target)) {
       prepareCommunityEntry(account, target);
-      return loadCommunityConsole();
-    }
-    if (!account && (path === '/' || path === '/login' || path === '/communities' || path.startsWith('/app'))) {
+      await loadCommunityConsole();
+    } else if (!account && (path === '/' || path === '/login' || path === '/communities' || path.startsWith('/app'))) {
       prepareLoginPhoto();
-      return loadLoginPage();
+      await loadLoginPage();
+    } else if (account && target.startsWith('/app')) {
+      await prepareAppRoute(target);
     }
-    if (account && target.startsWith('/app')) return loadAppShell();
   }).catch(() => { /* The route boundary offers a retry if its import fails. */ });
 
   try {

@@ -13,6 +13,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { useUI } from "../contexts/UIContext";
 import { TestAccountPicker } from "../components/ui/TestAccountPicker";
 import type { TestAccountChoice } from "../api/testAccounts";
+import { prepareAppRoute } from "../routes/entryViews";
 import { prepareCommunityEntry } from "../routes/entryResources";
 import { loadCommunityConsole, usesCommunityConsole } from "../routes/communityConsole";
 import { roleHomePath } from "../utils/roles";
@@ -133,6 +134,8 @@ export function LoginPage(): JSX.Element {
       if (usesCommunityConsole(signedIn.role, destination)) {
         prepareCommunityEntry(signedIn, destination);
         void loadCommunityConsole().catch(() => {});
+      } else if (destination.startsWith('/app')) {
+        void prepareAppRoute(destination).catch(() => {});
       }
       navigate(destination, { replace: true });
       if (signedIn.role !== "prosumer" && signedIn.role !== "rec_manager") transition.ready();

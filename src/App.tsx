@@ -1,7 +1,7 @@
 import { AuthTransitionProvider } from "./contexts/AuthTransitionContext";
 import { useState } from "react";
 import { deferredView, EntryLoading } from "./components/ui/deferredView";
-import { loadLoginPage, loadAppShell } from "./routes/entryViews";
+import { loadLoginPage, loadAppShell, loadJobs, loadPredictor, loadKpiWorkspace, loadKpiDashboard } from "./routes/entryViews";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { usesCommunityConsole, loadCommunityConsole } from "./routes/communityConsole";
 import { useAuth } from "./contexts/AuthContext";
@@ -20,7 +20,7 @@ const AppShell = deferredView(loadAppShell, <EntryLoading />);
 const PeoplePage = deferredView(() => import("./pages/PeoplePage").then(module => module.PeoplePage));
 const AccountPage = deferredView(() => import("./pages/AccountPage").then(module => module.AccountPage));
 const CommunitiesPage = deferredView(() => import("./pages/CommunitiesPage").then(module => module.CommunitiesPage));
-const Dashboard = deferredView(() => import("./pages/kpi-manager/Dashboard").then(module => module.Dashboard));
+const Dashboard = deferredView(loadKpiDashboard, <EntryLoading />);
 const KpiExplorer = deferredView(() => import("./pages/kpi-manager/KpiExplorer").then(module => module.KpiExplorer));
 const ComparePage = deferredView(() => import("./pages/kpi-manager/ComparePage").then(module => module.ComparePage));
 const SchedulerPage = deferredView(() => import("./pages/kpi-manager/SchedulerPage").then(module => module.SchedulerPage));
@@ -31,8 +31,8 @@ const CorrelationPage = deferredView(() => import("./pages/kpi-manager/Correlati
 const ThresholdPage = deferredView(() => import("./pages/kpi-manager/ThresholdPage").then(module => module.ThresholdPage));
 const LogsPage = deferredView(() => import("./pages/LogsPage").then(module => module.LogsPage));
 const NotificationsPage = deferredView(() => import("./pages/NotificationsPage").then(module => module.NotificationsPage));
-const PredictorWorkspacePage = deferredView(() => import("./pages/PredictorWorkspacePage").then(module => module.PredictorWorkspacePage));
-const KpiManagerWorkspacePage = deferredView(() => import("./pages/KpiManagerWorkspacePage").then(module => module.KpiManagerWorkspacePage));
+const PredictorWorkspacePage = deferredView(loadPredictor, <EntryLoading />);
+const KpiManagerWorkspacePage = deferredView(loadKpiWorkspace, <EntryLoading />);
 const RoleWorkspacePage = deferredView(() => import("./pages/RoleWorkspacePage").then(module => module.RoleWorkspacePage));
 const CommunityLogsPage = deferredView(() => import("./pages/community/CommunityLogsPage").then(module => module.CommunityLogsPage));
 const ProsumerFlexibilityPage = deferredView(() => import("./pages/community/ProsumerFlexibilityPage").then(module => module.ProsumerFlexibilityPage));
@@ -40,7 +40,7 @@ const ConfigsPage = deferredView(() => import("./pages/ai/ConfigsPage").then(mod
 const DatasetsPage = deferredView(() => import("./pages/ai/DatasetsPage").then(module => module.DatasetsPage));
 const JobDetailPage = deferredView(() => import("./pages/ai/JobDetailPage").then(module => module.JobDetailPage));
 const JobKpiComparePage = deferredView(() => import("./pages/ai/JobKpiComparePage").then(module => module.JobKpiComparePage));
-const JobsPage = deferredView(() => import("./pages/ai/JobsPage").then(module => module.JobsPage));
+const JobsPage = deferredView(loadJobs, <EntryLoading />);
 const MapBuildings = deferredView(() => import("./pages/community/CommunityMap/map").then(module => module.default));
 
 export default function App(): JSX.Element {
