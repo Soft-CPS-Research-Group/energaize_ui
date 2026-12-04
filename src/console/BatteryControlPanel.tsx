@@ -101,6 +101,6 @@ export function BatteryControlPanel({ channels }: { channels: Channels }) {
     </div>
 
     <p className="battery-live-note"><LockKeyhole size={15} aria-hidden="true"/>
-      Live control is unavailable until the battery can confirm its manual mode.</p>
+      Live control requires a connection to Percepta and confirmation of manual mode from the battery.</p>
   </section>;
 }
