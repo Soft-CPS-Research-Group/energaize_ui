@@ -44,7 +44,7 @@ export function communityRuntime(): Plugin {
         render=function(){
           if(environment.disposed())return;
           const previousEnergy = app.querySelector('[data-community-energy]');
-          const previousPhoto = app.querySelector('.rec-banner-image img');
+          const previousPhoto = app.querySelector('.rec-banner-image img, .community-select-panel-head img');
           const previousControl = app.querySelector('[data-battery-control]');
           const isDemo = state.page === 'demo' && bridge.demoCommunity;
           const ready = isDemo || !managerEntry || managerEntry.prepare(!!requestedSite);
@@ -64,7 +64,7 @@ export function communityRuntime(): Plugin {
           const previousDemo = app.querySelector('[data-ermesinde-demo]');
           if(isDemo)demoEntry.renderDemo();
           else if(ready && !managerEntry?.renderSiteProfiles())workspaceRender();
-          const photo = app.querySelector('.rec-banner-image img');
+          const photo = app.querySelector('.rec-banner-image img, .community-select-panel-head img');
           if(previousPhoto && photo && photo!==previousPhoto && previousPhoto.src === photo.src) photo.replaceWith(previousPhoto);
           const control = app.querySelector('[data-battery-control]');
           if(previousControl && control && control!==previousControl

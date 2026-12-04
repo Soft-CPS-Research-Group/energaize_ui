@@ -148,6 +148,40 @@
 .tree-site-name { min-width: 0; overflow-wrap: anywhere; }
 
 /* Community identity and scorecard. */
+.rec-overview-heading {
+  min-height: 66px;
+  padding: 0 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.rec-overview-heading .identity-actions { margin-left: auto; }
+
+.main.content:has(.rec-overview-heading) { animation: none; }
+
+.rec-chart-pending {
+  display: grid;
+  min-height: 300px;
+  place-content: start center;
+  justify-items: center;
+  padding-top: 16px;
+  color: var(--muted);
+}
+
+.rec-overview-data > .rec-section-heading {
+  position: relative;
+}
+
+.rec-overview-data:has(.rec-chart-pending, .telemetry-loading-grid) > .rec-section-heading::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  width: 108px;
+  aspect-ratio: 2;
+  background: center / contain no-repeat var(--workspace-vehicle);
+}
+
 .rec-community-banner {
   isolation: isolate;
   position: relative;
@@ -176,7 +210,7 @@
 }
 
 .rec-banner-image img { object-fit: cover; object-position: center 55%; }
-.rec-banner-image img:not([data-photo-ready]) { visibility: hidden; }
+:is(.rec-banner-image, .community-select-panel-head) img:not([data-photo-ready]) { visibility: hidden; }
 .rec-banner-image::after {
   content: "";
   background: linear-gradient(12deg, #14251aed, #14251a68 46%, #14251a10 75%);

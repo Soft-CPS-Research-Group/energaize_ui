@@ -88,23 +88,26 @@ function mountManagerEntry(bridge, disposed) {
   const rec = hasDirectory ? comm() : null;
   const header = managerWorkspaceHeader(select, null, hasDirectory ? communities.map((c,i) =>
    '<button data-community="'+i+'"><strong>'+esc(communityLabel(c))+'</strong><small>'+esc(c.place)+'</small></button>').join('') : '');
-  let heading = 'Community settings';
-  if (select) heading = 'Choose a community';
-  else if (state.operationsPage === 'sessions') heading = 'Flexibility';
-  else if (state.page === 'overview') heading = communityLabel(rec) || 'Overview';
-  else if (state.page === 'sites') heading = 'Inventory';
-  else if (state.page === 'admin') heading = 'Administration';
   const accountError = invalidModel || resources.get('permissions')?.error;
-  const showEnergy = !accountError && resources.get('permissions')?.value && rec?.recId === demflexCommunity
-   && state.page === 'overview' && !state.operationsPage && (!state.communityChartView || state.communityChartView === 'totals');
-  const loading = showEnergy ? 'site inventory' : state.page === 'overview' ? 'community data' : 'workspace data';
-  const status = error ? '<p role="alert"'+(select?' data-chooser-error':'')+'>'+esc(error.message)+'</p><button class="btn" data-retry-view>Try again</button>'
-   : '<p role="status">Loading '+loading+'…</p>';
-  const scorecard = !showEnergy && !accountError && rec && state.page === 'overview' && !state.operationsPage ? energyIndicators('community',true) : '';
   const canShowSites = !accountError && rec && resources.get('sites')?.value && resources.get('permissions')?.value;
-  const navigator = canShowSites && state.page === 'sites' ? tree() : '';
-  const content = showEnergy ? overview(true)+status : '<h1>'+esc(heading)+'</h1>'+scorecard+status;
-  app.innerHTML = header+'<div class="shell"><main class="main content">'+(navigator ? '<div class="workspace">'+navigator+'<div class="detail">'+content+'</div></div>' : content)+'</main></div>';
+  const status = error ? '<p role="alert"'+(select?' data-chooser-error':'')+'>'+esc(error.message)+'</p><button class="btn" data-retry-view>Try again</button>'
+   : '<p role="status">Loading workspace data…</p>';
+  let content;
+  if (state.page === 'overview' && !state.operationsPage) {
+   const canShowEnergy = !accountError && resources.get('permissions')?.value && rec?.recId === demflexCommunity
+     && (!state.communityChartView || state.communityChartView === 'totals');
+   const sidebar = canShowSites ? tree() : '<aside class="tree" aria-label="Site navigator"><div class="eyebrow">Site navigator</div>'
+     +(error ? status : '<p class="muted" role="status">Loading the site inventory…</p>')+'</aside>';
+   content = '<div class="workspace">'+sidebar+'<div class="detail">'
+     +overview({ inventoryPending: true, measurementsPending: !canShowEnergy, scorecardPending: !rec || !!accountError })
+     +(canShowSites && error ? status : '')+'</div></div>';
+  } else {
+   const heading = select ? 'Choose a community' : state.operationsPage === 'sessions' ? 'Flexibility'
+     : state.page === 'sites' ? 'Inventory' : state.page === 'admin' ? 'Administration' : 'Community settings';
+   content = '<h1>'+esc(heading)+'</h1>'+status;
+   if (state.page === 'sites' && canShowSites) content = '<div class="workspace">'+tree()+'<div class="detail">'+content+'</div></div>';
+  }
+  app.innerHTML = header+'<div class="shell"><main class="main content">'+content+'</main></div>';
   app.querySelector('[data-action="new-community"]')?.remove();
   document.body.classList.remove('connecting');
  }

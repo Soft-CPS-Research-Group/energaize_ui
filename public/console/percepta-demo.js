@@ -87,8 +87,8 @@ function perceptaCommunityChannels(){
  return [['import','Grid import'],['export','Grid export']].map(([direction,title])=>({id:'matisse-power:'+direction,title,unit:'kW',expectedSeconds:15,defaultVisible:true,sourceKind:'derived',incremental:false,endpoint:'/percepta/matisse/power/'+direction+'/series',latestEndpoint:'/percepta/matisse/power/'+direction+'/latest',note:'Estimated mean power from the RH meters’ harmonized 15-second energy intervals. HQ is excluded until its meter unit is verified.'}));
 }
 const perceptaPreviousCommunityViews=communityMeasurementViews;
-communityMeasurementViews=function(inventoryPending){
- if(!matisseDemo())return perceptaPreviousCommunityViews(inventoryPending);
+communityMeasurementViews=function(inventoryPending, measurementsPending){
+ if(measurementsPending || !matisseDemo())return perceptaPreviousCommunityViews(inventoryPending, measurementsPending);
  const view=state.communityChartView==='prices'?'prices':'totals';
  const tabs=[['totals','Community'],['prices','Prices']];let items=[],note='';
  if(view==='totals'){

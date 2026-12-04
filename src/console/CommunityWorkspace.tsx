@@ -163,7 +163,7 @@ export function CommunityWorkspace(): JSX.Element {
     const environment=createWorkspaceEnvironment(shadow,body,bridge);
     let refreshInventory=false;
     const sync=()=>{
-      shadow.querySelectorAll<HTMLImageElement>('.rec-banner-image img').forEach(photo => {
+      shadow.querySelectorAll<HTMLImageElement>('.rec-banner-image img, .community-select-panel-head img').forEach(photo => {
         if (communityPhotos.has(photo)) return;
         communityPhotos.add(photo);
         // Keep the banner's background visible until the whole photograph can be painted.

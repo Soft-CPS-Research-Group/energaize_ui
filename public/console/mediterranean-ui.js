@@ -138,18 +138,17 @@ siteGraph = function(site) {
     </section>
   </div>`;
 };
-overview = function(inventoryPending = false) {
+overview = function({ inventoryPending = false, measurementsPending = false, scorecardPending = false } = {}) {
   const community = comm();
-  return `<header class="community-identity rec-community-banner">
-    <div class="rec-banner-image" aria-hidden="true"><img src="/assets/mediterranean/community-overview-v1.webp" alt="" width="1440" height="431" decoding="async" fetchpriority="high"></div>
-    <div class="rec-banner-title"><h1>${esc(communityLabel(community))}</h1>${community.place ? `<p>${esc(community.place)}</p>` : ''}</div>
+  return `<header class="community-identity rec-overview-heading">
+    <div><h1>${esc(communityLabel(community) || 'Overview')}</h1>${community?.place ? `<p>${esc(community.place)}</p>` : ''}</div>
     <div class="identity-actions">${inventoryPending ? '' : communityNotice()+identityIcon('Edit community', 'edit-community-details')}</div>
   </header>
   <div class="energy-overview rec-overview">
-    ${energyIndicators('community', true)}
+    ${energyIndicators('community', true, null, scorecardPending)}
     <section class="rec-overview-data" aria-labelledby="community-energy-title">
       <div class="sectionhead rec-section-heading"><h2 id="community-energy-title">Community energy</h2></div>
-      ${communityMeasurementViews(inventoryPending)}
+      ${communityMeasurementViews(inventoryPending, measurementsPending)}
     </section>
   </div>`;
 };

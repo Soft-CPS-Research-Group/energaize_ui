@@ -5,9 +5,10 @@ import './AuthBackdrop.css';
 type Scene = { day: string; night: string };
 
 function LandscapePair({ day, night }: Scene): JSX.Element {
+  const [dayLoaded, setDayLoaded] = useState(false);
   const [nightLoaded, setNightLoaded] = useState(false);
-  return <div className="auth-scene-plane" data-night-loaded={nightLoaded}>
-    <img className="auth-scene-day" src={day} width="1672" height="941" alt="" decoding="async" />
+  return <div className="auth-scene-plane" data-day-loaded={dayLoaded} data-night-loaded={nightLoaded}>
+    <img className="auth-scene-day" src={day} width="1672" height="941" alt="" decoding="async" onLoad={() => setDayLoaded(true)} />
     <img className="auth-scene-night" src={night} width="1672" height="941" alt="" decoding="async" onLoad={() => setNightLoaded(true)}/>
   </div>;
 }
