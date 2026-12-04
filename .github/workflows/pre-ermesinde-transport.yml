@@ -1,0 +1,25 @@
+name: Publish the archived SoftCPS UI with static compression
+on:
+  push:
+    branches:
+      - codex/pre-ermesinde-ui-static-compression
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify asset representations
+        run: |
+          docker build --file docker/pre-ermesinde-transport.Dockerfile --tag calof/energaize_ui:pre-ermesinde-gzip-${{ github.sha }} .
+          docker run --rm --entrypoint sh calof/energaize_ui:pre-ermesinde-gzip-${{ github.sha }} -ec '
+            asset=/usr/share/nginx/html/assets/index-D_LVtyVQ.js
+            test "$(gzip -dc "$asset.gz" | sha256sum | cut -d " " -f 1)" = "$(sha256sum "$asset" | cut -d " " -f 1)"
+            grep -q "gzip_static on" /etc/nginx/templates/default.conf.template
+          '
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - run: docker push calof/energaize_ui:pre-ermesinde-gzip-${{ github.sha }}
