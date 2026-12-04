@@ -31,13 +31,12 @@ const MediterraneanScenes = (() => {
       fallbackAlt: 'Office with EV charging illustration',
       points: {},
     };
-    // OPEVA D6.3, figure 110, right-hand photograph of the factory charging area.
+    // OPEVA Demo 9 final review, slide 10, factory exterior with the blueberry charger.
     if (source === 'SaoMamede/building_SaoMamede') return {
-      src: '/assets/mediterranean/sao-mamede-factory.jpg',
+      src: '/assets/mediterranean/sao-mamede-factory-exterior.webp',
       alt: 'Outdoor charging area at the i-charging factory in São Mamede',
       fallback: '/assets/mediterranean/factory-none.webp',
       fallbackAlt: 'Factory illustration',
-      layout: 'portrait',
       points: {},
     };
     const type = building(site);

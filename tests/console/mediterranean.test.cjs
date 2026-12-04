@@ -314,13 +314,15 @@ test('site topology connects every visible device group to its site and exports 
  }finally{dom.window.close();}
 });
 
-test('the HQ uses its official photo and puts the production meter with solar', () => {
+test('the HQ uses its official photo and opens PV directly with its production sensor', () => {
  const {dom,w,run}=workspace();
  try {
   setupScene(run);
   run(`sceneSite.sourcePayload.external_references=[{system:'percepta-mongo',identifier:'i-charging_headquarters_3Phase/building_i-charging_headquarters_3Phase'}];
     sceneSite.assets[3].sourcePayload.is_simulated=true;
-    sceneSite.assets.push({id:'pv-meter',assetType:'grid_meter',name:'Production meter',sourcePayload:{meter_role:'submeter',external_references:[{system:'OPEVA D6.3',identifier:'Demo 9 / Marechal Headquarters / Contador de produção fotovoltaica'}]}});
+    sceneSite.assets[0].channels=[];
+    sceneSite.assets.push({id:'pv-meter',assetType:'grid_meter',name:'Production meter',sourcePayload:{meter_role:'submeter',external_references:[{system:'OPEVA D6.3',identifier:'Demo 9 / Marechal Headquarters / Contador de produção fotovoltaica'}]},channels:[{backendId:'pv-production',name:'production',capability_type:'sensor',enabled:true}]});
+    sceneSite.assets=[sceneSite.assets.at(-1),...sceneSite.assets.slice(1,-1),sceneSite.assets[0]];
     render();`);
   const image=w.document.querySelector('.ceramic-photo img');
   assert.match(image.src,/^https:\/\/i-charging\.tech\/.*i-charging-headquarters\.jpg$/);
@@ -331,14 +333,21 @@ test('the HQ uses its official photo and puts the production meter with solar', 
   assert.equal(w.document.querySelector('.ceramic-photo figcaption'),null);
   assert.equal(w.document.querySelector('[data-med-select="group:grid_meter"]'),null);
   assert.match(w.document.querySelector('[data-med-select="meter"]').textContent,/Simulated grid meter/);
-  assert.match(w.document.querySelector('[data-med-select="group:pv_system"]').textContent,/1 PV system/);
-  w.document.querySelector('[data-med-select="group:pv_system"]').click();
+  assert.equal(w.document.querySelector('[data-med-select="group:pv_system"]'),null);
+  assert.match(w.document.querySelector('[data-med-select="solar"]').textContent,/1 production sensor/);
+  w.document.querySelector('[data-med-select="solar"]').click();
   const solar=w.document.querySelector('.ceramic-inspector');
-  assert.match(solar.textContent,/1 PV system/);
-  assert.doesNotMatch(solar.textContent,/2 devices/);
-  assert.match(solar.querySelector('.ceramic-solar-metering').textContent,/Production meter/);
-  w.document.querySelector('.ceramic-inspector [data-med-select="pv-meter"]').click();
-  assert.match(w.document.querySelector('.ceramic-inspector').textContent,/Measures on-site solar production/);
+  assert.match(solar.textContent,/Production sensor\s*Production meter/);
+  assert.ok(solar.querySelector('[data-asset="solar"]'));
+  assert.equal(solar.querySelector('.ceramic-device-list'),null);
+  const readings=w.document.querySelector('[data-med-readings] [data-telemetry-panel]');
+  assert.equal(readings.dataset.telemetryPanel,'asset:solar');
+  assert.equal(run(`T.panels.get('asset:solar')[0].backendId`),'pv-production');
+  run(`state.site='s';app.innerHTML=siteTopology();`);
+  assert.equal(w.document.querySelector('.ceramic-wired-members').firstElementChild.dataset.asset,'solar');
+  assert.ok(w.document.querySelector('.ceramic-topology-node[data-asset="solar"]'));
+  assert.equal(w.document.querySelector('.ceramic-topology-node[data-asset="pv-meter"]'),null);
+  assert.match(w.document.querySelector('.ceramic-export').textContent,/Production sensor: Production meter/);
  } finally {dom.window.close();}
 });
 
@@ -354,7 +363,7 @@ test('São Mamede shows the factory photograph and three charger units on one bo
       sceneSite.assets.push({id,assetType:'ev_charger',name:'Charger · '+id,sourcePayload:{serial_number:serial,plugs:[{id:plug,phases:[]}],external_references:[{system:'energaize-inventory-charging-board',identifier:'common'}]}});
     }
     render();`);
-  assert.match(w.document.querySelector('.ceramic-photo img').src,/sao-mamede-factory\.jpg$/);
+  assert.match(w.document.querySelector('.ceramic-photo img').src,/sao-mamede-factory-exterior\.webp$/);
   assert.equal(w.document.querySelector('.ceramic-photo figcaption'),null);
   assert.match(w.document.querySelector('[data-med-select="group:ev_charger"]').textContent,/3 chargers/);
   run(`render=()=>{app.innerHTML=siteTopology();};render();`);
@@ -363,6 +372,8 @@ test('São Mamede shows the factory photograph and three charger units on one bo
   toggle.click();
   const board=w.document.querySelector('.ceramic-board-diagram');
   assert.ok(board);
+  assert.ok(board.querySelector('.ceramic-branch-split'));
+  assert.doesNotMatch(board.textContent,/Common charging board/);
   assert.equal(board.querySelectorAll('[data-board-charger]').length,3);
   assert.equal(board.querySelectorAll('[data-asset]').length,6);
   assert.equal(board.querySelectorAll('.ceramic-board-phase').length,3);
@@ -415,6 +426,8 @@ test('expanding the EV branch places each charger once on the physical or refere
   assert.equal(w.document.activeElement,toggle());
   assert.equal(w.document.querySelector('.ceramic-topology-devices'),null);
   const lane=phase=>w.document.querySelector(`[data-charger-phase="${phase}"]`);
+  assert.equal(w.document.querySelectorAll('.ceramic-phase-tree > .ceramic-phase-column').length,3);
+  assert.ok(w.document.querySelector('.ceramic-phase-diagram > .ceramic-branch-split'));
   assert.ok(lane('L1').querySelector('[data-asset="charger"]'));
   assert.ok(lane('L2').querySelector('[data-asset="physical"]'));
   assert.equal(lane('L3').querySelector('[data-asset="physical"]'),null);

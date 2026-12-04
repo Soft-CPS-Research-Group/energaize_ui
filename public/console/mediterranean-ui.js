@@ -36,6 +36,12 @@ function ceramicSolarMeter(asset) {
 function ceramicGroupType(asset) {
   return ceramicSolarMeter(asset) ? 'pv_system' : ceramicAssetType(asset);
 }
+function ceramicSolarPair(assets) {
+  const active = assets.filter(a => a.sourcePayload?.lifecycle_status !== 'retired');
+  const systems = active.filter(a => ceramicAssetType(a) === 'pv_system');
+  const meters = active.filter(ceramicSolarMeter);
+  return systems.length === 1 && meters.length === 1 ? { system: systems[0], meter: meters[0] } : null;
+}
 function ceramicAssetIcon(asset) {
   return ({ pv_system: 'sun', battery: 'battery', ev_charger: 'charger', ev: 'car', grid_meter: 'bolt', heat_pump: 'heat', appliance: 'appliance' })[ceramicAssetType(asset)] || asset.icon || 'device';
 }
@@ -44,7 +50,12 @@ function ceramicEquipmentLink(asset) {
 }
 function ceramicGroups(assets) {
   const groups = new Map();
-  assets.forEach(asset => { const key = ceramicGroupType(asset); if (!groups.has(key)) groups.set(key, []); groups.get(key).push(asset); });
+  const pair = ceramicSolarPair(assets);
+  for (const asset of assets) {
+    const key = ceramicGroupType(asset);
+    if (!groups.has(key)) groups.set(key, []);
+    if (asset !== pair?.meter) groups.get(key).push(asset);
+  }
   groups.get('pv_system')?.sort((a, b) => Number(ceramicSolarMeter(a)) - Number(ceramicSolarMeter(b)));
   return [...groups.entries()].map(([type, items]) => ({ type, items }));
 }
@@ -110,11 +121,14 @@ function ceramicInspector(site, assets, selected, scene, group) {
   const type = ceramicAssetType(selected), id = selected.backendId || selected.id;
   const canRequest = ['ev_charger', 'appliance', 'heat_pump', 'heater', 'water_pump'].includes(type) && sessionAssets().some(a => a.id === id) && flexCanRequest(id);
   const groupType = ceramicGroupType(selected);
-  const specs = ceramicSpecs(selected), siblings = assets.filter(a => ceramicGroupType(a) === groupType);
+  const specs = ceramicSpecs(selected), siblings = ceramicGroups(assets).find(g => g.type === groupType)?.items || [];
+  const solar = ceramicSolarPair(assets);
+  const productionSensor = solar?.system === selected ? solar.meter : null;
   const meterContext = ceramicSolarMeter(selected) ? 'Measures on-site solar production.'
     : type === 'grid_meter' ? selected.sourcePayload?.is_simulated ? 'Simulated grid meter.' : 'Measures electricity exchanged with the grid.' : '';
   const groupAction = groupType === 'pv_system' ? 'Back to Solar' : `View all ${siblings.length} ${ceramicGroupLabel(groupType).toLowerCase()}`;
-  return `<span class="ceramic-kicker">${esc(ceramicSolarMeter(selected) ? 'Solar production meter' : DomainForm.label(type))}</span><div class="ceramic-inspector-art" data-equipment-kind="${esc(type)}">${ceramicArt(ceramicAssetIcon(selected))}</div><h2>${esc(selected.name)}</h2>${meterContext ? `<p>${esc(meterContext)}</p>` : ''}${siblings.length > 1 ? `<button class="btn text" data-med-select="group:${esc(groupType)}" data-med-owner="${esc(site.id)}">${esc(groupAction)}</button>` : ''}${specs.length ? ceramicFacts(specs) : '<p>Equipment specifications have not been added yet.</p>'}<button class="btn primary" ${ceramicEquipmentLink(selected)}>Open equipment ${icon('right')}</button>${canRequest ? `<button class="btn text" data-equipment-session="${esc(id)}">${icon('calendar')} Create flexibility request</button>` : ''}`;
+  const facts = productionSensor ? [...specs, ['Production sensor', productionSensor.name]] : specs;
+  return `<span class="ceramic-kicker">${esc(ceramicSolarMeter(selected) ? 'Solar production meter' : DomainForm.label(type))}</span><div class="ceramic-inspector-art" data-equipment-kind="${esc(type)}">${ceramicArt(ceramicAssetIcon(selected))}</div><h2>${esc(selected.name)}</h2>${meterContext ? `<p>${esc(meterContext)}</p>` : ''}${siblings.length > 1 ? `<button class="btn text" data-med-select="group:${esc(groupType)}" data-med-owner="${esc(site.id)}">${esc(groupAction)}</button>` : ''}${facts.length ? ceramicFacts(facts) : '<p>Equipment specifications have not been added yet.</p>'}<button class="btn primary" ${ceramicEquipmentLink(selected)}>Open equipment ${icon('right')}</button>${canRequest ? `<button class="btn text" data-equipment-session="${esc(id)}">${icon('calendar')} Create flexibility request</button>` : ''}`;
 }
 function ceramicSiteScene(site) {
   const assets = ceramicAssets(site), selection = ceramicSelection.get(site.id), groups = ceramicGroups(assets);
@@ -131,12 +145,14 @@ function ceramicSiteScene(site) {
     return `<button class="ceramic-image-target" style="left:${coords[0]}%;top:${coords[1]}%;width:${multiple ? 20 : kind === 'solar' ? 24 : 7}%;height:${multiple ? 22 : kind === 'solar' ? 14 : 18}%" data-med-select="${esc(multiple ? 'group:' + groupType : item.id)}" data-med-owner="${esc(site.id)}" data-med-from-image aria-label="Select ${esc(name)}" title="${esc(name)}"><span>${esc(name)}</span></button>`;
   }).join('');
   const marker = point ? `<span class="ceramic-hotspot" style="left:${point[0]}%;top:${point[1]}%" role="img" aria-label="${esc(selected.name)} location"><i></i></span>` : '';
-  const photo = scene ? `<div class="ceramic-photo-plane"><img src="${esc(scene.src)}"${scene.fallback ? ` data-photo-fallback="${esc(scene.fallback)}" data-photo-fallback-alt="${esc(scene.fallbackAlt)}" referrerpolicy="no-referrer"` : ''}${scene.layout ? ` data-photo-layout="${esc(scene.layout)}"` : ''} alt="${esc(scene.alt || scene.type + ' illustration' + (scene.exact && scene.signature !== 'none' ? ' with ' + scene.signature.replaceAll('+', ', ') : ''))}" width="1672" height="941" decoding="async">${targets}${marker}</div>` : `<div class="ceramic-no-photo">${productArt(siteIllustration(site.sourcePayload?.subtype || site.type))}</div>`;
+  const photo = scene ? `<div class="ceramic-photo-plane"><img src="${esc(scene.src)}"${scene.fallback ? ` data-photo-fallback="${esc(scene.fallback)}" data-photo-fallback-alt="${esc(scene.fallbackAlt)}" referrerpolicy="no-referrer"` : ''} alt="${esc(scene.alt || scene.type + ' illustration' + (scene.exact && scene.signature !== 'none' ? ' with ' + scene.signature.replaceAll('+', ', ') : ''))}" width="1672" height="941" decoding="async">${targets}${marker}</div>` : `<div class="ceramic-no-photo">${productArt(siteIllustration(site.sourcePayload?.subtype || site.type))}</div>`;
+  const solar = ceramicSolarPair(assets);
   const dock = groups.map(g => {
     const first = g.items[0], multiple = g.items.length > 1;
     const active = group === g || selected && ceramicGroupType(selected) === g.type;
-    const detail = g.type === 'pv_system' || multiple ? ceramicGroupCount(g) : g.type === 'grid_meter' && first.sourcePayload?.is_simulated ? 'Simulated grid meter' : DomainForm.label(g.type);
-    return `<button class="ceramic-equipment ${active ? 'is-selected' : ''}" data-med-select="${esc(multiple ? 'group:' + g.type : first.id)}" data-med-owner="${esc(site.id)}" aria-pressed="${!!active}">${ceramicArt(ceramicAssetIcon(first))}<span>${esc(multiple ? ceramicGroupLabel(g.type) : first.name)}<small>${esc(detail)}</small></span></button>`;
+    const productionSensor = solar?.system === first && !multiple;
+    const detail = productionSensor ? '1 production sensor' : g.type === 'pv_system' || multiple ? ceramicGroupCount(g) : g.type === 'grid_meter' && first.sourcePayload?.is_simulated ? 'Simulated grid meter' : DomainForm.label(g.type);
+    return `<button class="ceramic-equipment ${active ? 'is-selected' : ''}" data-med-select="${esc(multiple ? 'group:' + g.type : first.id)}" data-med-owner="${esc(site.id)}" aria-pressed="${!!active}">${ceramicArt(ceramicAssetIcon(first))}<span>${esc(multiple || productionSensor ? ceramicGroupLabel(g.type) : first.name)}<small>${esc(detail)}</small></span></button>`;
   }).join('');
   return `<section class="ceramic-site" data-med-site="${esc(site.id)}" aria-label="Site overview"><div class="ceramic-site-stage"><figure class="ceramic-photo">${photo}</figure><aside class="ceramic-inspector ${group ? 'is-group' : ''}" aria-live="polite">${ceramicInspector(site, assets, selected, scene, group)}</aside></div><div class="ceramic-equipment-dock" aria-label="Select equipment"><button class="ceramic-equipment ${!selected && !group ? 'is-selected' : ''}" data-med-select="" data-med-owner="${esc(site.id)}" aria-pressed="${!selected && !group}">${ceramicArt(siteIllustration(site.sourcePayload?.subtype || site.type))}<span>Overview<small>${assets.length} equipment</small></span></button>${dock}</div></section>`;
 }
@@ -147,18 +163,22 @@ document.addEventListener('error', event => {
   image.alt = image.dataset.photoFallbackAlt;
   delete image.dataset.photoFallback;
   delete image.dataset.photoFallbackAlt;
-  delete image.dataset.photoLayout;
   image.src = fallback;
 }, true);
 function ceramicSelectedAssets(site) {
   const selected = ceramicSelection.get(site.id);
-  return ceramicAssets(site).filter(asset => asset.id === selected || selected === 'group:' + ceramicGroupType(asset));
+  const assets = ceramicAssets(site);
+  if (selected?.startsWith('group:')) return ceramicGroups(assets).find(group => 'group:' + group.type === selected)?.items || [];
+  return assets.filter(asset => asset.id === selected);
 }
 function ceramicEquipmentReadings(site, equipment) {
   if (!equipment.length) return '';
   const grouped = equipment.length > 1;
   const label = grouped ? ceramicGroupLabel(ceramicGroupType(equipment[0])) : equipment[0].name;
-  const channels = equipment.flatMap(asset => (asset.channels || []).filter(channel => channel.capability_type === 'sensor' && channel.enabled));
+  const solar = ceramicSolarPair(ceramicAssets(site));
+  const channelsFor = asset => (asset.channels || []).filter(channel => channel.capability_type === 'sensor' && channel.enabled);
+  const local = equipment.flatMap(channelsFor);
+  const channels = local.length === 0 && equipment.length === 1 && equipment[0] === solar?.system ? channelsFor(solar.meter) : local;
   const key = grouped ? 'group:' + site.id + ':' + ceramicSelection.get(site.id) : 'asset:' + equipment[0].id;
   return `<section class="house-readings"><div class="sectionhead rec-section-heading"><h2>${esc(label)} readings</h2></div>${channels.length ? tPanel(channels, key) : '<p class="muted">No measurement channels are available for this equipment.</p>'}</section>`;
 }
@@ -316,35 +336,39 @@ function ceramicChargerPhases(asset) {
   const phases = ceramicPhases.filter(phase => ref?.identifier.split('+').includes(phase));
   return { asset, phases, reference: phases.length > 0 };
 }
-function ceramicTopologyJoin(branch, branchCount, end) {
+function ceramicTopologySplitter(branch, branchCount, count) {
   const origin = (branch + 0.5) * 1000 / branchCount;
-  return `<svg class="ceramic-phase-join" viewBox="0 0 1000 36" preserveAspectRatio="none" aria-hidden="true"><path d="M${origin} 0v18H${end}v18"/></svg>`;
+  const children = Array.from({length: count}, (_, index) => (index + 0.5) * 1000 / count);
+  const start = Math.min(origin, children[0]), end = Math.max(origin, children[children.length - 1]);
+  const feeders = children.map(x => `M${x} 18v18`).join(' ');
+  return `<svg class="ceramic-branch-split" viewBox="0 0 1000 36" preserveAspectRatio="none" aria-hidden="true"><path d="M${origin} 0v18 M${start} 18H${end} ${feeders}"/></svg>`;
+}
+function ceramicPhaseDevice({asset, phases, reference}) {
+  const label = asset.name.replace(/^(?:Carregador|Charger)\s*·\s*/i, '');
+  return `<button type="button" class="ceramic-phase-charger" ${ceramicEquipmentLink(asset)} aria-label="Open ${esc(asset.name)}" title="${esc(asset.name)}${reference ? ' · reference assignment' : ''}">${ceramicArt(ceramicAssetIcon(asset))}<span>${esc(label)}</span>${phases.length > 1 ? `<small>${esc(phases.join(' + '))}</small>` : ''}</button>`;
 }
 function ceramicPhaseDiagram(connections, branch, branchCount) {
-  connections = [...connections].sort((a, b) => a.asset.name.localeCompare(b.asset.name));
-  const rows = ceramicPhases.map(phase => ({ phase, label: phase, items: connections.filter(c => c.phases.length === 1 && c.phases[0] === phase) }));
-  const multi = connections.filter(c => c.phases.length > 1);
-  const unknown = connections.filter(c => !c.phases.length);
-  if (multi.length) rows.push({ phase: 'multi', label: 'Multi-phase', items: multi });
-  if (unknown.length) rows.push({ phase: 'unknown', label: 'Unconfirmed', items: unknown });
+  const sorted = [...connections].sort((a, b) => a.asset.name.localeCompare(b.asset.name));
+  const columns = ceramicPhases.map(phase => {
+    const items = sorted.filter(c => c.phases.length === 1 && c.phases[0] === phase);
+    const rows = Array.from({length: Math.ceil(items.length / 4)}, (_, i) => items.slice(i * 4, (i + 1) * 4));
+    return `<section class="ceramic-phase-column" data-charger-phase="${phase}" aria-label="${phase}"><h3>${phase}</h3>
+      ${rows.length ? `<div class="ceramic-phase-leaves" style="--phase-rows:${rows.length}">${rows.map(row => `<div class="ceramic-phase-leaf-row" style="--phase-leaves:${row.length}">${row.map(ceramicPhaseDevice).join('')}</div>`).join('')}</div>` : '<small class="ceramic-phase-empty">No assigned chargers</small>'}
+    </section>`;
+  }).join('');
+  const extra = (kind, title, items) => items.length ? `<section class="ceramic-phase-extra" data-charger-phase="${kind}"><h3>${title}</h3><div>${items.map(ceramicPhaseDevice).join('')}</div></section>` : '';
   return `<section class="ceramic-phase-diagram" aria-label="EV charger phase connections">
-    ${ceramicTopologyJoin(branch, branchCount, 56)}
-    <div class="ceramic-phase-layout">
-      <header><h3>Charger phases</h3>${connections.some(c => c.reference) ? '<small>Phase reference · physical wiring unconfirmed</small>' : ''}</header>
-      ${rows.map(({phase, label, items}) => `<div class="ceramic-phase-row" data-charger-phase="${phase}"><strong>${label}</strong><div class="ceramic-phase-chargers">
-        ${items.map(({asset, phases, reference}) => {
-          const label = asset.name.replace(/^(?:Carregador|Charger)\s*·\s*/i, '');
-          const detail = phase === 'multi' ? phases.join(' + ') : '';
-          return `<button type="button" class="ceramic-phase-charger" ${ceramicEquipmentLink(asset)} aria-label="Open ${esc(asset.name)}" title="${esc(asset.name)}${reference ? ' · reference assignment' : ''}">${ceramicArt(ceramicAssetIcon(asset))}<span>${esc(label)}</span>${detail ? `<small>${esc(detail)}</small>` : ''}</button>`;
-        }).join('') || '<small class="ceramic-phase-empty">No assigned chargers</small>'}
-      </div></div>`).join('')}
-    </div></section>`;
+    ${ceramicTopologySplitter(branch, branchCount, ceramicPhases.length)}
+    <div class="ceramic-phase-tree">${columns}</div>
+    ${extra('multi', 'Multi-phase connection', sorted.filter(c => c.phases.length > 1))}
+    ${extra('unknown', 'Phase unconfirmed', sorted.filter(c => !c.phases.length))}
+    ${connections.some(c => c.reference) ? '<p class="ceramic-phase-reference">Phase reference · physical wiring unconfirmed</p>' : ''}
+  </section>`;
 }
 function ceramicBoardDiagram(items, branch, branchCount) {
   const chargers = ceramicChargerUnits(items);
   return `<section class="ceramic-board-diagram" aria-label="Common charging board">
-    ${ceramicTopologyJoin(branch, branchCount, 500)}
-    <header class="ceramic-board-heading"><h3>Common charging board</h3></header>
+    ${ceramicTopologySplitter(branch, branchCount, chargers.length)}
     <div class="ceramic-board-rail" style="--charger-count:${chargers.length}">
       ${chargers.map(({name, items}) => {
         const first = items[0];
@@ -378,14 +402,21 @@ siteTopology = function() {
   const gridMeters = groups.find(g => g.type === 'grid_meter')?.items || [];
   const simulatedMeter = gridMeters.length === 1 && gridMeters[0].sourcePayload?.is_simulated ? gridMeters[0] : null;
   const phaseType = site.sourcePayload?.grid_connection?.phase_type;
+  const solar = ceramicSolarPair(assets);
+  const exportEquipment = groups.flatMap(group => group.items.map(asset => {
+    const details = ceramicEquipmentLimits(asset);
+    if (asset === solar?.system) details.push(`Production sensor: ${solar.meter.name}`);
+    return {name:asset.name,kind:ceramicAssetIcon(asset),detail:details.join(' · ')};
+  }));
   const branches = groups.map(g => {
     const single = g.items.length === 1, target = single ? g.items[0].backendId || g.items[0].id : 'group:' + g.type;
-    const name = single ? g.items[0].name : ceramicGroupLabel(g.type);
+    const name = single && g.items[0] !== solar?.system ? g.items[0].name : ceramicGroupLabel(g.type);
     const showByPhase = g === evGroup && canShowPhases;
     const groupBoard = g === evGroup && commonBoard;
     const groupLabel = groupBoard ? 'charging board' : showByPhase ? 'phases' : g.type === 'pv_system' ? 'solar' : 'devices';
     const openLabel = `${selected === g ? 'Hide' : 'View'} ${groupLabel}`;
-    return `<button class="ceramic-topology-node ${selected === g ? 'is-selected' : ''}" data-connection-from="${esc(site.id)}" data-connection-to="${esc(target)}" ${single ? ceramicEquipmentLink(g.items[0]) : `data-med-topology-group="${esc(g.type)}" aria-expanded="${selected === g}"`}><span class="ceramic-connection-context">${esc(site.name)} connection to </span><span class="ceramic-flow-label">${esc(single ? ceramicFlowDirection(g.items[0]) : ceramicGroupCount(g))}</span><span class="ceramic-connection-port" aria-hidden="true"></span>${ceramicArt(ceramicAssetIcon(g.items[0]))}<strong>${esc(name)}</strong><span class="ceramic-connection-limits">${single ? ceramicEquipmentLimits(g.items[0]).map(value => `<small>${esc(value)}</small>`).join('') : ''}</span>${single ? '' : `<span class="ceramic-topology-open">${openLabel} ${icon('right')}</span>`}</button>`;
+    const limits = single ? ceramicEquipmentLimits(g.items[0]) : groupBoard ? ['Shared charging board'] : [];
+    return `<button class="ceramic-topology-node ${selected === g ? 'is-selected' : ''}" data-connection-from="${esc(site.id)}" data-connection-to="${esc(target)}" ${single ? ceramicEquipmentLink(g.items[0]) : `data-med-topology-group="${esc(g.type)}" aria-expanded="${selected === g}"`}><span class="ceramic-connection-context">${esc(site.name)} connection to </span><span class="ceramic-flow-label">${esc(single ? ceramicFlowDirection(g.items[0]) : ceramicGroupCount(g))}</span><span class="ceramic-connection-port" aria-hidden="true"></span>${ceramicArt(ceramicAssetIcon(g.items[0]))}<strong>${esc(name)}</strong><span class="ceramic-connection-limits">${limits.map(value => `<small>${esc(value)}</small>`).join('')}</span>${single ? '' : `<span class="ceramic-topology-open">${openLabel} ${icon('right')}</span>`}</button>`;
   }).join('');
   return graphToolbar('Energy topology') + `<section class="ceramic-topology ceramic-flow-topology" data-med-topology="${esc(site.id)}" aria-label="Site equipment topology">
     <div class="ceramic-wiring-scroll" tabindex="0" role="group" aria-label="Site connections. Scroll horizontally to explore all equipment."><div class="ceramic-wiring-canvas${showPhases ? ' has-phase-diagram' : ''}" style="--branch-count:${Math.max(1,groups.length)}">
@@ -395,7 +426,7 @@ siteTopology = function() {
       ${showBoard ? ceramicBoardDiagram(evGroup.items, groups.indexOf(evGroup), groups.length) : ''}
     </div></div>
     ${selected && !showPhases && !showBoard ? `<div class="ceramic-topology-devices"><h3>${esc(ceramicGroupLabel(selected.type))}</h3>${ceramicGroupDevices(selected, a => `<button ${ceramicEquipmentLink(a)}><span><strong>${esc(a.name)}</strong><small>${esc(ceramicFlowDirection(a))}</small><small>${esc(ceramicEquipmentLimits(a).join(' · '))}</small></span>${icon('right')}</button>`)}</div>` : ''}
-    ${ceramicTopologyExport(site.name,siteIllustration(site.sourcePayload?.subtype || site.type),[{name:'Grid connection',kind:'network',detail:gridLimits.join(' · ')},...assets.map(a => ({name:a.name,kind:ceramicAssetIcon(a),detail:ceramicEquipmentLimits(a).join(' · ')}))],true)}</section>`;
+    ${ceramicTopologyExport(site.name,siteIllustration(site.sourcePayload?.subtype || site.type),[{name:'Grid connection',kind:'network',detail:gridLimits.join(' · ')},...exportEquipment],true)}</section>`;
 };
 document.addEventListener('click', event => {
   const button = event.target.closest('[data-med-topology-group]');

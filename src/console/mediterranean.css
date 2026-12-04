@@ -210,38 +210,31 @@
 .ceramic-connection-context{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .ceramic-grid-wire{display:block;width:100%;height:20px;fill:none;stroke:var(--brand);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .ceramic-photo-plane>img[data-photo-fallback]{object-fit:cover}
-.ceramic-photo-plane>img[data-photo-layout="portrait"]{object-position:center 13%}
-.ceramic-wiring-canvas.has-phase-diagram{min-width:max(910px,calc(var(--branch-count) * 180px))}
-.ceramic-phase-diagram{--phase-spine:5.6%;isolation:isolate}
-.ceramic-phase-join{display:block;width:100%;height:36px;overflow:visible;fill:none;stroke:var(--wire)}
-.ceramic-phase-join path{stroke-width:2;vector-effect:non-scaling-stroke}
-.ceramic-phase-layout{position:relative;padding-bottom:8px;animation:ceramic-phase-reveal .2s ease-out both}
-.ceramic-phase-layout::before{content:'';position:absolute;top:0;bottom:62px;left:var(--phase-spine);width:2px;transform:translateX(-1px);background:var(--wire)}
-.ceramic-phase-layout>header{display:flex;align-items:baseline;gap:14px;padding:0 12px 10px 9%}
-.ceramic-phase-layout h3{margin:0;font-size:15px;font-weight:550;color:var(--text)}
-.ceramic-phase-row{position:relative;display:grid;grid-template-columns:125px minmax(0,1fr);align-items:start;gap:8px;min-height:79px;padding:0 12px 10px 0}
-.ceramic-phase-row::before{content:'';position:absolute;top:24px;left:var(--phase-spine);right:12px;border-top:1px solid var(--wire);opacity:.58}
-.ceramic-phase-row[data-charger-phase="unknown"]::before{border-top-style:dashed}
-.ceramic-phase-row>strong{z-index:1;justify-self:start;margin:12px 0 0 69px;padding:2px 6px;background:var(--bg);color:var(--brand-strong);font-size:12px;white-space:nowrap}
-.ceramic-phase-chargers{display:flex;align-items:flex-start;gap:8px;padding-left:17px}
-.ceramic-phase-charger{z-index:1;display:grid;justify-items:center;gap:3px;flex:0 0 83px;border:0;border-radius:8px;background:var(--bg);padding:3px 4px 5px;color:var(--text);min-height:66px}
+.ceramic-wiring-canvas.has-phase-diagram{min-width:max(750px,calc(var(--branch-count) * 180px))}
+.ceramic-branch-split{display:block;width:100%;height:36px;overflow:visible;fill:none;stroke:var(--wire)}
+.ceramic-branch-split path{stroke-width:2;vector-effect:non-scaling-stroke}
+.ceramic-phase-tree{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));animation:ceramic-phase-reveal .2s ease-out both}
+.ceramic-phase-column{min-width:0;padding:0 6px 6px;text-align:center}
+.ceramic-phase-column h3{width:max-content;margin:0 auto;padding:2px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-size:12px;font-weight:600;color:var(--brand-strong)}
+.ceramic-phase-leaves{--phase-row-height:86px;position:relative}
+.ceramic-phase-leaves::before{content:'';position:absolute;top:0;left:50%;height:calc((var(--phase-rows) - 1) * var(--phase-row-height) + 10px);border-left:1px solid var(--wire)}
+.ceramic-phase-leaf-row{position:relative;display:grid;grid-template-columns:repeat(var(--phase-leaves),minmax(0,1fr));width:min(100%, calc(var(--phase-leaves) * 78px));height:var(--phase-row-height);margin-inline:auto;padding-top:24px}
+.ceramic-phase-leaf-row::before{content:'';position:absolute;top:10px;left:calc(50% / var(--phase-leaves));right:calc(50% / var(--phase-leaves));border-top:1px solid var(--wire)}
+.ceramic-phase-leaf-row>button::before{content:'';position:absolute;top:-14px;left:50%;height:14px;border-left:1px solid var(--wire)}
+.ceramic-phase-charger{position:relative;display:grid;justify-items:center;align-content:start;gap:3px;min-width:0;border:0;border-radius:8px;background:var(--bg);padding:3px 4px 5px;color:var(--text)}
 .ceramic-phase-charger:hover,.ceramic-phase-charger:focus-visible{background:var(--tint)}
-.ceramic-phase-charger .ceramic-art{width:42px;height:42px;flex-basis:42px;border-radius:7px}
+.ceramic-phase-charger .ceramic-art{width:37px;height:37px;flex-basis:37px;border-radius:7px}
 .ceramic-phase-charger>span:not(.ceramic-art){font-size:10px;font-weight:550;overflow-wrap:anywhere;line-height:1.35}
 .ceramic-phase-charger>small{font-size:9px;white-space:nowrap}
-.ceramic-phase-empty{z-index:1;margin:13px 0;padding:2px 8px;background:var(--bg)}
+.ceramic-phase-empty{display:block;margin:10px 0}
+.ceramic-phase-extra{display:flex;align-items:center;justify-content:center;gap:18px;margin:12px auto 0;padding-top:9px;width:fit-content;border-top:1px solid var(--line)}
+.ceramic-phase-extra h3{margin:0;font-size:12px;font-weight:550;color:var(--muted)}
+.ceramic-phase-extra>div{display:flex;gap:8px}
+.ceramic-phase-reference{margin:12px 0 4px;text-align:center;font-size:11px;color:var(--muted)}
 @keyframes ceramic-phase-reveal{from{opacity:.55}to{opacity:1}}
-@media(prefers-reduced-motion:reduce){.ceramic-phase-layout{animation:none}}
-.ceramic-board-heading{display:grid;justify-items:center;gap:8px;color:var(--text);text-align:center}
-.ceramic-board-heading h3{margin:0;padding:5px 13px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-size:14px;font-weight:550}
-.ceramic-board-heading::after{content:'';height:19px;width:2px;background:var(--wire)}
-.ceramic-board-rail{display:grid;grid-template-columns:repeat(var(--charger-count),minmax(0,1fr));max-width:880px;margin:auto}
-.ceramic-board-charger{position:relative;display:grid;justify-items:center;align-content:start;gap:4px;padding:31px 10px 12px;text-align:center}
-.ceramic-board-charger::before,.ceramic-board-charger::after{content:'';position:absolute;top:0;background:var(--wire)}
-.ceramic-board-charger::before{left:0;right:0;height:2px}
-.ceramic-board-charger:first-child::before{left:50%}
-.ceramic-board-charger:last-child::before{right:50%}
-.ceramic-board-charger::after{left:calc(50% - 1px);width:2px;height:31px}
+@media(prefers-reduced-motion:reduce){.ceramic-phase-tree{animation:none}}
+.ceramic-board-rail{display:grid;grid-template-columns:repeat(var(--charger-count),minmax(0,1fr))}
+.ceramic-board-charger{display:grid;justify-items:center;align-content:start;gap:4px;padding:0 10px 12px;text-align:center}
 .ceramic-board-charger .ceramic-art{width:63px;height:63px}
 .ceramic-board-phase{margin:2px 0;color:var(--muted)}
 .ceramic-board-outlets{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin-top:3px}
