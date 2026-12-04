@@ -52,13 +52,15 @@ function pickRandomLine(lines: readonly string[]): string {
   return lines[Math.floor(Math.random() * lines.length)] || "";
 }
 
+const DEFAULT_LOGIN_EMAIL = "rec@energaize.io";
+
 export function LoginPage(): JSX.Element {
   const { session, login, switchRole } = useAuth();
   const transition = useAuthTransition();
   const { theme, setTheme } = useUI();
   const navigate = useNavigate();
-  const [email, setEmail] = useState("tiago.fonseca@energaize.io");
-  const [password, setPassword] = useState("TfTm#2026!");
+  const [email, setEmail] = useState(DEFAULT_LOGIN_EMAIL);
+  const [password, setPassword] = useState(MOCK_USERS[DEFAULT_LOGIN_EMAIL].password);
   const [remember, setRemember] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);

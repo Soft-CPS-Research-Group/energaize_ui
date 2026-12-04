@@ -173,7 +173,8 @@ describe("App integration", () => {
     expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
   });
 
-  it("logs in and lands in AI jobs page", async () => {
+  it("opens the REC Manager directory using the prefilled sign-in after closing the helper", async () => {
+    useCommunityBackendFixture();
     const user = userEvent.setup();
     server.use(http.get("*/community-api/api/identity/test-accounts", () => HttpResponse.json({ accounts: [] })));
     renderApp("/login");
@@ -185,10 +186,12 @@ describe("App integration", () => {
     expect(within(dialog).getByRole("button", { name: "Close" })).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(testAccounts).toHaveFocus();
+    expect(screen.getByRole("textbox", { name: "Email" })).toHaveValue("rec@energaize.io");
 
     await user.click(screen.getByRole("button", { name: /log in/i }));
 
-    expect(await screen.findByRole("heading", { name: "Jobs" }, { timeout: 7000 })).toBeInTheDocument();
+    const directory = await communityScreen();
+    expect(await directory.findByRole("button", { name: /Connected community Porto/ })).toBeInTheDocument();
   }, 10000);
 
   it("loads the consumer workspace underneath sign-in and reveals the same mounted workspace", async () => {
