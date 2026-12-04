@@ -1193,16 +1193,181 @@
 }
 .site-reporting-issues strong, .site-reporting-issues small { display: block; }
 
-.battery-control { max-width: 46rem; }
-.battery-control h2, .battery-control h3 { margin: 0 0 .6rem; }
-.battery-control p { color: var(--muted); font-size: .86rem; line-height: 1.5; margin: .25rem 0 .75rem; }
-.battery-field-status, .battery-mode, .battery-rehearsal h3 { display: flex; align-items: center; gap: .65rem; }
-.battery-field-status { align-items: flex-start; margin: 1.5rem 0; }
-.battery-field-status svg { flex: none; margin-top: .15rem; }
-.battery-rehearsal { padding: 1.25rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-.battery-mode { margin: 1rem 0; flex-wrap: wrap; }
-.battery-mode span, .battery-control output { color: var(--muted); font-size: .85rem; }
-.battery-rehearsal fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
-.battery-rehearsal .percepta-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
-.battery-rehearsal input, .battery-rehearsal select { min-width: 0; padding: .55rem; background: var(--surface); color: inherit; border: 1px solid var(--line); border-radius: 7px; }
-.battery-control output:not(:empty) { display: block; border-top: 1px solid var(--line); padding-top: .8rem; margin-top: 1rem; }
+.battery-control {
+  container-type: inline-size;
+  min-width: 0;
+  padding-block: .5rem 1rem;
+  color: var(--text);
+}
+.battery-control-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem 1.5rem;
+  margin-bottom: 1.15rem;
+}
+.battery-control h2, .battery-control h3 { margin: 0; color: var(--text); }
+.battery-control h2 { font: 550 1.55rem/1.2 var(--heading); letter-spacing: -.035em; }
+.battery-control h3 { font: 600 1.12rem/1.35 var(--heading); letter-spacing: -.015em; }
+.battery-control p { margin: .4rem 0 0; color: var(--muted); font-size: .86rem; line-height: 1.5; }
+.battery-simulation-label {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  padding: .36rem .7rem;
+  color: var(--brand-strong);
+  background: var(--tint);
+  border-radius: 2rem;
+  font-size: .78rem;
+  font-weight: 600;
+}
+.battery-console {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.battery-controls { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.battery-manual, .battery-power { min-width: 0; padding: clamp(1.15rem, 3cqi, 2.25rem); }
+.battery-power { container: power-form / inline-size; }
+.battery-manual {
+  border-inline-end: 1px solid var(--line);
+  background: color-mix(in srgb, var(--tint) 35%, var(--surface));
+}
+.battery-control .battery-channel { margin-top: .2rem; font-size: .78rem; }
+.battery-channel code { color: inherit; font: inherit; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.battery-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: .8rem;
+  min-height: 44px;
+  margin-top: 1.4rem;
+  cursor: pointer;
+}
+.battery-switch strong { font: 550 1.45rem var(--heading); }
+.battery-switch input, .battery-directions input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.battery-switch-track {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 2.9rem;
+  height: 1.65rem;
+  padding: .17rem;
+  border: 1px solid var(--muted);
+  border-radius: 2rem;
+  background: var(--muted);
+}
+.battery-switch-track > span {
+  width: 1.13rem;
+  height: 1.13rem;
+  border-radius: 50%;
+  background: var(--surface);
+  transition: transform .16s ease;
+}
+.battery-switch input:checked + .battery-switch-track { background: var(--brand-strong); border-color: var(--brand-strong); }
+.battery-switch input:checked + .battery-switch-track > span { transform: translateX(1.22rem); }
+.battery-switch input:focus-visible + span, .battery-directions input:focus-visible + span {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+.battery-power fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.battery-power .battery-setpoint {
+  display: grid;
+  grid-template-columns: auto minmax(7rem, 1fr);
+  gap: .85rem 1rem;
+  align-items: start;
+  margin-top: 1.15rem;
+}
+.battery-power legend, .battery-amount-field label {
+  display: block;
+  padding: 0;
+  font-size: .8rem;
+  font-weight: 600;
+}
+.battery-directions {
+  display: inline-flex;
+  justify-self: start;
+  flex-wrap: wrap;
+  gap: .25rem;
+  padding: .2rem;
+  margin: .4rem 0 0;
+  border: 1px solid var(--line);
+  border-radius: .6rem;
+  background: var(--soft);
+}
+.battery-directions label { position: relative; cursor: pointer; }
+.battery-directions span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35rem;
+  padding: .45rem .8rem;
+  border-radius: .4rem;
+  color: var(--muted);
+  font-size: .85rem;
+  font-weight: 550;
+}
+.battery-directions input:checked + span { background: var(--surface); color: var(--brand-strong); box-shadow: 0 1px 3px #16251b24; }
+.battery-power-input {
+  display: flex;
+  margin-top: .4rem;
+  min-width: 0;
+  align-items: center;
+  gap: .3rem;
+  border: 1px solid var(--line);
+  border-radius: .55rem;
+  padding-inline-end: .8rem;
+  background: var(--surface);
+}
+.battery-power-input:focus-within { outline: 2px solid var(--brand); outline-offset: 1px; }
+.battery-power-input input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  padding: .6rem .65rem;
+  background: transparent;
+  color: var(--text);
+  font: 500 1.12rem var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.battery-power-input span { color: var(--muted); font-size: .85rem; }
+.battery-setpoint .btn { justify-self: end; min-height: 2.5rem; }
+.battery-power fieldset:disabled label { cursor: default; }
+.battery-power fieldset:disabled .battery-power-input { background: var(--soft); }
+.battery-control .battery-limit { align-self: center; margin: 0; font-size: .8rem; }
+.battery-result {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .35rem 1.25rem;
+  border-top: 1px solid var(--line);
+  padding: 1rem clamp(1.15rem, 3cqi, 2.25rem);
+  font-size: .82rem;
+}
+.battery-result strong { font-weight: 600; }
+.battery-result output { display: inline; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+.battery-result svg { color: var(--brand-strong); vertical-align: text-bottom; margin-right: .4rem; }
+.battery-control .battery-live-note { display: flex; align-items: baseline; gap: .5rem; margin-top: 1rem; font-size: .8rem; }
+.battery-live-note svg { flex: none; align-self: flex-start; margin-top: .15rem; }
+@container power-form (max-width: 23rem) {
+  .battery-power .battery-setpoint { grid-template-columns: minmax(0, 1fr); }
+  .battery-setpoint .btn { justify-self: start; }
+}
+@container (max-width: 38rem) {
+  .battery-controls { grid-template-columns: minmax(0, 1fr); }
+  .battery-manual { border-inline-end: 0; border-bottom: 1px solid var(--line); }
+  .battery-switch { margin-top: .65rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .battery-switch-track > span { transition: none; }
+}

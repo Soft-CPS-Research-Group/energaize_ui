@@ -239,7 +239,7 @@ export function CommunityWorkspace(): JSX.Element {
       if(session.role==='rec_manager') shadow.querySelectorAll<HTMLElement>('[data-battery-control]').forEach(node=>{
         if(roots.has(node))return;
         const root=createRoot(node);roots.set(node,root);
-        root.render(<BatteryControlPanel key={node.dataset.controlAsset} channels={JSON.parse(node.dataset.batteryControl!)} language={session.language}/>);
+        root.render(<BatteryControlPanel key={node.dataset.controlAsset} channels={JSON.parse(node.dataset.batteryControl!)}/>);
       });
       shadow.querySelectorAll<HTMLElement>('[data-equipment-collection]').forEach(node=>{
         if(roots.has(node))return;
