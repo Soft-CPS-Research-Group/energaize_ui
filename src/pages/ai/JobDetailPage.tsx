@@ -3688,10 +3688,6 @@ export function JobDetailPage(): JSX.Element {
   const imageTag =
     readStringFrom(infoRecord, ["image_tag", "tag", "runtime_tag"]) ||
     readStringFrom(detailsRecord, ["image_tag", "tag"]);
-  const runtimeImage =
-    imageName && imageTag
-      ? `${imageName}:${imageTag}`
-      : imageName || imageTag || "-";
   const deucalionAccount =
     readStringFrom(deucalionOptionsRecord, ["account"]) ||
     readStringFrom(detailsRecord, ["slurm_account", "account"]);
@@ -4522,8 +4518,14 @@ export function JobDetailPage(): JSX.Element {
                     <dl className="job-overview-list">
                       <div>
                         <dt>Image</dt>
-                        <dd>{runtimeImage}</dd>
+                        <dd>{imageName || "-"}</dd>
                       </div>
+                      {imageTag && (
+                        <div>
+                          <dt>Image tag</dt>
+                          <dd>{imageTag}</dd>
+                        </div>
+                      )}
                       <div>
                         <dt>Host</dt>
                         <dd>{formatHostName(targetHost)}</dd>
