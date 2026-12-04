@@ -362,7 +362,6 @@ function ceramicPhaseDiagram(connections, branch, branchCount) {
     <div class="ceramic-phase-tree">${columns}</div>
     ${extra('multi', 'Multi-phase connection', sorted.filter(c => c.phases.length > 1))}
     ${extra('unknown', 'Phase unconfirmed', sorted.filter(c => !c.phases.length))}
-    ${connections.some(c => c.reference) ? '<p class="ceramic-phase-reference">Phase reference · physical wiring unconfirmed</p>' : ''}
   </section>`;
 }
 function ceramicBoardDiagram(items, branch, branchCount) {
