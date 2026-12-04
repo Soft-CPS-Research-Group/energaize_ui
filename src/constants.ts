@@ -14,21 +14,6 @@ export const MOCK_USERS: Record<
     name: "Tiago Fonseca",
     role: "training_manager"
   },
-  "guilherme.sousa@energaize.io": {
-    password: "GbdsTm#2026!",
-    name: "Guilherme Barbosa De Sousa",
-    role: "training_manager"
-  },
-  "pedro.monteiro@energaize.io": {
-    password: "PamTm#2026!",
-    name: "Pedro Alves Monteiro",
-    role: "training_manager"
-  },
-  "gustavo.jorge@energaize.io": {
-    password: "GnCJTm#2026!",
-    name: "Gustavo Nuno Chaves Jorge",
-    role: "training_manager"
-  },
   "bernardo.cardoso@energaize.io": {
     password: "BpNgcPred#2026!",
     name: "Bernardo Paiva Do Novo Granja Cardoso",
