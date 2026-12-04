@@ -7,6 +7,7 @@
     <link rel="icon" type="image/webp" href="/assets/logos/energaize-light.webp" />
     <title>EnergAIze</title>
     <style>
+      :root { --workspace-vehicle: url("__WORKSPACE_VEHICLE__"); }
       body { margin: 0; }
       .entry-loading {
         min-height: 100dvh;
@@ -21,7 +22,7 @@
       .entry-vehicle {
         width: min(440px, 86vw);
         aspect-ratio: 2;
-        background: center / contain no-repeat url("__WORKSPACE_VEHICLE__");
+        background: center / contain no-repeat var(--workspace-vehicle);
       }
       .entry-loading a { color: inherit; text-decoration: underline; }
       .entry-loading [hidden] { display: none; }

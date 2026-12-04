@@ -237,7 +237,7 @@ export function LoginPage(): JSX.Element {
           {error ? <p className="error-text" role="alert">{error}</p> : null}
 
           <button type="submit" className="btn btn-primary btn-md login-submit" disabled={loading}>
-            {loading ? "Signing in…" : "Log in"}
+            {loading ? <><span className="entry-vehicle" aria-hidden="true" />Signing in…</> : "Log in"}
           </button>
 
 

@@ -820,9 +820,15 @@ describe("App integration", { timeout: 15000 }, () => {
     recs.push(demflex);
     seedCommunitySession("rec_manager");
     sessionStorage.setItem("console-community", demflex.id);
+    let releaseDirectory!: () => void;
+    const directoryPending = new Promise<void>(resolve => { releaseDirectory = resolve; });
     let release!: () => void;
     const pending = new Promise<void>(resolve => { release = resolve; });
     server.use(
+      http.get("*/community-api/api/recs/", async () => {
+        await directoryPending;
+        return HttpResponse.json(recs);
+      }),
       http.get("*/community-api/api/sites/", async () => {
         await pending;
         return HttpResponse.json([{ id: "owned-site", name: "RH01", site_type: "residential", assigned_rec_id: demflex.id, external_references: [] }]);
@@ -845,7 +851,16 @@ describe("App integration", { timeout: 15000 }, () => {
       await communityScreen();
       const workspace = document.querySelector("[data-community-workspace]")!.shadowRoot!;
       const view = within(workspace.getElementById("app")!);
+      expect(await view.findByRole("heading", { name: "Overview" })).toBeVisible();
+      expect(view.getByRole("heading", { name: "Scorecard" })).toBeVisible();
+      expect(view.getByRole("heading", { name: "Community energy" })).toBeVisible();
+      expect(view.getByRole("complementary", { name: "Site navigator" })).toBeVisible();
+      const visual = workspace.querySelector('.rec-chart-pending .entry-vehicle');
+      expect(visual).toBeVisible();
+      expect(workspace.querySelector('.rec-banner-image')).toBeNull();
+      await act(async () => releaseDirectory());
       expect(await view.findByRole("heading", { name: "DEMFLEX" })).toBeVisible();
+      expect(workspace.querySelector('.rec-banner-image')).toBeNull();
       const nav = within(view.getByRole("navigation", { name: "Primary navigation" }));
       expect(nav.getByRole("button", { name: "Overview" })).toHaveAttribute("aria-current", "page");
       expect(view.queryByText("RH01")).not.toBeInTheDocument();
@@ -862,6 +877,7 @@ describe("App integration", { timeout: 15000 }, () => {
       expect(await view.findByRole("heading", { name: "Inventory" })).toBeVisible();
       expect(await view.findByRole("button", { name: "RH01" })).toBeVisible();
     } finally {
+      releaseDirectory();
       release();
       server.events.removeListener("request:start", record);
     }

@@ -163,14 +163,15 @@ function kpiSupporting(kpis, showAll = false, showTrends = false) {
   }).join("")}</dl></section>`).join("")}</div>`;
 }
 
-function energyIndicators(scope = "community", compact = false, site = null) {
+function energyIndicators(scope = "community", compact = false, site = null, pendingAccess = false) {
   const days = state.kpiDays || 7, recId = comm()?.recId, siteId = scope === "site" ? (site?.backendId || site?.id) : null;
   const key = kpiScorecardKey(recId, siteId, days);
   const head = (subtitle, toggle = "") => `<div class="sectionhead rec-section-heading"><div><div class="kpi-section-title"><h2>Scorecard</h2>${toggle}</div><div class="subtitle scorecard-context">${subtitle}</div></div><div class="pilltabs" role="group" aria-label="KPI period">${[7, 30].map((n) => `<button data-kpi-days="${n}" aria-pressed="${n === days}" class="${n === days ? "active" : ""}">Last ${n} days</button>`).join("")}</div></div>`;
   const shell = (status, body) => `<section class="energy-indicators${compact ? " overview-scorecard" : ""}" data-values="${status}" data-kpi-scorecard="${esc(key)}" data-kpi-compact="${compact}"${siteId ? ` data-kpi-site="${esc(siteId)}"` : ""} aria-label="${scope === "site" ? "Site" : "Community"} energy indicators">${body}</section>`;
+  const preview = (message) => `<div class="energy-indicator-row scorecard-loading" aria-hidden="true">${KPI_CARDS.map(([,label]) => `<div><span>${label}</span><i class="workspace-skeleton"></i></div>`).join("")}</div><p class="muted" role="status">${message}</p>`;
+  if (pendingAccess) return shell("loading", head(`Last ${days} days`) + preview("Waiting for community access…"));
   if (!recId) return shell("absent", head("Measured KPIs") + `<p class="muted">KPIs are calculated for communities registered in the platform.</p>`);
   const entry = kpiScorecard(recId, siteId, days);
-  const preview = (message) => `<div class="energy-indicator-row scorecard-loading" aria-hidden="true">${KPI_CARDS.map(([,label]) => `<div><span>${label}</span><i class="workspace-skeleton"></i></div>`).join("")}</div><p class="muted" role="status">${message}</p>`;
   if (entry.status === "loading" && !entry.data) return shell("loading", head(`Last ${days} days`) + preview("Loading the KPIs…"));
   if (entry.status === "absent") return shell("absent", head(`Last ${days} days`) + `<p class="muted">KPIs are not available for this ${scope === "site" ? "house" : "community"} yet.</p>`);
   if (entry.status === "error") return shell("error", head(`Last ${days} days`) + `<p class="muted" role="alert">The KPIs could not be loaded. <button class="btn text" data-kpi-retry="${esc(key)}">Try again</button></p>`);

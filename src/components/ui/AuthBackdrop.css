@@ -28,6 +28,8 @@
 }
 
 .auth-backdrop[data-night="true"] .auth-scene-night { opacity: 1; }
+.auth-scene-plane[data-day-loaded="false"] .auth-scene-day,
+.auth-scene-plane[data-night-loaded="false"] .auth-scene-night,
 .auth-backdrop[data-night="true"] .auth-scene-plane[data-night-loaded="false"] .auth-scene-day {
   visibility: hidden;
 }
