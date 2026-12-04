@@ -1,49 +1,26 @@
-name: UI tests and Docker Hub
-
+name: Publish the archived SoftCPS UI with static compression
 on:
+  workflow_dispatch:
   push:
     branches:
-      - main
-  pull_request:
-  workflow_dispatch:
-
+      - codex/pre-ermesinde-ui-static-compression
 permissions:
   contents: read
-
 jobs:
-  build:
+  publish:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Validate the unified app
+      - uses: actions/checkout@v4
+      - name: Build and verify asset representations
         run: |
-          npm ci
-          npm run lint
-          npm test
-          npm run test:console
-          npm run build
-
-      - name: Log in to Docker Hub
-        if: github.event_name != 'pull_request'
-        uses: docker/login-action@v3
+          docker build --file docker/pre-ermesinde-transport.Dockerfile --tag calof/energaize_ui:pre-ermesinde-gzip-${{ github.sha }} .
+          docker run --rm --entrypoint sh calof/energaize_ui:pre-ermesinde-gzip-${{ github.sha }} -ec '
+            asset=/usr/share/nginx/html/assets/index-D_LVtyVQ.js
+            test "$(gzip -dc "$asset.gz" | sha256sum | cut -d " " -f 1)" = "$(sha256sum "$asset" | cut -d " " -f 1)"
+            grep -q "gzip_static on" /etc/nginx/templates/default.conf.template
+          '
+      - uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: Build Docker image
-        run: docker build --build-arg VITE_AI_TRAINING_ENABLED=true -t calof/energaize_ui:${{ github.sha }} -t calof/energaize_ui:latest .
-
-      - name: Push Docker image
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        run: |
-          docker push calof/energaize_ui:${{ github.sha }}
-          docker push calof/energaize_ui:latest
+      - run: docker push calof/energaize_ui:pre-ermesinde-gzip-${{ github.sha }}
