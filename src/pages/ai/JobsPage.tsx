@@ -88,6 +88,7 @@ import { canDeleteJobStatus, isCompletedForResults, resolveDisplayJobStatus } fr
 import { resolveMlflowRunUrl } from "../../utils/mlflow";
 import { buildJobsListStateFromSearchParams, toJobsListSearchParams } from "../../utils/jobsListState";
 import { formatDateTime, formatDurationSeconds } from "../../utils/time";
+import { unionTimingLabel } from "../../utils/unionTiming";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 
@@ -2557,6 +2558,9 @@ export function JobsPage(): JSX.Element {
                     const resolvedConfigAvailable = Boolean(job.job_info.resolved_config_available) && isCompleted;
                     const dispatchedStatus = hasAnyStatus(job.status, ["dispatch", "setup"]);
                     const dispatchSnapshot = readDispatchSnapshot(job);
+                    const gpuTiming = unionTimingLabel(
+                      job.status, dispatchSnapshot.details, jobsQuery.dataUpdatedAt, job.dispatched_at
+                    );
                     const dispatchTitle = dispatchSnapshot.slurmState
                       ? `Slurm state: ${dispatchSnapshot.slurmState}`
                       : dispatchedStatus
@@ -2683,6 +2687,7 @@ export function JobsPage(): JSX.Element {
                                 <StatusPill status={displayStatus} />
                               </span>
                             )}
+                            {gpuTiming && <small className="jobs-meta">{gpuTiming}</small>}
                           </div>
                         </td>
                         <td className="jobs-host-col">

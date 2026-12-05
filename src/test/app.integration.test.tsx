@@ -629,6 +629,34 @@ describe("App integration", () => {
     expect(screen.getByDisplayValue("completed")).toBeInTheDocument();
   });
 
+  it("shows the Union scheduler wait and GPU start in the jobs list and overview", async () => {
+    seedAiSession();
+    const user = userEvent.setup();
+    const jobId = "union-timing-test";
+    const details = {
+      union_run_id: "union-run",
+      union_gpu_wait_started_at: 1700000000,
+      union_gpu_running_at: 1700000120
+    };
+    const info = { job_name: "Union timing test", target_host: "union-inesctec", submitted_by: "Tiago Fonseca", details };
+    server.use(
+      http.get(`${JOB_ORCHESTRATOR_API_URL}/jobs`, () =>
+        HttpResponse.json([{ job_id: jobId, status: "finished", job_info: info, job_meta: { details } }])),
+      http.get(`${JOB_ORCHESTRATOR_API_URL}/status/${jobId}`, () =>
+        HttpResponse.json({ job_id: jobId, status: "finished", details })),
+      http.get(`${JOB_ORCHESTRATOR_API_URL}/job-info/${jobId}`, () => HttpResponse.json(info))
+    );
+
+    renderApp("/app/ai/jobs?submitted=all");
+    const jobName = await screen.findByText("Union timing test", { selector: "strong" }, { timeout: 5000 });
+    const row = jobName.closest("tr")!;
+    expect(within(row).getByText(/^GPU wait 2m 0s · GPU started /)).toBeInTheDocument();
+
+    await user.click(within(row).getByRole("button", { name: /see more about union-timing-test/i }));
+    expect(await screen.findByText("Union GPU", { selector: "dt" }, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByText(/^GPU wait 2m 0s · GPU started /)).toBeInTheDocument();
+  }, 12000);
+
   it("shows a completed job without waiting for optional results or scanning its files", async () => {
     seedAiSession();
     let releaseResult!: () => void;

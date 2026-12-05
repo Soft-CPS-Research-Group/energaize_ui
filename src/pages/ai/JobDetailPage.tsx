@@ -138,6 +138,7 @@ import {
   type TimeseriesPreset
 } from "../../utils/timeseriesGranularity";
 import { formatDateTime, formatDurationSeconds } from "../../utils/time";
+import { unionTimingLabel } from "../../utils/unionTiming";
 import { parseOnnxGraph, type OnnxGraphSummary, type OnnxNodeSummary } from "../../utils/onnxGraph";
 import { DayPicker } from "react-day-picker";
 
@@ -3573,6 +3574,13 @@ export function JobDetailPage(): JSX.Element {
 
   const infoRecord = asRecord(infoQuery.data);
   const detailsRecord = asRecord(infoRecord?.details);
+  const statusDetails = asRecord(asRecord(statusQuery.data)?.details);
+  const gpuTiming = unionTimingLabel(
+    status,
+    statusDetails?.union_run_id ? statusDetails : detailsRecord,
+    Math.max(statusQuery.dataUpdatedAt, infoQuery.dataUpdatedAt),
+    infoQuery.data?.dispatched_at
+  );
   const deucalionOptionsRecord =
     asRecord(infoRecord?.deucalion_options) ||
     asRecord(detailsRecord?.deucalion_options) ||
@@ -4626,6 +4634,12 @@ export function JobDetailPage(): JSX.Element {
                         <dt>Queue wait</dt>
                         <dd>{formatDurationSeconds(queueWaitSeconds)}</dd>
                       </div>
+                      {gpuTiming && (
+                        <div>
+                          <dt>Union GPU</dt>
+                          <dd>{gpuTiming}</dd>
+                        </div>
+                      )}
                       <div>
                         <dt>Total elapsed</dt>
                         <dd>{formatDurationSeconds(totalDurationSeconds)}</dd>
