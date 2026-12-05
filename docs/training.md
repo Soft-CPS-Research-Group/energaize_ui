@@ -20,7 +20,8 @@ error rather than silently selecting example data.
 With the feature flag disabled, compatibility paths remain in the application.
 The Job Orchestrator and legacy Training gateway addresses are documented in
 [development](development.md); their responsibilities are separate from the scoped
-Training API and the Runtime service.
+Training API and the Runtime service. In connected mode the
+[Orchestrator adapter](../src/api/client.ts) uses the scoped Training bridge.
 
 ## Workspace selection
 
@@ -59,9 +60,10 @@ Manage house placements, service configuration and Percepta messages in
 ## Development fixtures and checks
 
 The optional, Git-ignored `example/jobs/` directory supplies local job/result
-fixtures to development adapters. It is not a replacement for backend experiment
-provenance. `VITE_SIMULATION_DATA_PROVIDER` defaults to `backend`; local examples
-and mock data should remain explicitly separated from connected results.
+fixtures. Some detail lookups still recognize fixture IDs, and the build can
+bundle fixture files present in the checkout. Use a checkout without local
+fixtures for connected provenance checks and production builds.
+`VITE_SIMULATION_DATA_PROVIDER` defaults to `backend`.
 
 Relevant checks are `npm test`, `npm run test:console` and `npm run build`.
 Workspace isolation, mutation guards, submission identity and result-loading

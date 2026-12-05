@@ -40,10 +40,10 @@ editors retain unsaved input when a concurrent change is detected; see
 
 ## Measurements and charts
 
-Telemetry owns channel profiles, units and stored-reading bindings. Percepta writes
-observations to MongoDB; the UI reads them through `/telemetry-api/api/measurements`.
-Binding a channel identifies its database, collection and field explicitly. Tags
-and inventory IDs alone do not establish that mapping.
+Telemetry owns channel profiles, units and stored-reading bindings. The UI reads
+bound history through `/telemetry-api/api/measurements`. Binding a channel identifies
+its database, collection and field explicitly. Tags and inventory IDs alone do
+not establish that mapping.
 
 Site and equipment charts share the React plotting components. They offer time
 windows, calendar selection, zoom, refresh and Live mode. Missing values remain
@@ -58,8 +58,9 @@ measurement binding describe different states.
 
 Long-window charts can use downsampled visual envelopes. Use the backend's raw
 series contract for calculations; plotted envelopes are not an energy integral or
-a KPI calculation API. The legacy `/measurement-api` proxy remains for compatible
-views and must not be confused with inventory or the Telemetry catalogue.
+a KPI calculation API. Use `/telemetry-api` for current data. The legacy
+`/measurement-api` path remains in development compatibility code and returns
+410 in the packaged gateway.
 
 ## Flexibility
 
@@ -76,31 +77,50 @@ associations have explicit UI states.
 ## Deployment
 
 Open a house's **Deployment** tab to inspect the service plan and runtime state.
-Percepta, inference and forecasting can be placed on the server or the house's
-associated machine where the backend permits it. Drafts and review describe
-proposed placement; observed instances describe runtime state. Saving a plan does
-not start its services.
+Drafts and review describe proposed placements. Observed instances describe
+runtime state. A reviewed launch can apply Percepta and the selected Inference
+and Fail-safe roles according to backend capabilities. Forecasting links shown
+in the plan describe proposed connections. Saving a current house plan records
+the plan. The legacy draft workflow can bind a model and apply the collector
+after a placement move. Preserve this distinction in compatibility changes.
+
+1. In REC Manager, open the community, house and **Deployment**. Select Primary
+   inference, Secondary inference or Fail-safe on the map. Set **Include in house
+   deployment** and **Machine**, then **Save to plan**. For Inference, review
+   **Algorithm** and **Execution** where the destination offers an execution choice.
+2. Open Percepta on the map. Follow **Next: house data**, **Next: review** and
+   **Generate configuration**. Generation saves collection settings and the
+   plan revision, then requests a preview. Review the channels, services,
+   destinations and warnings before launch.
+3. Use **Deploy house** and confirm any reported move or replacement. Wait for
+   the Runtime operation result, then inspect the observed service instances.
+
+Use the reported archive owner when drawing service links. The deployment graph
+shows the Telemetry archive queue and Mongo write links when Telemetry owns the
+archive. Archived cycles are read through
+`GET /telemetry-api/api/measurements/sites/{site_id}/cycle-archive` even when
+Runtime owns the archive. Recent Percepta captures are a separate Runtime view.
 
 Percepta's service manager provides source, equipment measurement and actuator
 definition editors. Saving an actuator definition does not send an equipment
 command. Configuration editing, generation and runtime actions are distinct
 operations. Apply changes through the available service controls and review their
-reported results. Bundle launch remains unavailable in the planning workspace.
+reported results. The planning workspace handles service placement and reviewed
+launch. Model activation follows its own backend workflow.
 
 ### Percepta messages
 
 REC Manager → community → house → **Deployment** → **Percepta messages** opens the
-last 30 persisted output messages. The viewer refreshes every five seconds and
-supports pause, search, pinned selection, section/JSON views, copy and download.
+recent persisted output. The refresh interval follows the configured or reported
+cycle length, rounded and bounded to 15–900 seconds, with a 60-second default.
+The viewer supports pause, search, pinned selection, section/JSON views, copy and
+download.
 
 It reads `/runtime-api/api/runtime/percepta/sites/{site_id}/messages`. The backend
-resolves the source from the authorized site, using its `percepta-mongo` external
-reference or applied configuration. The browser does not select a database or
-receive broker credentials.
-
-For the Matisse configuration, the mapped presentation sites are RH01–RH04 and
-i-charging HQ. Their current receipt status must be checked in the viewer; a
-previous successful check does not establish continued delivery.
+resolves the source from the authorized site. For the collection engine it serves
+captures associated with the applied configuration. The legacy Mongo path uses
+the site's `percepta-mongo` reference or applied configuration. The backend owns
+the source selection, capture and credentials.
 
 The message timestamp belongs to the stored Percepta output. A successful refresh
 does not prove that every measurement is valid or that inference consumed it.
