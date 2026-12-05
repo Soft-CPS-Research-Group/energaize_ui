@@ -7,17 +7,14 @@ in English and uses the Mediterranean Ceramic visual style.
 
 ## Development
 
-Use Node.js 22 and npm. For a new checkout:
+Use Node.js 22 and npm. Run `npm ci` in a new checkout. To use connected
+features, copy `.env.example` to `.env` if needed and verify the upstreams
+before starting the app with `npm run dev`. The frontend starts independently
+of its backends.
 
-```sh
-npm ci
-cp .env.example .env
-npm run dev
-```
-
-Configure the upstream services in `.env` before using connected workspaces.
-The frontend does not start those services. See [development and configuration](docs/development.md)
-for proxy settings, build options and checks.
+Some Vite compatibility routes forward to shared services by default. See
+[development and configuration](docs/development.md) for the targets and local
+checks.
 
 ## Workspaces
 
@@ -45,6 +42,7 @@ does not replace authentication. Profile photos are loaded from the backend.
 
 ## Documentation
 
+- [Agent guide](AGENTS.md): code entry points and contracts to preserve.
 - [Development](docs/development.md): configuration, service boundaries, checks,
   packaging and visual asset provenance.
 - [Community Console](docs/COMMUNITY_CONSOLE.md): inventory, measurements,
@@ -73,8 +71,9 @@ development adapters; they are not documentation or a production data source.
 
 ## Publication
 
-The GitHub Actions workflow validates the application and builds a Docker image.
-A push to `main` publishes both the commit-SHA tag and `latest` to Docker Hub.
+The [GitHub Actions workflow](.github/workflows/docker-publish.yaml) validates the
+application and publishes a commit-SHA image to Docker Hub on pushes to `main`
+and manual dispatch.
 Upstream addresses for the packaged app are configured through Nginx environment
 variables; `VITE_*` values are compiled into the frontend. Deployment procedures
 and service definitions belong to the
