@@ -747,6 +747,46 @@ describe("App integration", () => {
     expect(indexRequests).toBe(0);
   });
 
+  it.each([
+    {
+      label: "named Parquet exports",
+      files: ["exported_data_pt-s0092_ep0_part00000.parquet", "exported_data_pt-s0059_ep0_part00000.parquet"],
+      buildingNames: ["PT-S0092", "PT-S0059"],
+      withModel: /Pt S0059/i,
+      withoutModel: /Pt S0092/i
+    },
+    {
+      label: "legacy numbered CSV exports",
+      files: ["exported_data_building_1_ep0.csv", "exported_data_building_2_ep0.csv"],
+      buildingNames: undefined,
+      withModel: /Building 2/i,
+      withoutModel: /Building 1/i
+    }
+  ])("matches ONNX exports to buildings for $label", async ({ files, buildingNames, withModel, withoutModel }) => {
+    seedAiSession();
+    const user = userEvent.setup();
+    const model = "onnx_models/agent_1.onnx";
+    server.use(
+      http.post(`${JOB_ORCHESTRATOR_API_URL}/simulation-data/index`, () => HttpResponse.json({ files })),
+      http.post(`${JOB_ORCHESTRATOR_API_URL}/simulation-data/file`, async ({ request }) => {
+        const { relative_path } = await request.json() as { relative_path: string };
+        if (relative_path !== "bundle/artifact_manifest.json") return new HttpResponse(null, { status: 404 });
+        return HttpResponse.json({
+          environment: { building_names: buildingNames },
+          agent: { artifacts: [{ agent_index: 1, path: model, format: "onnx" }] }
+        });
+      })
+    );
+
+    renderApp("/app/ai/jobs/job-completed-001?tab=deploy");
+    await user.click(await screen.findByRole("button", { name: withModel }, { timeout: 5000 }));
+    expect(await screen.findByRole("button", { name: "Download ONNX" })).toBeInTheDocument();
+    expect(screen.getByText(model)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: withoutModel }));
+    expect(screen.getByRole("heading", { name: "No ONNX model for this building" })).toBeInTheDocument();
+  });
+
   it.each(["/app/ai/deploy", "/app/ai/deploy/old-site/charts"])("redirects retired AI deployment links from %s to Jobs", async path => {
     seedAiSession();
     renderApp(path);

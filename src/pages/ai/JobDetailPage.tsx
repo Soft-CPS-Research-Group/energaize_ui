@@ -200,7 +200,7 @@ interface DeployManifestData {
 
 interface DeployArtifactRow {
   agentIndex: number | null;
-  buildingId: number | null;
+  buildingKey: string | null;
   format: string | null;
   path: string;
   observationDimension: number | null;
@@ -1154,13 +1154,6 @@ interface KpiEntityScope {
   entityKeys: string[];
 }
 
-function parseBuildingEntityId(entity: string): number | null {
-  const match = entity.match(/building[_\s-]*(\d+)/i);
-  if (!match) return null;
-  const parsed = Number(match[1]);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
 function normalizeEntityToken(value: string): string {
   return String(value || "")
     .normalize("NFD")
@@ -1244,15 +1237,6 @@ function formatKpiBuildingScopeLabel(siteKey: string): string {
     .filter(Boolean)
     .map((chunk) => chunk.charAt(0).toUpperCase() + chunk.slice(1))
     .join(" ");
-}
-
-function parseBuildingNodeNumber(node: SimulationTreeNode): number | null {
-  const matchFromId = node.id.match(/building:(\d+)/i);
-  if (matchFromId) {
-    const parsed = Number(matchFromId[1]);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return parseBuildingEntityId(node.label);
 }
 
 function readAgentIndex(value: unknown): number | null {
@@ -2779,11 +2763,10 @@ export function JobDetailPage(): JSX.Element {
     return treeNodes
       .filter((node) => node.kind === "building")
       .map((node, order) => {
-        const buildingId = parseBuildingNodeNumber(node);
         return {
           id: node.id,
           label: node.label,
-          buildingId,
+          buildingKey: parseTreeNodeBuildingKey(node),
           order
         };
       })
@@ -2825,6 +2808,8 @@ export function JobDetailPage(): JSX.Element {
     const manifest = deployManifestQuery.data?.manifest;
     const agentRecord = asRecord(manifest?.agent);
     const artifacts = Array.isArray(agentRecord?.artifacts) ? agentRecord.artifacts : [];
+    const buildingNames = asRecord(manifest?.environment)?.building_names;
+    const centralAgent = asRecord(manifest?.simulator)?.central_agent === true;
     return artifacts
       .map((item) => {
         const record = asRecord(item);
@@ -2838,12 +2823,17 @@ export function JobDetailPage(): JSX.Element {
 
         const agentIndex = readAgentIndex(record.agent_index);
         const config = asRecord(record.config);
-        const buildingFromConfig = inferBuildingFromAgentConfig(config);
-        const buildingId = buildingFromConfig ?? (agentIndex !== null ? agentIndex + 1 : null);
+        const buildingName = !centralAgent && agentIndex !== null && Array.isArray(buildingNames)
+          ? readStringValue(buildingNames[agentIndex])
+          : null;
+        const legacyBuildingId = inferBuildingFromAgentConfig(config) ?? (agentIndex !== null ? agentIndex + 1 : null);
+        const buildingKey = buildingName
+          ? parseKpiEntityBuildingKey(buildingName) ?? canonicalSiteKey(buildingName)
+          : legacyBuildingId?.toString() ?? null;
 
         return {
           agentIndex,
-          buildingId,
+          buildingKey,
           format,
           path: normalizedPath,
           observationDimension: readNumberValue(record.observation_dimension),
@@ -2856,18 +2846,17 @@ export function JobDetailPage(): JSX.Element {
   }, [deployManifestQuery.data?.manifest, jobId]);
 
   const deployOnnxByBuilding = useMemo(() => {
-    const map = new Map<number, DeployArtifactRow>();
+    const map = new Map<string, DeployArtifactRow>();
     deployAgentArtifacts.forEach((artifact) => {
-      if (artifact.buildingId === null) return;
-      if (map.has(artifact.buildingId)) return;
-      map.set(artifact.buildingId, artifact);
+      if (artifact.buildingKey === null || map.has(artifact.buildingKey)) return;
+      map.set(artifact.buildingKey, artifact);
     });
     return map;
   }, [deployAgentArtifacts]);
 
   const selectedDeployOnnx = useMemo(() => {
-    if (!selectedDeployBuildingScope || selectedDeployBuildingScope.buildingId === null) return null;
-    return deployOnnxByBuilding.get(selectedDeployBuildingScope.buildingId) || null;
+    const buildingKey = selectedDeployBuildingScope?.buildingKey;
+    return buildingKey ? deployOnnxByBuilding.get(buildingKey) ?? null : null;
   }, [deployOnnxByBuilding, selectedDeployBuildingScope]);
 
   const deployManifestSummary = useMemo(() => {
