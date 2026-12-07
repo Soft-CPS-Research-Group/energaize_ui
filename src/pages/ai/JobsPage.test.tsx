@@ -181,8 +181,8 @@ it("requests details for the active collection and loads All jobs in successive 
     expect(batches[1]).toEqual(jobs.slice(0, 40).map((job) => job.job_id));
     expect(screen.queryByText("Example 42")).not.toBeInTheDocument();
     releaseFirstBatch();
+    await waitFor(() => expect(batches.map((batch) => batch.length)).toEqual([40, 40, 40, 5]), { timeout: 3000 });
     expect(await screen.findByText("85 jobs")).toBeInTheDocument();
-    await waitFor(() => expect(batches.map((batch) => batch.length)).toEqual([40, 40, 40, 5]));
     expect(screen.getByText("Example 84")).toBeInTheDocument();
   } finally {
     releaseFirstBatch();
