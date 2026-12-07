@@ -1,10 +1,12 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Cpu, RefreshCcw, Server, TriangleAlert } from "lucide-react";
-import { listHosts, listJobs, listJobsInitialData } from "../../api/trainingApi";
+import { listHosts } from "../../api/trainingApi";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { PageHeader } from "../../components/ui/PageHeader";
+import { HOSTS_POLL_MS } from "../../constants";
+import { useJobsIndex } from "../../hooks/useJobsIndex";
 import type { HostInfo } from "../../types";
 import { resolveHostCapacitySummary } from "../../utils/hostCapacity";
 import { inferBudgetAccountKind } from "../../utils/hostBudget";
@@ -50,26 +52,34 @@ function renderCapacityLine(hostName: string, host: HostInfo): JSX.Element {
   );
 }
 
+function currentHostJob(host: HostInfo) {
+  const id = host.current_job_id || host.info.active_job_id;
+  const name = host.info.active_jobs?.find((job) => job.job_id === id)?.job_name;
+  return { id, name };
+}
+
 export function HostsPage(): JSX.Element {
   const { session } = useAuth();
   const isTiago = session?.email.trim().toLowerCase() === "tiago.fonseca@energaize.io";
   const hostsQuery = useQuery({
     queryKey: ["hosts"],
     queryFn: listHosts,
-    refetchInterval: 7000
+    staleTime: HOSTS_POLL_MS,
+    refetchInterval: HOSTS_POLL_MS
   });
-  const jobsQuery = useQuery({
-    queryKey: ["jobs"],
-    queryFn: listJobs,
-    initialData: listJobsInitialData,
-    refetchInterval: 7000
-  });
-
   const rows = useMemo(() => {
     return Object.entries(hostsQuery.data?.hosts || {}).map(([name, data]) => ({ name, ...data }));
   }, [hostsQuery.data?.hosts]);
+  const jobsQuery = useJobsIndex({
+    enabled: rows.some((row) => {
+      const { id, name } = currentHostJob(row);
+      return Boolean(id && !name);
+    }),
+    poll: false
+  });
+
   const jobsById = useMemo(() => {
-    return new Map((jobsQuery.data || []).map((job) => [job.job_id, job] as const));
+    return new Map((jobsQuery.data?.items || []).map((job) => [job.job_id, job] as const));
   }, [jobsQuery.data]);
 
   function resolveJobName(jobId: string | null | undefined): string {
@@ -108,6 +118,7 @@ export function HostsPage(): JSX.Element {
             <tbody>
               {rows.map((row) => {
                 const computeBadge = resolveHostComputeBadge(row.name, row);
+                const activeJob = currentHostJob(row);
                 const unionAuth = row.info?.union_auth && typeof row.info.union_auth === "object"
                   ? (row.info.union_auth as { status?: string })
                   : null;
@@ -135,7 +146,7 @@ export function HostsPage(): JSX.Element {
                       {isRecentHostUpdate(row.last_seen) ? " Live" : " Offline"}
                     </td>
                     <td>{renderCapacityLine(row.name, row)}</td>
-                    <td>{resolveJobName(row.current_job_id || row.info.active_job_id || null)}</td>
+                    <td>{activeJob.name || resolveJobName(activeJob.id)}</td>
                     <td>{row.current_job_status || row.info.active_job_status || row.info.last_terminal_status || "-"}</td>
                     <td>{renderBudgetLine(row.info.budget?.accounts)}</td>
                     <td>{formatDateTime(row.last_seen)}</td>
@@ -145,6 +156,13 @@ export function HostsPage(): JSX.Element {
             </tbody>
           </table>
         </section>
+      ) : hostsQuery.isPending ? (
+        <p role="status">Loading hosts…</p>
+      ) : hostsQuery.isError ? (
+        <EmptyState
+          title="Hosts unavailable"
+          message="The Orchestrator did not return host status."
+        />
       ) : (
         <EmptyState
           title="No host telemetry"

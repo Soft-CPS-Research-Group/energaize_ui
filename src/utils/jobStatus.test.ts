@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canDeleteJobStatus,
+  hasLiveJobProgress,
   isCompletedForResults,
   jobStatusTone,
   normalizeJobStatus,
@@ -40,6 +41,15 @@ describe("jobStatus utils", () => {
     expect(isCompletedForResults("setup")).toBe(false);
     expect(isCompletedForResults("failed")).toBe(false);
     expect(isCompletedForResults("recovering")).toBe(false);
+  });
+
+  it("only requests inline progress for jobs that have been dispatched and are still active", () => {
+    for (const status of ["dispatched", "setup", "RUNNING", "recovering", "stop_requested"]) {
+      expect(hasLiveJobProgress(status)).toBe(true);
+    }
+    for (const status of ["queued", "launching", "finished", "failed", "stopped", "canceled", "unknown"]) {
+      expect(hasLiveJobProgress(status)).toBe(false);
+    }
   });
 
   it("allows deletion only after the job reaches a terminal status", () => {

@@ -92,3 +92,9 @@ export function isCompletedForResults(status: JobStatus): boolean {
 export function canDeleteJobStatus(status: JobStatus): boolean {
   return ["finished", "failed", "stopped", "canceled"].includes(status.trim().toLowerCase());
 }
+
+export function hasLiveJobProgress(status: JobStatus): boolean {
+  return ["dispatched", "setup", "running", "recovering", "stop_requested"].includes(
+    status.trim().toLowerCase()
+  );
+}

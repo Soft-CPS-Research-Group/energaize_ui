@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { TRAINING_ENABLED, trainingRequest, trainingScopeUrl, type TrainingResource } from '../../api/trainingContext';
+import { JOB_PROGRESS_POLL_MS } from '../../constants';
 import { useTrainingWorkspace } from '../../contexts/TrainingWorkspaceContext';
 import { Button } from '../ui/Button';
 
@@ -29,8 +30,8 @@ export function JobProvenance({ jobId, status }: { jobId: string; status: string
   const { workspace, id } = useTrainingWorkspace();
   const client = useQueryClient();
   const query = useQuery({ queryKey: ['job-provenance', id, jobId, status],
-    queryFn: () => trainingRequest<{ input: ModelProvenance; exported: ModelProvenance | null; models: TrainingResource[] }>(trainingScopeUrl(`/jobs/${encodeURIComponent(jobId)}/provenance`)),
-    enabled: TRAINING_ENABLED && Boolean(jobId), refetchInterval: status === 'running' ? 15000 : false });
+    queryFn: ({ signal }) => trainingRequest<{ input: ModelProvenance; exported: ModelProvenance | null; models: TrainingResource[] }>(trainingScopeUrl(`/jobs/${encodeURIComponent(jobId)}/provenance`), { signal }),
+    enabled: TRAINING_ENABLED && Boolean(jobId), staleTime: JOB_PROGRESS_POLL_MS, refetchInterval: status === 'running' ? JOB_PROGRESS_POLL_MS : false });
   const promote = useMutation({ mutationFn: () => trainingRequest(trainingScopeUrl(`/models/from-job/${encodeURIComponent(jobId)}`), { method: 'POST' }),
     onSuccess: () => { client.invalidateQueries({ queryKey: ['job-provenance'] }); client.invalidateQueries({ queryKey: ['training-operations'] }); client.invalidateQueries({ queryKey: ['deploy-bundles'] }); } });
   if (!TRAINING_ENABLED) return null;

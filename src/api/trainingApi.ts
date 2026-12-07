@@ -245,6 +245,48 @@ export function listJobsInitialData(): JobItem[] | undefined {
   return localJobs.length > 0 ? localJobs : undefined;
 }
 
+export interface JobsIndex {
+  items: JobItem[];
+  supports_batches: boolean;
+  revision?: string;
+}
+
+type JobsIndexResponse = JobsIndex & { base_revision?: string; removed_job_ids?: string[] };
+
+export async function listJobsIndex(signal?: AbortSignal, previous?: JobsIndex): Promise<JobsIndex> {
+  if (!TRAINING_ENABLED) return { items: await listJobs(), supports_batches: false };
+  const search = new URLSearchParams({ view: "index" });
+  if (previous?.revision) search.set("since", previous.revision);
+  const response = await jobOrchestratorHttp<JobsIndexResponse | JobItem[]>(`/jobs?${search}`, { signal });
+  const index: JobsIndexResponse = Array.isArray(response)
+    ? { items: response, supports_batches: false }
+    : response;
+  const changed = index.items.map((item) => ({ ...item, status: normalizeJobStatus(item.status) }));
+  let items = changed;
+  if (index.base_revision) {
+    if (!previous || previous.revision !== index.base_revision) {
+      if (previous?.revision) return listJobsIndex(signal);
+      throw new Error("Training returned a job index update without a matching base.");
+    }
+    if (previous.revision === index.revision && !changed.length && !index.removed_job_ids?.length) {
+      return previous;
+    }
+    const merged = new Map(previous.items.map((item) => [item.job_id, item]));
+    index.removed_job_ids?.forEach((jobId) => merged.delete(jobId));
+    changed.forEach((item) => merged.set(item.job_id, item));
+    items = [...merged.values()];
+  }
+  if (index.supports_batches) {
+    items.sort((a, b) => (b.submitted_at ?? 0) - (a.submitted_at ?? 0) || a.job_id.localeCompare(b.job_id));
+  }
+  return { items, supports_batches: index.supports_batches, revision: index.revision };
+}
+
+export async function listJobDetails(jobIds: string[], signal: AbortSignal): Promise<JobItem[]> {
+  const search = new URLSearchParams({ job_ids: jobIds.join(",") });
+  return jobOrchestratorHttp<JobItem[]>(`/jobs?${search}`, { signal });
+}
+
 export async function listJobs(): Promise<JobItem[]> {
   let requestError: unknown = null;
   let backendJobs: JobItem[] = [];
@@ -289,41 +331,41 @@ export async function listJobs(): Promise<JobItem[]> {
   return Array.from(merged.values());
 }
 
-export async function getJobStatus(jobId: string): Promise<{ job_id: string; status: JobStatus }> {
+export async function getJobStatus(jobId: string, signal?: AbortSignal): Promise<{ job_id: string; status: JobStatus }> {
   const local = getExampleJobStatus(jobId);
   if (local) {
     return { job_id: jobId, status: normalizeJobStatus(local) };
   }
 
-  const result = await jobOrchestratorHttp<{ job_id: string; status: string }>(`/status/${encodeURIComponent(jobId)}`);
+  const result = await jobOrchestratorHttp<{ job_id: string; status: string }>(`/status/${encodeURIComponent(jobId)}`, { signal });
   return {
     ...result,
     status: normalizeJobStatus(result.status)
   };
 }
 
-export async function getJobInfo(jobId: string): Promise<JobInfo> {
+export async function getJobInfo(jobId: string, signal?: AbortSignal): Promise<JobInfo> {
   const local = getExampleJobInfo(jobId);
   if (local) return local;
-  return jobOrchestratorHttp<JobInfo>(`/job-info/${encodeURIComponent(jobId)}`);
+  return jobOrchestratorHttp<JobInfo>(`/job-info/${encodeURIComponent(jobId)}`, { signal });
 }
 
-export async function getJobProgress(jobId: string): Promise<Record<string, unknown>> {
+export async function getJobProgress(jobId: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
   const local = getExampleJobProgress(jobId);
   if (local) return local;
-  return jobOrchestratorHttp<Record<string, unknown>>(`/progress/${encodeURIComponent(jobId)}`);
+  return jobOrchestratorHttp<Record<string, unknown>>(`/progress/${encodeURIComponent(jobId)}`, { signal });
 }
 
-export async function getJobResult(jobId: string): Promise<Record<string, unknown>> {
+export async function getJobResult(jobId: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
   const local = getExampleJobResult(jobId);
   if (local) return local;
-  return jobOrchestratorHttp<Record<string, unknown>>(`/result/${encodeURIComponent(jobId)}`);
+  return jobOrchestratorHttp<Record<string, unknown>>(`/result/${encodeURIComponent(jobId)}`, { signal });
 }
 
-export async function getJobFileLogs(jobId: string): Promise<string> {
+export async function getJobFileLogs(jobId: string, signal?: AbortSignal): Promise<string> {
   const local = await getExampleJobLogs(jobId);
   if (local) return local;
-  return jobOrchestratorHttp<string>(`/file-logs/${encodeURIComponent(jobId)}`, undefined, {
+  return jobOrchestratorHttp<string>(`/file-logs/${encodeURIComponent(jobId)}`, { signal }, {
     responseType: "text"
   });
 }
@@ -404,7 +446,8 @@ function normalizeLogsChunkResponse(
 
 export async function getJobLogsChunk(
   jobId: string,
-  params?: { offset?: number; tailLines?: number; maxBytes?: number }
+  params?: { offset?: number; tailLines?: number; maxBytes?: number },
+  signal?: AbortSignal
 ): Promise<JobLogsChunkResponse> {
   const query = new URLSearchParams();
   if (typeof params?.offset === "number" && Number.isFinite(params.offset) && params.offset >= 0) {
@@ -418,7 +461,8 @@ export async function getJobLogsChunk(
   }
   const suffix = query.toString();
   const payload = await jobOrchestratorHttp<unknown>(
-    `/logs-chunk/${encodeURIComponent(jobId)}${suffix ? `?${suffix}` : ""}`
+    `/logs-chunk/${encodeURIComponent(jobId)}${suffix ? `?${suffix}` : ""}`,
+    { signal }
   );
   return normalizeLogsChunkResponse(jobId, payload, params?.offset);
 }

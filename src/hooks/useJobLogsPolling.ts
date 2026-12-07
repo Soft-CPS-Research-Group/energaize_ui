@@ -35,7 +35,6 @@ export function useJobLogsPolling(jobId: string, options: UseJobLogsPollingOptio
   const [message, setMessage] = useState<string | null>(null);
 
   const offsetRef = useRef<number | null>(null);
-  const inFlightRef = useRef(false);
   const mountedRef = useRef(false);
 
   useEffect(() => {
@@ -47,7 +46,6 @@ export function useJobLogsPolling(jobId: string, options: UseJobLogsPollingOptio
 
   function reset(): void {
     offsetRef.current = null;
-    inFlightRef.current = false;
     if (!mountedRef.current) return;
     setText("");
     setLoading(false);
@@ -64,11 +62,12 @@ export function useJobLogsPolling(jobId: string, options: UseJobLogsPollingOptio
     }
 
     reset();
-    let cancelled = false;
+    const request = new AbortController();
+    let inFlight = false;
 
     const pollOnce = async (): Promise<void> => {
-      if (cancelled || inFlightRef.current) return;
-      inFlightRef.current = true;
+      if (request.signal.aborted || inFlight) return;
+      inFlight = true;
       const isInitial = offsetRef.current === null;
       if (isInitial) setLoading(true);
       setFetching(true);
@@ -77,7 +76,8 @@ export function useJobLogsPolling(jobId: string, options: UseJobLogsPollingOptio
           offset: offsetRef.current === null ? undefined : offsetRef.current,
           tailLines,
           maxBytes
-        });
+        }, request.signal);
+        if (request.signal.aborted) return;
         let textPayload = payload.text || "";
         let nextOffset = payload.next_offset;
 
@@ -85,7 +85,7 @@ export function useJobLogsPolling(jobId: string, options: UseJobLogsPollingOptio
         // file logs already exist. Pull full file once so the modal is not blank.
         if (isInitial && textPayload.trim().length === 0) {
           try {
-            const fullLogs = await getJobFileLogs(jobId);
+            const fullLogs = await getJobFileLogs(jobId, request.signal);
             if (fullLogs.trim().length > 0) {
               textPayload = fullLogs;
               const encodedLen = new TextEncoder().encode(fullLogs).length;
@@ -98,7 +98,7 @@ export function useJobLogsPolling(jobId: string, options: UseJobLogsPollingOptio
           }
         }
 
-        if (cancelled || !mountedRef.current) return;
+        if (request.signal.aborted || !mountedRef.current) return;
         setError(null);
         setAvailable(Boolean(payload.available) || textPayload.trim().length > 0);
         setMessage(textPayload.trim().length > 0 ? null : typeof payload.message === "string" ? payload.message : null);
@@ -113,12 +113,12 @@ export function useJobLogsPolling(jobId: string, options: UseJobLogsPollingOptio
         }
         offsetRef.current = Number.isFinite(nextOffset) ? nextOffset : payload.next_offset;
       } catch (err) {
-        if (cancelled || !mountedRef.current) return;
+        if (request.signal.aborted || !mountedRef.current) return;
         const nextError = err instanceof Error ? err : new Error("Could not load logs.");
         setError(nextError);
       } finally {
-        inFlightRef.current = false;
-        if (!cancelled && mountedRef.current) {
+        inFlight = false;
+        if (!request.signal.aborted && mountedRef.current) {
           setLoading(false);
           setFetching(false);
         }
@@ -131,7 +131,7 @@ export function useJobLogsPolling(jobId: string, options: UseJobLogsPollingOptio
     }, Math.max(1000, pollMs));
 
     return () => {
-      cancelled = true;
+      request.abort();
       window.clearInterval(timer);
     };
   }, [enabled, jobId, pollMs, tailLines, maxBytes, maxChars]);

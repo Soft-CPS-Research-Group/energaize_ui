@@ -53,8 +53,6 @@ import {
   listHosts,
   listJobImageVersions,
   listJobFolders,
-  listJobs,
-  listJobsInitialData,
   listQueue,
   opsCancelJob,
   opsCleanupJobs,
@@ -69,7 +67,7 @@ import {
   runSimulation,
   type RunSimulationPayload
 } from "../../api/trainingApi";
-import { HOSTS_POLL_MS, JOB_POLL_MS, LOGS_POLL_MS } from "../../constants";
+import { HOSTS_POLL_MS, JOB_LIST_POLL_MS, JOB_PROGRESS_POLL_MS, LOGS_POLL_MS } from "../../constants";
 import { Button } from "../../components/ui/Button";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { EVChargingLoader } from "../../components/ui/EVChargingLoader";
@@ -78,13 +76,15 @@ import { Modal } from "../../components/ui/Modal";
 import { StatusPill } from "../../components/ui/StatusPill";
 import { useApiFeedback } from "../../hooks/useApiFeedback";
 import { useJobLogsPolling } from "../../hooks/useJobLogsPolling";
+import { useJobsIndex } from "../../hooks/useJobsIndex";
+import { useJobsListWindow } from "../../hooks/useJobsListWindow";
 import { useJobStatusNotifications } from "../../hooks/useJobStatusNotifications";
 import type { HostInfo, JobFolder, JobItem, QueueItem, QueuedStartEstimate } from "../../types";
 import { resolveHostCapacitySummary } from "../../utils/hostCapacity";
 import { inferBudgetAccountKind } from "../../utils/hostBudget";
 import { resolveHostComputeBadge, resolveHostComputeKind } from "../../utils/hostCompute";
 import { formatHostName } from "../../utils/hostDisplay";
-import { canDeleteJobStatus, isCompletedForResults, resolveDisplayJobStatus } from "../../utils/jobStatus";
+import { canDeleteJobStatus, hasLiveJobProgress, isCompletedForResults, resolveDisplayJobStatus } from "../../utils/jobStatus";
 import { resolveMlflowRunUrl } from "../../utils/mlflow";
 import { buildJobsListStateFromSearchParams, toJobsListSearchParams } from "../../utils/jobsListState";
 import { formatDateTime, formatDurationSeconds } from "../../utils/time";
@@ -117,7 +117,8 @@ interface AdminConfirmState {
 }
 
 type DetailTabForJobs = "overview" | "timeseries" | "kpis" | "deploy";
-type JobCollectionView = "general" | "archive" | `folder:${string}`;
+type JobCollectionTarget = "general" | "archive" | `folder:${string}`;
+type JobCollectionView = JobCollectionTarget | "all";
 
 interface FolderEditorState {
   mode: "create" | "rename";
@@ -127,7 +128,7 @@ interface FolderEditorState {
 
 interface OrganizationDropPayload {
   jobIds: string[];
-  target: JobCollectionView;
+  target: JobCollectionTarget;
 }
 
 interface SlurmDispatchSnapshot {
@@ -682,7 +683,7 @@ function normalizeOrganizationOwner(value: string | null | undefined): string {
 }
 
 function collectionViewFromParam(value: string | null): JobCollectionView {
-  if (value === "archive") return "archive";
+  if (value === "archive" || value === "all") return value;
   if (value?.startsWith("folder:") && value.length > "folder:".length) {
     return value as `folder:${string}`;
   }
@@ -826,7 +827,7 @@ export function JobsPage(): JSX.Element {
   const [selectedJobId, setSelectedJobId] = useState<string>("");
   const [organizationSelection, setOrganizationSelection] = useState<string[]>([]);
   const [draggedJobIds, setDraggedJobIds] = useState<string[]>([]);
-  const [dragOverCollection, setDragOverCollection] = useState<JobCollectionView | null>(null);
+  const [dragOverCollection, setDragOverCollection] = useState<JobCollectionTarget | null>(null);
   const [compareMode, setCompareMode] = useState(false);
   const [collectionView, setCollectionView] = useState<JobCollectionView>(() =>
     collectionViewFromParam(searchParams.get("collection"))
@@ -883,13 +884,8 @@ export function JobsPage(): JSX.Element {
     setRunOpen(true);
   }
 
-  const jobsQuery = useQuery({
-    queryKey: ["jobs"],
-    queryFn: listJobs,
-    initialData: listJobsInitialData,
-    refetchInterval: JOB_POLL_MS,
-    networkMode: "always"
-  });
+  const jobsQuery = useJobsIndex();
+  const indexedJobs = jobsQuery.data?.items;
 
   const foldersQuery = useQuery({
     queryKey: ["job-folders", collectionOwner],
@@ -901,6 +897,7 @@ export function JobsPage(): JSX.Element {
   const hostsQuery = useQuery({
     queryKey: ["hosts"],
     queryFn: listHosts,
+    staleTime: HOSTS_POLL_MS,
     refetchInterval: HOSTS_POLL_MS,
     networkMode: "always"
   });
@@ -908,19 +905,21 @@ export function JobsPage(): JSX.Element {
   const queueQuery = useQuery({
     queryKey: ["queue"],
     queryFn: listQueue,
-    refetchInterval: JOB_POLL_MS,
+    refetchInterval: JOB_LIST_POLL_MS,
     networkMode: "always"
   });
 
   const configsQuery = useQuery({
     queryKey: ["configs"],
     queryFn: listExperimentConfigs,
+    enabled: runOpen || !TRAINING_ENABLED,
     networkMode: "always"
   });
 
   const jobImagesQuery = useQuery({
     queryKey: ["job-images", "catalog", "default"],
     queryFn: () => listJobImageVersions({ limit: 50 }),
+    enabled: runOpen,
     staleTime: 120_000,
     networkMode: "always"
   });
@@ -992,24 +991,7 @@ export function JobsPage(): JSX.Element {
     }
   }, [collectionView, foldersQuery.data, foldersQuery.isLoading]);
 
-  useJobStatusNotifications(jobsQuery.data);
-
-  const progressQueries = useQueries({
-    queries: (jobsQuery.data || []).map((job) => ({
-      queryKey: ["job-progress-inline", job.job_id],
-      queryFn: () => getJobProgress(job.job_id),
-      refetchInterval: JOB_POLL_MS
-    }))
-  });
-
-  const progressMap = useMemo(() => {
-    const map = new Map<string, ProgressInfo>();
-    (jobsQuery.data || []).forEach((job, index) => {
-      const progressPayload = progressQueries[index]?.data;
-      map.set(job.job_id, extractProgressInfo(progressPayload));
-    });
-    return map;
-  }, [jobsQuery.data, progressQueries]);
+  useJobStatusNotifications(indexedJobs);
 
   const runMutation = useMutation({
     mutationFn: (payload: RunSimulationPayload) => runSimulation(payload),
@@ -1078,7 +1060,7 @@ export function JobsPage(): JSX.Element {
       if (!canManageCollection) {
         throw new Error("Select your own jobs before organizing them.");
       }
-      const jobsById = new Map((jobsQuery.data || []).map((job) => [job.job_id, job]));
+      const jobsById = new Map((indexedJobs || []).map((job) => [job.job_id, job]));
       const selectedJobs = payload.jobIds.map((jobId) => jobsById.get(jobId)).filter((job): job is JobItem => Boolean(job));
       if (selectedJobs.length !== payload.jobIds.length) {
         throw new Error("One or more selected jobs are no longer available.");
@@ -1281,16 +1263,16 @@ export function JobsPage(): JSX.Element {
 
   const statusOptions = useMemo(() => {
     const values = new Set<string>();
-    (jobsQuery.data || []).forEach((job) => values.add(job.status));
+    (indexedJobs || []).forEach((job) => values.add(job.status));
     return Array.from(values).sort((a, b) => a.localeCompare(b));
-  }, [jobsQuery.data]);
+  }, [indexedJobs]);
 
   const filteredJobs = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     const collectionOwnerKey = normalizeOrganizationOwner(collectionOwner);
     const aggregateView = submittedFilter === "all" && !sharedWorkspace;
 
-    return (jobsQuery.data || []).filter((job) => {
+    return (indexedJobs || []).filter((job) => {
       const archived = Boolean(job.organization?.archived);
       const submittedBy =
         resolveSubmittedByLabel(job.job_info.submitted_by) ||
@@ -1300,10 +1282,10 @@ export function JobsPage(): JSX.Element {
       );
       if (collectionView === "archive") {
         if (!archived || (!aggregateView && !ownedByCollectionOwner)) return false;
-      } else {
+      } else if (collectionView !== "all") {
         if (archived) return false;
         if (collectionView === "general") {
-          if (!aggregateView && job.organization?.folder_id) return false;
+          if ((TRAINING_ENABLED || !aggregateView) && job.organization?.folder_id) return false;
         } else if (collectionView.startsWith("folder:")) {
           const folderId = collectionView.slice("folder:".length);
           if (aggregateView || !ownedByCollectionOwner || job.organization?.folder_id !== folderId) return false;
@@ -1329,7 +1311,31 @@ export function JobsPage(): JSX.Element {
 
       return haystack.includes(query);
     });
-  }, [collectionOwner, collectionView, hostFilter, jobsQuery.data, searchQuery, statusFilter, submittedFilter]);
+  }, [collectionOwner, collectionView, hostFilter, indexedJobs, searchQuery, sharedWorkspace, statusFilter, submittedFilter]);
+
+  const jobsWindow = useJobsListWindow(
+    filteredJobs,
+    JSON.stringify([collectionView, searchQuery.trim().toLowerCase(), statusFilter, hostFilter, submittedFilter]),
+    collectionView === "all",
+    Boolean(jobsQuery.data?.supports_batches)
+  );
+  const visibleJobs = jobsWindow.rows;
+
+  const liveJobIds = useMemo(
+    () => visibleJobs.filter((job) => hasLiveJobProgress(job.status)).map((job) => job.job_id),
+    [visibleJobs]
+  );
+  const progressQueries = useQueries({
+    queries: liveJobIds.map((jobId) => ({
+      queryKey: ["job-progress-inline", jobId],
+      queryFn: ({ signal }: { signal: AbortSignal }) => getJobProgress(jobId, signal),
+      staleTime: JOB_PROGRESS_POLL_MS,
+      refetchInterval: JOB_PROGRESS_POLL_MS
+    }))
+  });
+  const progressMap = new Map(
+    liveJobIds.map((jobId, index) => [jobId, extractProgressInfo(progressQueries[index]?.data)] as const)
+  );
 
   const collectionCounts = useMemo(() => {
     const collectionOwnerKey = normalizeOrganizationOwner(collectionOwner);
@@ -1337,7 +1343,7 @@ export function JobsPage(): JSX.Element {
     const folders = new Map<string, number>();
     let general = 0;
     let archive = 0;
-    (jobsQuery.data || []).forEach((job) => {
+    (indexedJobs || []).forEach((job) => {
       const submittedBy =
         resolveSubmittedByLabel(job.job_info.submitted_by) ||
         resolveSubmittedByLabel(job.job_meta?.submitted_by);
@@ -1349,17 +1355,17 @@ export function JobsPage(): JSX.Element {
         archive += 1;
         return;
       }
-      if (aggregateView || !job.organization?.folder_id) general += 1;
+      if ((aggregateView && !TRAINING_ENABLED) || !job.organization?.folder_id) general += 1;
       if (!aggregateView && job.organization?.folder_id) {
         folders.set(job.organization.folder_id, (folders.get(job.organization.folder_id) || 0) + 1);
       }
     });
     return { general, archive, folders };
-  }, [collectionOwner, jobsQuery.data, submittedFilter]);
+  }, [collectionOwner, indexedJobs, sharedWorkspace, submittedFilter]);
 
   const submittedByOptions = useMemo(() => {
     const values = new Set<string>();
-    (jobsQuery.data || []).forEach((job) => {
+    (indexedJobs || []).forEach((job) => {
       const submittedBy =
         resolveSubmittedByLabel(job.job_info.submitted_by) ||
         resolveSubmittedByLabel(job.job_meta?.submitted_by);
@@ -1368,7 +1374,7 @@ export function JobsPage(): JSX.Element {
     if (currentSubmittedFilter) values.add(currentSubmittedFilter);
     if (submittedFilter !== "all") values.add(submittedFilter);
     return Array.from(values).sort((a, b) => a.localeCompare(b));
-  }, [currentSubmittedFilter, jobsQuery.data, submittedFilter]);
+  }, [currentSubmittedFilter, indexedJobs, submittedFilter]);
 
   const availableHosts = hostsQuery.data?.available_hosts || [];
   const availableConfigs = configsQuery.data || [];
@@ -1453,18 +1459,18 @@ export function JobsPage(): JSX.Element {
     deucalionProfile === "gpu" || isGpuLikePartition(runForm.deucalionOptions.partition);
 
   const selectedJob = useMemo(() => {
-    return (jobsQuery.data || []).find((job) => job.job_id === selectedJobId) || null;
-  }, [jobsQuery.data, selectedJobId]);
+    return (indexedJobs || []).find((job) => job.job_id === selectedJobId) || null;
+  }, [indexedJobs, selectedJobId]);
 
   const canRequeueSelected = selectedJob ? canRequeueStatus(selectedJob.status) : false;
   const canStopSelected = selectedJob ? canCancelStatus(selectedJob.status) : false;
   const canFailSelected = selectedJob ? canFailStatus(selectedJob.status) : false;
   const archiveDropBlocked = draggedJobIds.some((jobId) => {
-    const job = (jobsQuery.data || []).find((candidate) => candidate.job_id === jobId);
+    const job = (indexedJobs || []).find((candidate) => candidate.job_id === jobId);
     return !job || !canDeleteJobStatus(job.status);
   });
   const canCleanupQueue = (queueQuery.data?.length || 0) > 0 && (!TRAINING_ENABLED || training.workspace?.actions.includes("control"));
-  const canCleanupJobs = (jobsQuery.data?.length || 0) > 0 && (!TRAINING_ENABLED || training.workspace?.actions.includes("control"));
+  const canCleanupJobs = (indexedJobs?.length || 0) > 0 && (!TRAINING_ENABLED || training.workspace?.actions.includes("control"));
 
   const hostRows = useMemo(() => {
     return Object.entries(hostsQuery.data?.hosts || {}).map(([name, data]) => ({ name, ...data }));
@@ -1502,8 +1508,8 @@ export function JobsPage(): JSX.Element {
   };
 
   const jobsById = useMemo(() => {
-    return new Map((jobsQuery.data || []).map((job) => [job.job_id, job] as const));
-  }, [jobsQuery.data]);
+    return new Map((indexedJobs || []).map((job) => [job.job_id, job] as const));
+  }, [indexedJobs]);
 
   const queueHostOptions = useMemo(() => {
     const values = new Set<string>();
@@ -1586,16 +1592,16 @@ export function JobsPage(): JSX.Element {
   ]);
 
   useEffect(() => {
-    const eligible = new Set((jobsQuery.data || []).filter((job) => isCompletedForResults(job.status)).map((job) => job.job_id));
-    const available = new Set((jobsQuery.data || []).map((job) => job.job_id));
+    const eligible = new Set((indexedJobs || []).filter((job) => isCompletedForResults(job.status)).map((job) => job.job_id));
+    const available = new Set((indexedJobs || []).map((job) => job.job_id));
 
     setCompareSelection((previous) => previous.filter((jobId) => eligible.has(jobId)));
     setOrganizationSelection((previous) => previous.filter((jobId) => available.has(jobId)));
 
-    if (selectedJobId && !(jobsQuery.data || []).some((job) => job.job_id === selectedJobId)) {
+    if (selectedJobId && !available.has(selectedJobId)) {
       setSelectedJobId("");
     }
-  }, [jobsQuery.data, selectedJobId]);
+  }, [indexedJobs, selectedJobId]);
 
   useEffect(() => {
     if (!compareMode && compareSelection.length > 0) {
@@ -1721,7 +1727,7 @@ export function JobsPage(): JSX.Element {
     const additive = event.ctrlKey || event.metaKey;
     const anchorId = organizationSelectionAnchorRef.current;
     if (event.shiftKey && anchorId) {
-      const visibleOwnedIds = filteredJobs.filter(canOrganizeJob).map((candidate) => candidate.job_id);
+      const visibleOwnedIds = visibleJobs.filter(canOrganizeJob).map((candidate) => candidate.job_id);
       const anchorIndex = visibleOwnedIds.indexOf(anchorId);
       const currentIndex = visibleOwnedIds.indexOf(job.job_id);
       if (anchorIndex >= 0 && currentIndex >= 0) {
@@ -1768,14 +1774,14 @@ export function JobsPage(): JSX.Element {
     }, 0);
   }
 
-  function handleCollectionDragOver(event: ReactDragEvent<HTMLButtonElement>, target: JobCollectionView): void {
+  function handleCollectionDragOver(event: ReactDragEvent<HTMLButtonElement>, target: JobCollectionTarget): void {
     if (draggedJobIds.length === 0 || organizeJobsMutation.isPending) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
     setDragOverCollection(target);
   }
 
-  function handleCollectionDrop(event: ReactDragEvent<HTMLButtonElement>, target: JobCollectionView): void {
+  function handleCollectionDrop(event: ReactDragEvent<HTMLButtonElement>, target: JobCollectionTarget): void {
     event.preventDefault();
     let jobIds = draggedJobIds;
     try {
@@ -1868,18 +1874,11 @@ export function JobsPage(): JSX.Element {
     setRefreshingVisual(true);
     try {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["jobs"], refetchType: "active" }),
-        queryClient.invalidateQueries({ queryKey: ["queue"], refetchType: "active" }),
-        queryClient.invalidateQueries({ queryKey: ["hosts"], refetchType: "active" }),
-        queryClient.invalidateQueries({ queryKey: ["configs"], refetchType: "active" }),
-        queryClient.invalidateQueries({ queryKey: ["job-images"], refetchType: "active" })
-      ]);
-      await Promise.all([
-        jobsQuery.refetch(),
-        queueQuery.refetch(),
-        hostsQuery.refetch(),
-        configsQuery.refetch(),
-        jobImagesQuery.refetch(),
+        jobsQuery.refetch({ cancelRefetch: false }),
+        queueQuery.refetch({ cancelRefetch: false }),
+        hostsQuery.refetch({ cancelRefetch: false }),
+        ...(runOpen || !TRAINING_ENABLED ? [configsQuery.refetch({ cancelRefetch: false })] : []),
+        ...(runOpen ? [jobImagesQuery.refetch({ cancelRefetch: false })] : []),
         new Promise((resolve) => window.setTimeout(resolve, 1200))
       ]);
     } finally {
@@ -2316,7 +2315,7 @@ export function JobsPage(): JSX.Element {
                 <small>{collectionCounts.general}</small>
               </button>
               {visibleFolders.map((folder) => {
-                const view: JobCollectionView = `folder:${folder.folder_id}`;
+                const view: JobCollectionTarget = `folder:${folder.folder_id}`;
                 return (
                   <button
                     key={folder.folder_id}
@@ -2344,6 +2343,13 @@ export function JobsPage(): JSX.Element {
                 <Archive size={15} />
                 <span>Archive</span>
                 <small>{collectionCounts.archive}</small>
+              </button>
+              <button
+                type="button"
+                className={`jobs-collection-tab${collectionView === "all" ? " is-active" : ""}`}
+                onClick={() => setCollectionView("all")}
+              >
+                All jobs
               </button>
             </div>
             <div className="jobs-collection-actions">
@@ -2473,7 +2479,9 @@ export function JobsPage(): JSX.Element {
                   </option>
                 ))}
               </select>
-              <div className="jobs-query-count">{filteredJobs.length} jobs</div>
+              <div className="jobs-query-count" aria-live="polite">
+                {jobsWindow.hasMore ? `${visibleJobs.length} of ${filteredJobs.length} jobs` : `${filteredJobs.length} jobs`}
+              </div>
             </div>
           </div>
 
@@ -2521,13 +2529,13 @@ export function JobsPage(): JSX.Element {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredJobs.map((job) => {
+                  {visibleJobs.map((job) => {
                     const organizationSelected = organizationSelection.includes(job.job_id);
                     const selected = organizationSelected || selectedJobId === job.job_id;
                     const progressInfo = progressMap.get(job.job_id);
-                    const progress = progressInfo?.percent ?? null;
-                    const displayStatus = resolveDisplayJobStatus(job.status, progress);
                     const isCompleted = isCompletedForResults(job.status);
+                    const progress = isCompleted ? 100 : progressInfo?.percent ?? null;
+                    const displayStatus = resolveDisplayJobStatus(job.status, progress);
                     const canStopJob = canCancelStatus(job.status);
                     const canDeleteJob = canDeleteJobStatus(job.status);
                     const canRecoverResults = canRecoverUnionResults(job);
@@ -2800,6 +2808,14 @@ export function JobsPage(): JSX.Element {
               </table>
             </div>
           )}
+
+          {jobsWindow.hasError ? (
+            <Button variant="secondary" onClick={jobsWindow.retry}>Retry loading job details</Button>
+          ) : collectionView === "all" ? (
+            jobsWindow.loading && <small role="status">Loading job details…</small>
+          ) : jobsWindow.hasMore ? (
+            <Button variant="secondary" onClick={jobsWindow.loadMore} disabled={jobsWindow.loading}>Load more</Button>
+          ) : null}
 
           {compareMode ? (
             <section className="jobs-compare-bar">

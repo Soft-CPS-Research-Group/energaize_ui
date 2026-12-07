@@ -1,31 +1,26 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { FileWarning, Search } from "lucide-react";
-import { listJobs, listJobsInitialData } from "../api/trainingApi";
 import { EVChargingLoader } from "../components/ui/EVChargingLoader";
 import { useApiFeedback } from "../hooks/useApiFeedback";
 import { useJobLogsPolling } from "../hooks/useJobLogsPolling";
+import { useJobsIndex } from "../hooks/useJobsIndex";
 import { EmptyState } from "../components/ui/EmptyState";
 import { PageHeader } from "../components/ui/PageHeader";
-import { JOB_POLL_MS, LOGS_POLL_MS } from "../constants";
+import { LOGS_POLL_MS } from "../constants";
 
 export function LogsPage(): JSX.Element {
   const { notifyError } = useApiFeedback();
   const [selectedJobId, setSelectedJobId] = useState<string>("");
   const [search, setSearch] = useState("");
 
-  const jobsQuery = useQuery({
-    queryKey: ["jobs", "for-logs"],
-    queryFn: listJobs,
-    initialData: listJobsInitialData,
-    refetchInterval: JOB_POLL_MS
-  });
+  const jobsQuery = useJobsIndex();
+  const jobs = jobsQuery.data?.items;
 
   useEffect(() => {
-    if (!selectedJobId && jobsQuery.data && jobsQuery.data.length > 0) {
-      setSelectedJobId(jobsQuery.data[0].job_id);
+    if (!jobs?.some((job) => job.job_id === selectedJobId)) {
+      setSelectedJobId(jobs?.[0]?.job_id || "");
     }
-  }, [jobsQuery.data, selectedJobId]);
+  }, [jobs, selectedJobId]);
 
   const logsQuery = useJobLogsPolling(selectedJobId, {
     enabled: Boolean(selectedJobId),
@@ -59,7 +54,7 @@ export function LogsPage(): JSX.Element {
 
       <section className="toolbar">
         <select aria-label="Select job" value={selectedJobId} onChange={(event) => setSelectedJobId(event.target.value)}>
-          {jobsQuery.data?.map((job) => (
+          {jobs?.map((job) => (
             <option key={job.job_id} value={job.job_id}>
               {String(job.job_info?.job_name || job.job_meta?.job_name || job.job_id)} — {job.status}
             </option>

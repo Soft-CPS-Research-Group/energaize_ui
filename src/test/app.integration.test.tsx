@@ -657,13 +657,25 @@ describe("App integration", () => {
     expect(screen.getByText(/^GPU wait 2m 0s · GPU started /)).toBeInTheDocument();
   }, 12000);
 
-  it("shows a completed job without waiting for optional results or scanning its files", async () => {
+  it("loads the overview separately from results and opens the file index on demand", async () => {
     seedAiSession();
     let releaseResult!: () => void;
     const pending = new Promise<void>(resolve => { releaseResult = resolve; });
+    let releaseStatus!: () => void;
+    const pendingStatus = new Promise<void>(resolve => { releaseStatus = resolve; });
+    let infoRequests = 0;
     let resultRequests = 0;
     let indexRequests = 0;
+    let auxiliaryRequests = 0;
     server.use(
+      http.get(`${JOB_ORCHESTRATOR_API_URL}/status/job-completed-001`, async () => {
+        await pendingStatus;
+        return HttpResponse.json({ job_id: "job-completed-001", status: "finished" });
+      }),
+      http.get(`${JOB_ORCHESTRATOR_API_URL}/job-info/job-completed-001`, () => {
+        infoRequests++;
+        return HttpResponse.json({ job_name: "Completed example" });
+      }),
       http.get(`${JOB_ORCHESTRATOR_API_URL}/result/job-completed-001`, async () => {
         resultRequests++;
         await pending;
@@ -672,18 +684,30 @@ describe("App integration", () => {
       http.post(`${JOB_ORCHESTRATOR_API_URL}/simulation-data/index`, () => {
         indexRequests++;
         return HttpResponse.json({ files: [] });
-      })
+      }),
+      http.get(`${JOB_ORCHESTRATOR_API_URL}/experiment-configs`, () => {
+        auxiliaryRequests++;
+        return HttpResponse.json([]);
+      }),
+      http.get(`${JOB_ORCHESTRATOR_API_URL}/progress/job-completed-001`, () => {
+        auxiliaryRequests++;
+        return HttpResponse.json({ progress_pct: 100 });
+      }),
     );
     try {
       renderApp("/app/ai/jobs/job-completed-001");
+      await waitFor(() => expect(infoRequests).toBe(1));
+      releaseStatus();
       expect(await screen.findByRole("button", { name: "Open Logs" })).toBeInTheDocument();
-      await waitFor(() => expect(resultRequests).toBe(1));
+      expect(resultRequests).toBe(0);
       expect(indexRequests).toBe(0);
+      expect(auxiliaryRequests).toBe(0);
       await userEvent.setup().click(screen.getByRole("button", { name: "Timeseries" }));
       expect(await screen.findByText("Loading simulation index...")).toBeInTheDocument();
+      await waitFor(() => expect(resultRequests).toBe(1));
       expect(screen.queryByText("No simulation data files")).not.toBeInTheDocument();
     } finally {
-      await act(async () => { releaseResult(); await pending; });
+      await act(async () => { releaseStatus(); releaseResult(); await pending; });
     }
   });
 
@@ -811,12 +835,14 @@ describe("App integration", () => {
     expect(indexRequests).toBe(1);
   });
 
-  it.each(["finished", "failed", "canceled"])("updates an open job detail to %s and refreshes its result", async terminal => {
+  it.each(["finished", "failed", "canceled"])("refreshes the overview when a job reaches %s", async terminal => {
     seedAiSession();
     let status = "running";
     const resultStates: string[] = [];
     server.use(
       http.get(`${JOB_ORCHESTRATOR_API_URL}/status/lifecycle-test`, () => HttpResponse.json({ job_id: "lifecycle-test", status })),
+      http.get(`${JOB_ORCHESTRATOR_API_URL}/job-info/lifecycle-test`, () =>
+        HttpResponse.json({ job_id: "lifecycle-test", job_name: `Metadata: ${status}` })),
       http.get(`${JOB_ORCHESTRATOR_API_URL}/result/lifecycle-test`, () => {
         resultStates.push(status);
         return HttpResponse.json({ status });
@@ -824,9 +850,15 @@ describe("App integration", () => {
     );
     renderApp("/app/ai/jobs/lifecycle-test");
     expect((await screen.findAllByText("running")).length).toBeGreaterThan(0);
+    expect(await screen.findByText("Metadata: running")).toBeInTheDocument();
     status = terminal;
     await waitFor(() => expect(screen.getAllByText(terminal).length).toBeGreaterThan(0), { timeout: 7500 });
-    await waitFor(() => expect(resultStates).toContain(terminal));
+    expect(await screen.findByText(`Metadata: ${terminal}`)).toBeInTheDocument();
+    expect(resultStates).toEqual([]);
+    if (terminal === "finished") {
+      await userEvent.setup().click(screen.getByRole("button", { name: "KPIs" }));
+      await waitFor(() => expect(resultStates).toEqual(["finished"]));
+    }
   }, 12000);
 
   it("keeps email notification metadata out of the jobs table and shows it in job details", async () => {

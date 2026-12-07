@@ -1,7 +1,7 @@
 import { TimeseriesPlot } from "../../components/charts/TimeseriesPlot";
 import { JobProvenance } from "../../components/training/JobProvenance";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   ArrowLeft,
@@ -49,7 +49,8 @@ import {
   getJobStatus,
   listExperimentConfigs
 } from "../../api/trainingApi";
-import { LOGS_POLL_MS } from "../../constants";
+import { TRAINING_ENABLED } from "../../api/trainingContext";
+import { JOB_PROGRESS_POLL_MS, LOGS_POLL_MS } from "../../constants";
 import { useJobLogsPolling } from "../../hooks/useJobLogsPolling";
 import { Button } from "../../components/ui/Button";
 import { EVChargingLoader } from "../../components/ui/EVChargingLoader";
@@ -144,6 +145,8 @@ import { DayPicker } from "react-day-picker";
 
 const DETAIL_TABS = ["overview", "timeseries", "kpis", "deploy"] as const;
 type DetailTab = (typeof DETAIL_TABS)[number];
+const TERMINAL_STATUSES = new Set(["finished", "completed", "failed", "canceled", "cancelled", "stopped"]);
+const JOB_STATUS_POLL_MS = 5000;
 type TimePreset = TimeseriesPreset;
 type CustomRangeSource = "zoom" | "picker" | null;
 
@@ -2405,42 +2408,53 @@ export function JobDetailPage(): JSX.Element {
   const [configPreviewLabel, setConfigPreviewLabel] = useState("");
   const [configPreviewMode, setConfigPreviewMode] = useState<"base" | "resolved">("base");
   const [configPreviewJobId, setConfigPreviewJobId] = useState("");
+  const queryClient = useQueryClient();
+  const previousStatus = useRef<{ jobId: string; status: string }>();
 
   const statusQuery = useQuery({
     queryKey: ["job-status", jobId],
-    queryFn: () => getJobStatus(jobId),
+    queryFn: ({ signal }) => getJobStatus(jobId, signal),
     enabled: Boolean(jobId),
-    refetchInterval: query => ["finished", "completed", "failed", "canceled", "cancelled", "stopped"].includes(query.state.data?.status || "") ? false : LOGS_POLL_MS
+    refetchInterval: (query) => TERMINAL_STATUSES.has(query.state.data?.status || "") ? false : JOB_STATUS_POLL_MS
   });
-  const jobPollingInterval = ["finished", "completed", "failed", "canceled", "cancelled", "stopped"].includes(statusQuery.data?.status || "") ? false : LOGS_POLL_MS;
+  const status = statusQuery.data?.status || "unknown";
+  const isCompleted = isCompletedForResults(status);
+  const detailPollInterval = TERMINAL_STATUSES.has(status) ? false : JOB_PROGRESS_POLL_MS;
 
   const infoQuery = useQuery({
-    queryKey: ["job-info", jobId, statusQuery.data?.status],
-    queryFn: () => getJobInfo(jobId),
-    enabled: Boolean(jobId && statusQuery.isSuccess),
-    refetchInterval: jobPollingInterval
+    queryKey: ["job-info", jobId],
+    queryFn: ({ signal }) => getJobInfo(jobId, signal),
+    enabled: Boolean(jobId),
+    staleTime: JOB_PROGRESS_POLL_MS,
+    refetchInterval: detailPollInterval
   });
+  const refetchInfo = infoQuery.refetch;
+  useEffect(() => {
+    if (!statusQuery.data) return;
+    const previous = previousStatus.current;
+    previousStatus.current = { jobId, status };
+    if (previous?.jobId === jobId && previous.status !== status) {
+      void refetchInfo();
+    }
+  }, [jobId, statusQuery.data, status, refetchInfo]);
 
   const progressQuery = useQuery({
-    queryKey: ["job-progress", jobId, statusQuery.data?.status],
-    queryFn: () => getJobProgress(jobId),
-    enabled: Boolean(jobId && statusQuery.isSuccess),
-    refetchInterval: jobPollingInterval
+    queryKey: ["job-progress", jobId, status],
+    queryFn: ({ signal }) => getJobProgress(jobId, signal),
+    enabled: Boolean(jobId && statusQuery.isSuccess && !isCompleted && activeTab === "overview"),
+    staleTime: JOB_PROGRESS_POLL_MS,
+    refetchInterval: detailPollInterval
   });
 
   const resultQuery = useQuery({
-    queryKey: ["job-result", jobId, statusQuery.data?.status],
-    queryFn: () => getJobResult(jobId),
-    enabled: Boolean(jobId && statusQuery.isSuccess)
-  });
-
-  const configsQuery = useQuery({
-    queryKey: ["configs"],
-    queryFn: listExperimentConfigs
+    queryKey: ["job-result", jobId, status],
+    queryFn: ({ signal }) => getJobResult(jobId, signal),
+    enabled: Boolean(jobId && isCompleted && activeTab !== "overview"),
+    staleTime: JOB_PROGRESS_POLL_MS
   });
 
   const overviewLogs = useJobLogsPolling(jobId, {
-    enabled: Boolean(overviewLogsOpen && jobId),
+    enabled: Boolean(activeTab === "overview" && overviewLogsOpen && jobId),
     pollMs: LOGS_POLL_MS,
     tailLines: 300
   });
@@ -2453,7 +2467,13 @@ export function JobDetailPage(): JSX.Element {
         return payload.yaml_content;
       }
 
-      const payload = await getExperimentConfig(configPreviewTarget);
+      const baseName = resolveConfigLabel(configPreviewTarget);
+      const availableConfigs = TRAINING_ENABLED ? [] : await queryClient.ensureQueryData({
+        queryKey: ["configs"],
+        queryFn: listExperimentConfigs
+      }).catch(() => []);
+      const name = availableConfigs.find((item) => item === configPreviewTarget || item === baseName) || baseName;
+      const payload = await getExperimentConfig(name);
       return payload.yaml_content;
     },
     enabled: Boolean(
@@ -2481,8 +2501,6 @@ export function JobDetailPage(): JSX.Element {
     }
   }, [activeTab]);
 
-  const status = statusQuery.data?.status || "unknown";
-  const isCompleted = isCompletedForResults(status);
   const simulationDataAvailable = findSimulationDataAvailable(resultQuery.data);
   const simulationDataDir = useMemo(() => findSimulationDataDir(resultQuery.data), [resultQuery.data]);
   const simulationDataSessionDefault = useMemo(
@@ -3630,7 +3648,8 @@ export function JobDetailPage(): JSX.Element {
   const finishedAt = infoQuery.data?.finished_at ?? readDateLikeFrom(detailsRecord, ["finished_at", "ended_at"]);
   const queuedAt = infoQuery.data?.queued_at ?? readDateLikeFrom(detailsRecord, ["queued_at", "slurm_submit_time"]);
   const progressPercent = useMemo(() => {
-    const payload = progressQuery.data as Record<string, unknown> | undefined;
+    if (isCompleted) return 100;
+    const payload = progressQuery.data;
     if (!payload) return null;
     const candidates: Array<[string, unknown]> = [
       ["progress_pct", payload.progress_pct],
@@ -3663,7 +3682,7 @@ export function JobDetailPage(): JSX.Element {
       }
     }
     return null;
-  }, [progressQuery.data]);
+  }, [isCompleted, progressQuery.data]);
   const displayStatus = resolveDisplayJobStatus(status, progressPercent);
 
   function toggleKpiDrilldown(): void {
@@ -3721,7 +3740,6 @@ export function JobDetailPage(): JSX.Element {
         ? "0"
         : "-";
   const canOpenResolvedConfig = Boolean(jobId && resolvedConfigAvailable);
-  const availableConfigs = configsQuery.data || [];
   const resultStorage = infoQuery.data?.result_storage;
   const storageCategories = resultStorage?.installed?.categories || {};
 
@@ -3751,11 +3769,8 @@ export function JobDetailPage(): JSX.Element {
   }
 
   function openBaseConfigPreview(configPath: string): void {
-    const normalized = configPath.split(/[\\/]/).filter(Boolean);
-    const baseName = normalized[normalized.length - 1] || configPath;
-    const resolvedName = availableConfigs.find((item) => item === configPath || item === baseName) || baseName;
     setConfigPreviewLabel(resolveConfigLabel(configPath));
-    setConfigPreviewTarget(resolvedName);
+    setConfigPreviewTarget(configPath);
     setConfigPreviewMode("base");
     setConfigPreviewJobId("");
     setConfigPreviewOpen(true);
