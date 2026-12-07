@@ -50,7 +50,6 @@ import {
   getJobProgress,
   getJobResolvedConfig,
   listExperimentConfigs,
-  listHosts,
   listJobImageVersions,
   listJobFolders,
   listQueue,
@@ -67,7 +66,7 @@ import {
   runSimulation,
   type RunSimulationPayload
 } from "../../api/trainingApi";
-import { HOSTS_POLL_MS, JOB_LIST_POLL_MS, JOB_PROGRESS_POLL_MS, LOGS_POLL_MS } from "../../constants";
+import { JOB_LIST_POLL_MS, JOB_PROGRESS_POLL_MS, LOGS_POLL_MS } from "../../constants";
 import { Button } from "../../components/ui/Button";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { EVChargingLoader } from "../../components/ui/EVChargingLoader";
@@ -79,6 +78,7 @@ import { useJobLogsPolling } from "../../hooks/useJobLogsPolling";
 import { useJobsIndex } from "../../hooks/useJobsIndex";
 import { useJobsListWindow } from "../../hooks/useJobsListWindow";
 import { useJobStatusNotifications } from "../../hooks/useJobStatusNotifications";
+import { useTrainingHosts } from "../../hooks/useTrainingHosts";
 import type { HostInfo, JobFolder, JobItem, QueueItem, QueuedStartEstimate } from "../../types";
 import { resolveHostCapacitySummary } from "../../utils/hostCapacity";
 import { inferBudgetAccountKind } from "../../utils/hostBudget";
@@ -894,17 +894,13 @@ export function JobsPage(): JSX.Element {
     networkMode: "always"
   });
 
-  const hostsQuery = useQuery({
-    queryKey: ["hosts"],
-    queryFn: listHosts,
-    staleTime: HOSTS_POLL_MS,
-    refetchInterval: HOSTS_POLL_MS,
-    networkMode: "always"
-  });
+  const hostsQuery = useTrainingHosts();
 
   const queueQuery = useQuery({
     queryKey: ["queue"],
     queryFn: listQueue,
+    // Older Training versions scan the job catalogue again when serving the queue.
+    enabled: !TRAINING_ENABLED || jobsQuery.isFetched,
     refetchInterval: JOB_LIST_POLL_MS,
     networkMode: "always"
   });
@@ -1180,7 +1176,7 @@ export function JobsPage(): JSX.Element {
         }, 90_000);
       }
       notifyInfo("Union authentication started", "Waiting for the secure Union sign-in link.");
-      queryClient.invalidateQueries({ queryKey: ["hosts"] });
+      void hostsQuery.refetch();
     },
     onError: (error) => {
       resetUnionAuthAttempt(true);
@@ -2890,7 +2886,7 @@ export function JobsPage(): JSX.Element {
             <header className="jobs-queue-header">
               <div className="jobs-queue-header-main">
                 <h2>Queue</h2>
-                <span className="queue-count-pill">{queueQuery.data?.length || 0}</span>
+                {queueQuery.data ? <span className="queue-count-pill">{queueQuery.data.length}</span> : null}
               </div>
               {canCleanupQueue ? (
                 <Button
@@ -2988,9 +2984,9 @@ export function JobsPage(): JSX.Element {
               {filteredQueueEntries.length === 0 ? (
                 <li className="queue-empty">
                   <small>
-                    {queueQuery.data && queueQuery.data.length > 0
-                      ? "No queue entries match the selected host."
-                      : "Queue is empty. New jobs will appear here."}
+                    {queueQuery.isPending ? "Loading queue…" : queueQuery.isError ? queueQuery.error.message
+                      : queueQuery.data.length > 0 ? "No queue entries match the selected host."
+                        : "Queue is empty. New jobs will appear here."}
                   </small>
                 </li>
               ) : null}

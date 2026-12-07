@@ -1,12 +1,10 @@
 import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Cpu, RefreshCcw, Server, TriangleAlert } from "lucide-react";
-import { listHosts } from "../../api/trainingApi";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { PageHeader } from "../../components/ui/PageHeader";
-import { HOSTS_POLL_MS } from "../../constants";
 import { useJobsIndex } from "../../hooks/useJobsIndex";
+import { useTrainingHosts } from "../../hooks/useTrainingHosts";
 import type { HostInfo } from "../../types";
 import { resolveHostCapacitySummary } from "../../utils/hostCapacity";
 import { inferBudgetAccountKind } from "../../utils/hostBudget";
@@ -61,12 +59,7 @@ function currentHostJob(host: HostInfo) {
 export function HostsPage(): JSX.Element {
   const { session } = useAuth();
   const isTiago = session?.email.trim().toLowerCase() === "tiago.fonseca@energaize.io";
-  const hostsQuery = useQuery({
-    queryKey: ["hosts"],
-    queryFn: listHosts,
-    staleTime: HOSTS_POLL_MS,
-    refetchInterval: HOSTS_POLL_MS
-  });
+  const hostsQuery = useTrainingHosts();
   const rows = useMemo(() => {
     return Object.entries(hostsQuery.data?.hosts || {}).map(([name, data]) => ({ name, ...data }));
   }, [hostsQuery.data?.hosts]);

@@ -1,7 +1,7 @@
-import { TrainingWorkspaceGate } from '../../contexts/TrainingWorkspaceContext';
+import { TRAINING_ENABLED } from '../../api/trainingContext';
+import { TrainingWorkspaceGate, useTrainingWorkspace } from '../../contexts/TrainingWorkspaceContext';
 import { motion, useReducedMotion } from "framer-motion";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Outlet, useLocation } from "react-router-dom";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
@@ -13,8 +13,7 @@ import CommunityList from "../community-tree/CommunityList";
 import { InstitutionalDock } from "./InstitutionalDock";
 import { TopBar } from "./TopBar";
 import { ToastStack } from "./ToastStack";
-import { listHosts } from "../../api/trainingApi";
-import { HOSTS_POLL_MS } from "../../constants";
+import { useTrainingHosts } from "../../hooks/useTrainingHosts";
 import GraphicsView from "../../pages/community/Dashboard/GraphicsView";
 import type { EnergyCommunity } from "../../models/energy.model";
 import type { SelectedEquipment } from "../../models/energy.selectedEquipment";
@@ -35,6 +34,7 @@ export function AppShell({
   const location = useLocation();
   const reducedMotion = useReducedMotion();
   const { session } = useAuth();
+  const { workspace } = useTrainingWorkspace();
   const { activeCommunity, pushNotification } = useUI();
   const unionAuthNoticeRef = useRef<string | null>(null);
   const isTiago = session?.email.trim().toLowerCase() === "tiago.fonseca@energaize.io";
@@ -52,12 +52,8 @@ export function AppShell({
   }, [usesCeramicShell]);
   const [showAssetTree, setShowAssetTree] = useState(true);
 
-  const hostsQuery = useQuery({
-    queryKey: ["hosts"],
-    queryFn: listHosts,
-    refetchInterval: HOSTS_POLL_MS,
-    enabled: isTiago
-  });
+  const jobsPage = location.pathname.replace(/\/$/, "") === "/app/ai/jobs";
+  const hostsQuery = useTrainingHosts(isTiago && !jobsPage && (!TRAINING_ENABLED || Boolean(workspace)));
 
   useEffect(() => {
     if (!isTiago) return;

@@ -565,8 +565,8 @@ export async function listQueue(): Promise<QueueItem[]> {
   return jobOrchestratorHttp<QueueItem[]>("/queue");
 }
 
-export async function listHosts(): Promise<HostsPayload> {
-  return jobOrchestratorHttp<HostsPayload>("/hosts");
+export async function listHosts(workspaceId?: string, signal?: AbortSignal): Promise<HostsPayload> {
+  return jobOrchestratorHttp<HostsPayload>("/hosts", { signal }, { workspaceId });
 }
 
 export async function authenticateWorker(workerId: string): Promise<WorkerAuthenticationResponse> {

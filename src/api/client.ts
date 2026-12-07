@@ -100,12 +100,12 @@ export async function http<T>(
 export async function jobOrchestratorHttp<T>(
   path: string,
   init?: RequestInit,
-  options?: { responseType?: "json" | "text" | "blob" }
+  options?: { responseType?: "json" | "text" | "blob"; workspaceId?: string }
 ): Promise<T> {
   if (TRAINING_ENABLED) {
     const headers = new Headers(init?.headers);
     headers.set("Authorization", trainingHeaders().Authorization);
-    return request<T>(TRAINING_API, trainingScopeUrl("/bridge" + path), {...init, headers}, options);
+    return request<T>(TRAINING_API, trainingScopeUrl("/bridge" + path, options?.workspaceId), {...init, headers}, options);
   }
   return request<T>(JOB_ORCHESTRATOR_API_URL, path, init, options);
 }

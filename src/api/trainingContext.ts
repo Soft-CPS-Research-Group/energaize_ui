@@ -10,7 +10,7 @@ export function trainingSession(): { email?: string; name?: string; training_tok
   catch { return {}; }
 }
 export function trainingWorkspaceId(): string { return localStorage.getItem(TRAINING_WORKSPACE_KEY) || 'laboratory'; }
-export function trainingScopeUrl(path = ''): string { return `/api/training/workspaces/${encodeURIComponent(trainingWorkspaceId())}${path}`; }
+export function trainingScopeUrl(path = '', workspaceId = trainingWorkspaceId()): string { return `/api/training/workspaces/${encodeURIComponent(workspaceId)}${path}`; }
 export function trainingHeaders(): Record<string, string> { return { Authorization: `Bearer ${trainingSession().training_token || ''}` }; }
 export async function trainingRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);

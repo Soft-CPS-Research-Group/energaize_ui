@@ -4,7 +4,9 @@ import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 import { listJobsIndex } from "../../api/trainingApi";
 import { AuthProvider } from "../../contexts/AuthContext";
+import { TrainingWorkspaceProvider } from "../../contexts/TrainingWorkspaceContext";
 import { UIProvider } from "../../contexts/UIContext";
+import { useTrainingHosts } from "../../hooks/useTrainingHosts";
 import { JobsPage } from "./JobsPage";
 
 vi.hoisted(() => vi.resetModules());
@@ -46,11 +48,17 @@ it("reuses unchanged jobs and merges changed or removed jobs by index revision",
 
 function renderJobs(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const scopedClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
     <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <QueryClientProvider client={client}>
         <AuthProvider initialSession={Promise.resolve(null)}>
-          <UIProvider><JobsPage /></UIProvider>
+          <TrainingWorkspaceProvider>
+            <ShellHostObserver />
+            <QueryClientProvider client={scopedClient}>
+              <UIProvider><JobsPage /></UIProvider>
+            </QueryClientProvider>
+          </TrainingWorkspaceProvider>
         </AuthProvider>
       </QueryClientProvider>
     </MemoryRouter>
@@ -58,11 +66,19 @@ function renderJobs(path: string) {
   return () => {
     view.unmount();
     client.clear();
+    scopedClient.clear();
     vi.unstubAllGlobals();
   };
 }
 
+function ShellHostObserver() {
+  const { data } = useTrainingHosts();
+  return <output aria-label="Shell hosts">{data?.available_hosts.join(", ")}</output>;
+}
+
 it("loads jobs and hosts separately, polls visible active jobs, and only opens logs on request", async () => {
+  let releaseJobs!: () => void;
+  const holdJobs = new Promise<void>((resolve) => { releaseJobs = resolve; });
   let releaseHosts!: () => void;
   const holdHosts = new Promise<void>((resolve) => { releaseHosts = resolve; });
   const jobs = [
@@ -74,6 +90,7 @@ it("loads jobs and hosts separately, polls visible active jobs, and only opens l
   let logsSignal: AbortSignal | undefined;
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === bridge + "/jobs?view=index") {
+      await holdJobs;
       return Response.json({ items: jobs, supports_batches: true });
     }
     if (url === bridge + "/jobs?job_ids=done%2Cqueued%2Crunning") {
@@ -99,6 +116,11 @@ it("loads jobs and hosts separately, polls visible active jobs, and only opens l
   vi.stubGlobal("fetch", fetch);
   const cleanup = renderJobs("/app/ai/jobs?q=Example");
   try {
+    await waitFor(() => expect(fetch.mock.calls.map(([url]) => url.replace(bridge, "")).sort()).toEqual(
+      ["/hosts", "/jobs?view=index"]
+    ));
+    expect(screen.getByText("Loading queue…")).toBeInTheDocument();
+    releaseJobs();
     const finished = await screen.findByRole("row", { name: /Example finished/ });
     expect(within(finished).getByText("100%")).toBeInTheDocument();
     const running = screen.getByRole("row", { name: /Example running/ });
@@ -109,6 +131,7 @@ it("loads jobs and hosts separately, polls visible active jobs, and only opens l
     );
     releaseHosts();
     expect(await screen.findByTitle("Open details for server")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Shell hosts" })).toHaveTextContent("server");
     fireEvent.click(screen.getByRole("button", { name: "Open logs for running" }));
     await waitFor(() => expect(logsSignal?.aborted).toBe(false));
     const dialog = screen.getByRole("dialog");
@@ -116,6 +139,7 @@ it("loads jobs and hosts separately, polls visible active jobs, and only opens l
     expect(logsSignal?.aborted).toBe(true);
     expect(fetch.mock.calls.some(([url]) => url.includes("/file-logs/"))).toBe(false);
   } finally {
+    releaseJobs();
     releaseHosts();
     cleanup();
   }
