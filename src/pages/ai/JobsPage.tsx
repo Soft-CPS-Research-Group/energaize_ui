@@ -854,6 +854,7 @@ export function JobsPage(): JSX.Element {
   const [dispatchDetailsTarget, setDispatchDetailsTarget] = useState<JobItem | null>(null);
   const [hostDetailsTarget, setHostDetailsTarget] = useState<{ name: string; data: HostInfo } | null>(null);
   const [hostDetailsOpen, setHostDetailsOpen] = useState(false);
+  const [hostTelemetryOpen, setHostTelemetryOpen] = useState(false);
   const [adminConfirm, setAdminConfirm] = useState<AdminConfirmState | null>(null);
   const [deleteJobTarget, setDeleteJobTarget] = useState<string | null>(null);
   const logsPreRef = useRef<HTMLPreElement | null>(null);
@@ -3601,6 +3602,7 @@ export function JobsPage(): JSX.Element {
         onClose={() => {
           setHostDetailsOpen(false);
           setHostDetailsTarget(null);
+          setHostTelemetryOpen(false);
         }}
         width="md"
       >
@@ -3692,6 +3694,7 @@ export function JobsPage(): JSX.Element {
                         (typeof unionAuth?.last_verified_at === "number" || typeof unionAuth?.last_verified_at === "string") ? (
                           <small>Last verified: {formatDateTime(unionAuth.last_verified_at)}</small>
                         ) : null}
+                        <strong className="union-host-capacity">{capacitySummary.label}</strong>
                       </div>
                     </div>
                     <div className="union-auth-actions">
@@ -3739,6 +3742,7 @@ export function JobsPage(): JSX.Element {
                     : "-"}
                 </dd>
               </div>
+              {!isUnionHost && <>
               <div>
                 <dt>Current job</dt>
                 <dd>
@@ -3772,6 +3776,7 @@ export function JobsPage(): JSX.Element {
                   {capacitySummary.label}
                 </dd>
               </div>
+              </>}
               <div>
                 <dt>Last terminal job</dt>
                 <dd>
@@ -3797,7 +3802,7 @@ export function JobsPage(): JSX.Element {
 
             {activeJobs.length > 0 ? (
               <section className="host-active-jobs-section">
-                <h4>Active jobs</h4>
+                <h4>Active jobs ({activeJobs.length})</h4>
                 <div className="host-active-jobs-list">
                   {activeJobs.map((entry) => {
                     const profile = inferComputeProfile(entry);
@@ -3885,10 +3890,10 @@ export function JobsPage(): JSX.Element {
               </section>
             ) : null}
 
-            <section>
-              <h4>Raw telemetry</h4>
-              <pre className="json-view compact">{JSON.stringify(hostDetailsTarget.data.info || {}, null, 2)}</pre>
-            </section>
+            <details className="host-diagnostics" onToggle={(event) => setHostTelemetryOpen(event.currentTarget.open)}>
+              <summary>Raw telemetry</summary>
+              {hostTelemetryOpen && <pre className="json-view compact">{JSON.stringify(hostDetailsTarget.data.info || {}, null, 2)}</pre>}
+            </details>
           </section>
             );
           })()

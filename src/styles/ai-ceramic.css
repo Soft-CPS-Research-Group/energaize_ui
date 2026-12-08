@@ -373,6 +373,28 @@ body[data-workspace="ai"] .job-overview-jobid { font-size: 10px; margin-top: 4px
 body[data-workspace="ai"] .job-overview-hero-status { flex: 0 0 auto; gap: 8px; }
 body[data-workspace="ai"] .job-overview-hero-actions .btn { padding: 7px 10px; font-size: 11px; }
 body[data-workspace="ai"] .job-overview-metrics { padding: 14px 0; border-top: 0; }
+.job-results-overview {
+  display: grid;
+  gap: 12px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+.job-results-header, .job-results-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.job-results-header { justify-content: space-between; }
+.job-results-header h3, .job-results-overview p { margin: 0; }
+.job-results-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 12px;
+  margin: 0;
+}
+.job-results-summary dt { color: var(--text-soft); }
+.job-results-summary dd { margin: 4px 0 0; font-weight: 600; }
 body[data-workspace="ai"] .job-overview-metric { gap: 7px; align-content: start; min-width: 0; }
 body[data-workspace="ai"] .job-overview-metric strong { font-size: 16px; overflow-wrap: anywhere; }
 body[data-workspace="ai"] .job-overview-metric small { font-size: 11px; }

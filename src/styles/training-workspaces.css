@@ -112,3 +112,11 @@
   .dataset-step-content { animation: dataset-step-enter .18s ease-out; }
   @keyframes dataset-step-enter { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 }
+.dataset-coverage {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  min-width: 0;
+}
+.dataset-coverage p { margin: 0; }
+.dataset-coverage [role="status"] { width: 100%; }

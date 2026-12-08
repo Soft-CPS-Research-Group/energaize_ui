@@ -2401,6 +2401,7 @@ export function JobDetailPage(): JSX.Element {
   const [deployActionError, setDeployActionError] = useState<string | null>(null);
   const [deployDownloadBusyKey, setDeployDownloadBusyKey] = useState<string | null>(null);
   const [overviewLogsOpen, setOverviewLogsOpen] = useState(false);
+  const [overviewKpiJobId, setOverviewKpiJobId] = useState<string | null>(null);
   const [overviewLogsDownloading, setOverviewLogsDownloading] = useState(false);
   const [overviewLogsDownloadError, setOverviewLogsDownloadError] = useState<string | null>(null);
   const [configPreviewOpen, setConfigPreviewOpen] = useState(false);
@@ -2419,6 +2420,8 @@ export function JobDetailPage(): JSX.Element {
   });
   const status = statusQuery.data?.status || "unknown";
   const isCompleted = isCompletedForResults(status);
+  const wantsOverviewKpis = activeTab === "overview" && overviewKpiJobId === jobId;
+  const wantsResults = Boolean(jobId && isCompleted && (activeTab !== "overview" || wantsOverviewKpis));
   const detailPollInterval = TERMINAL_STATUSES.has(status) ? false : JOB_PROGRESS_POLL_MS;
 
   const infoQuery = useQuery({
@@ -2449,7 +2452,7 @@ export function JobDetailPage(): JSX.Element {
   const resultQuery = useQuery({
     queryKey: ["job-result", jobId, status],
     queryFn: ({ signal }) => getJobResult(jobId, signal),
-    enabled: Boolean(jobId && isCompleted && activeTab !== "overview"),
+    enabled: wantsResults,
     staleTime: JOB_PROGRESS_POLL_MS
   });
 
@@ -2517,7 +2520,7 @@ export function JobDetailPage(): JSX.Element {
         simulationDataAvailable,
         simulationDataSessionDefault
       }),
-    enabled: Boolean(jobId && isCompleted && activeTab !== "overview" && resultQuery.isSuccess),
+    enabled: wantsResults && resultQuery.isSuccess,
     retry: false
   });
   const resultsLoading = resultQuery.isPending || simulationIndexQuery.isPending;
@@ -2721,7 +2724,7 @@ export function JobDetailPage(): JSX.Element {
         entries: parsed.entries
       };
     },
-    enabled: Boolean(activeTab === "kpis" && isCompleted && simulationIndexQuery.data && kpiFilePath)
+    enabled: Boolean((activeTab === "kpis" || wantsOverviewKpis) && isCompleted && simulationIndexQuery.data && kpiFilePath)
   });
 
   const kpiRows = useMemo(() => kpiCsvQuery.data?.rows || [], [kpiCsvQuery.data?.rows]);
@@ -3742,6 +3745,11 @@ export function JobDetailPage(): JSX.Element {
   const canOpenResolvedConfig = Boolean(jobId && resolvedConfigAvailable);
   const resultStorage = infoQuery.data?.result_storage;
   const storageCategories = resultStorage?.installed?.categories || {};
+  const hasResultFiles = (resultStorage?.installed.file_count || 0) > 0 || simulationDataAvailable === true;
+  const isRecoveringResults = status === "recovering";
+  const overviewKpis = [kpiCostContextSignal, ...kpiDecisionSignals].filter((signal) => signal.value !== null).slice(0, 3);
+  const overviewKpisLoading = resultsLoading || Boolean(kpiFilePath && kpiCsvQuery.isPending);
+  const overviewKpisError = resultQuery.isError || simulationIndexQuery.isError || kpiCsvQuery.isError;
 
   const hasOverviewLogs = overviewLogs.text.trim().length > 0;
   const emailHistory = readEmailNotificationHistory(infoQuery.data);
@@ -4467,6 +4475,50 @@ export function JobDetailPage(): JSX.Element {
                   </div>
                 </div>
               </header>
+
+              {(isCompleted || isRecoveringResults) && (
+                <section className="job-results-overview" aria-labelledby="job-results-title">
+                  <header className="job-results-header">
+                    <div>
+                      <h3 id="job-results-title">Results</h3>
+                      <p className="jobs-meta">
+                        {isRecoveringResults
+                          ? "Recovering result files"
+                          : hasResultFiles || overviewKpis.length > 0
+                            ? "Results available"
+                            : "Execution complete. Open an output to check availability."}
+                        {hasResultFiles && Boolean(resultStorage?.installed.file_count) &&
+                          ` · ${resultStorage?.installed.file_count} files`}
+                      </p>
+                    </div>
+                    {isCompleted && (
+                      <div className="job-results-links">
+                        <Button variant="primary" size="sm" aria-expanded={wantsOverviewKpis}
+                          onClick={() => setOverviewKpiJobId(wantsOverviewKpis ? null : jobId || null)}>
+                          {wantsOverviewKpis ? "Hide KPI summary" : "Show KPI summary"}
+                        </Button>
+                        <Button variant="secondary" size="sm" onClick={() => setTab("kpis")}>All KPIs</Button>
+                        <Button variant="secondary" size="sm" onClick={() => setTab("timeseries")}>Series and exports</Button>
+                        <Button variant="secondary" size="sm" onClick={() => setTab("deploy")}>Open model files</Button>
+                      </div>
+                    )}
+                  </header>
+                  {isCompleted && wantsOverviewKpis && (
+                    overviewKpisLoading && !overviewKpisError ? <p role="status">Loading KPI summary…</p>
+                      : overviewKpisError ? <p role="alert">Could not load the KPI summary.</p>
+                        : overviewKpis.length > 0 ? (
+                          <dl className="job-results-summary" aria-label={`KPI summary · ${selectedKpiScope?.label || "Job result"}`}>
+                            {overviewKpis.map((signal) => (
+                              <div key={signal.definition.id}>
+                                <dt>{signal.definition.title}</dt>
+                                <dd>{formatKpiScorecardValue(signal)}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        ) : <p className="jobs-meta">No headline KPIs were found. Open All KPIs to see the available metrics.</p>
+                  )}
+                </section>
+              )}
 
               <section className="job-overview-metrics">
                 <article className="job-overview-metric">

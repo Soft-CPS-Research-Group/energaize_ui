@@ -5,6 +5,7 @@ import { jobOrchestratorHttp } from '../../api/client';
 import { ResourceFolders, ResourceFolderSelect, useResourceFolders } from '../../components/training/ResourceFolders';
 import { TrainingListSkeleton } from '../../components/training/TrainingListSkeleton';
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ArrowUpDown, Download, Plus, RefreshCcw, Trash2, UploadCloud } from "lucide-react";
 import {
@@ -26,6 +27,17 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { Modal } from "../../components/ui/Modal";
 import { useApiFeedback } from "../../hooks/useApiFeedback";
 import { getDatasetFormat, getDatasetFormatLabel, getDatasetFormatTone } from "../../utils/datasetFormat";
+
+const coverageDateFormat = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "UTC"
+});
+
+function formatCoverageDate(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Unknown date" : coverageDateFormat.format(date);
+}
 
 const DEFAULT_ADVANCED_OVERRIDES = `{
   "schema_overrides": {},
@@ -110,7 +122,6 @@ export function DatasetsPage(): JSX.Element {
   const [sort, setSort] = useState<{ key: "name" | "type"; direction: "asc" | "desc" } | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState<DatasetForm>(initialForm);
-  const [windowInfo, setWindowInfo] = useState<string>("");
   const [refreshingVisual, setRefreshingVisual] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -149,6 +160,13 @@ export function DatasetsPage(): JSX.Element {
     queryKey: ["dataset-sites"],
     queryFn: listDatasetSites
   });
+  const windowsQuery = useQuery({
+    queryKey: ["dataset-windows", form.siteId],
+    queryFn: () => listDatesAvailable(form.siteId),
+    enabled: false,
+    retry: false
+  });
+  const invalidDateRange = Boolean(form.fromTs && form.untilTs && form.fromTs >= form.untilTs);
 
   const availableSites = sitesQuery.data?.sites ?? [];
   const selectedSite = useMemo(
@@ -209,24 +227,6 @@ export function DatasetsPage(): JSX.Element {
     onError: (error) => notifyError("Failed to upload dataset", error)
   });
 
-  async function checkDateWindow(): Promise<void> {
-    if (!form.siteId.trim()) return;
-    try {
-      const windows = await listDatesAvailable(form.siteId.trim());
-      if (windows.length === 0) {
-        setWindowInfo("No windows available for this site.");
-        return;
-      }
-      const text = windows
-        .slice(0, 3)
-        .map((item) => `${item.installation}: ${item.oldest_record} -> ${item.newest_record}`)
-        .join("\n");
-      setWindowInfo(text);
-    } catch (error) {
-      notifyError("Could not fetch available dates", error);
-    }
-  }
-
   async function refreshWithPreview(): Promise<void> {
     if (refreshingVisual) return;
     setRefreshingVisual(true);
@@ -248,7 +248,6 @@ export function DatasetsPage(): JSX.Element {
       siteId,
       selectedBuildings: selected ? [...selected.buildings] : []
     }));
-    setWindowInfo("");
   }
 
   function toggleBuilding(buildingId: string): void {
@@ -365,6 +364,13 @@ export function DatasetsPage(): JSX.Element {
                       <td>
                         <div className="table-actions">
                           <ResourceFolderSelect name={dataset.name} state={folderState} />
+                          <Link
+                            className="btn btn-ghost btn-sm"
+                            to={{ pathname: "/app/ai/configs", search: new URLSearchParams({ dataset: dataset.name }).toString() }}
+                            aria-label={`Create config with ${dataset.name}`}
+                          >
+                            Create config
+                          </Link>
                           <a className="btn btn-ghost btn-sm" href={TRAINING_ENABLED ? "#" : datasetDownloadUrl(dataset.name)} onClick={async event => {
                             if (!TRAINING_ENABLED) return; event.preventDefault();
                             try { const blob = await jobOrchestratorHttp<Blob>(`/dataset/download/${encodeURIComponent(dataset.name)}`, undefined, {responseType:"blob"}); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href=url; a.download=dataset.name+".zip"; a.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000); } catch(error) { notifyError("Download failed",error); }
@@ -410,6 +416,7 @@ export function DatasetsPage(): JSX.Element {
           onSubmit={(event) => {
             event.preventDefault();
 
+            if (invalidDateRange) return;
             if (form.selectedBuildings.length === 0) {
               notifyError("No buildings selected", new Error("Select at least one building."));
               return;
@@ -472,7 +479,7 @@ export function DatasetsPage(): JSX.Element {
           </label>
 
           <label>
-            <span>From timestamp</span>
+            <span>Start date and time (UTC)</span>
             <input
               type="datetime-local"
               value={form.fromTs}
@@ -481,13 +488,36 @@ export function DatasetsPage(): JSX.Element {
           </label>
 
           <label>
-            <span>Until timestamp</span>
+            <span>End date and time (UTC)</span>
             <input
               type="datetime-local"
               value={form.untilTs}
               onChange={(event) => setForm((prev) => ({ ...prev, untilTs: event.target.value }))}
             />
           </label>
+
+          <section className="full-col dataset-coverage" aria-label="Dataset date coverage">
+            <p className="jobs-meta">Leave a date blank to use the available data at that end of the range.</p>
+            {invalidDateRange && <p role="alert">The end date must be after the start date.</p>}
+            <Button type="button" variant="secondary" onClick={() => void windowsQuery.refetch()} disabled={!form.siteId || windowsQuery.isFetching}>
+              {windowsQuery.isFetching ? "Checking available dates…" : "Check data windows"}
+            </Button>
+            {windowsQuery.isError && <p role="alert">Could not load available dates. Try checking again.</p>}
+            {windowsQuery.isSuccess && (
+              <div role="status">
+                {windowsQuery.data.length === 0 ? <p>No data windows are available for this site.</p> : (
+                  <dl className="dataset-review-list">
+                    {windowsQuery.data.map((window, index) => (
+                      <div key={`${window.installation}-${index}`}>
+                        <dt>{window.installation}</dt>
+                        <dd>{formatCoverageDate(window.oldest_record)} – {formatCoverageDate(window.newest_record)} UTC</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+              </div>
+            )}
+          </section>
 
           <label className="full-col">
             <span>Description</span>
@@ -542,15 +572,10 @@ export function DatasetsPage(): JSX.Element {
           </label>
 
           <div className="full-col inline-end">
-            <Button type="button" variant="secondary" onClick={checkDateWindow} disabled={!form.siteId}>
-              Check data windows
-            </Button>
-            <Button type="submit" variant="primary" disabled={createMutation.isPending || !form.siteId}>
+            <Button type="submit" variant="primary" disabled={createMutation.isPending || !form.siteId || invalidDateRange}>
               {createMutation.isPending ? "Submitting..." : "Create dataset"}
             </Button>
           </div>
-
-          {windowInfo ? <pre className="inline-output">{windowInfo}</pre> : null}
         </form>
       </Modal>
 

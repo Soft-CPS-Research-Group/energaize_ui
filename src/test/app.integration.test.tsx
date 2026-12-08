@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { MemoryRouter, useNavigate } from "react-router-dom";
+import YAML from "yaml";
 import { describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { JOB_ORCHESTRATOR_API_URL } from "../api/client";
@@ -709,6 +710,102 @@ describe("App integration", () => {
     } finally {
       await act(async () => { releaseStatus(); releaseResult(); await pending; });
     }
+  });
+
+  it("shows Laboratory coverage on request and blocks a reversed date range", async () => {
+    seedAiSession();
+    const user = userEvent.setup();
+    let coverageRequests = 0;
+    server.use(http.get(`${JOB_ORCHESTRATOR_API_URL}/dataset/dates-available/living_lab`, () => {
+      coverageRequests++;
+      return HttpResponse.json([{
+        installation: "R-H-01",
+        oldest_record: "2026-02-01T10:00:00Z",
+        newest_record: "2026-02-10T12:00:00Z"
+      }]);
+    }));
+
+    renderApp("/app/ai/datasets");
+    const generate = (await screen.findAllByRole("button", { name: "Generate Dataset" }))[0];
+    await waitFor(() => expect(generate).toBeEnabled());
+    await user.click(generate);
+    const dialog = within(await screen.findByRole("dialog", { name: "Generate new dataset" }));
+    expect(coverageRequests).toBe(0);
+    await user.click(dialog.getByRole("button", { name: "Check data windows" }));
+    expect(await dialog.findByText("R-H-01", { selector: "dt" })).toBeInTheDocument();
+    expect(dialog.getByText("1 Feb 2026, 10:00 – 10 Feb 2026, 12:00 UTC")).toBeInTheDocument();
+
+    fireEvent.change(dialog.getByLabelText("Start date and time (UTC)"), { target: { value: "2026-02-10T12:00" } });
+    fireEvent.change(dialog.getByLabelText("End date and time (UTC)"), { target: { value: "2026-02-01T10:00" } });
+    expect(dialog.getByRole("alert")).toHaveTextContent("The end date must be after the start date.");
+    expect(dialog.getByRole("button", { name: "Create dataset" })).toBeDisabled();
+  });
+
+  it("loads the outcome summary on demand without opening logs or the series", async () => {
+    seedAiSession();
+    let resultRequests = 0;
+    let indexRequests = 0;
+    let logRequests = 0;
+    server.use(
+      http.get(`${JOB_ORCHESTRATOR_API_URL}/status/job-completed-001`, () =>
+        HttpResponse.json({ job_id: "job-completed-001", status: "finished" })),
+      http.get(`${JOB_ORCHESTRATOR_API_URL}/job-info/job-completed-001`, () =>
+        HttpResponse.json({ job_name: "Completed example" })),
+      http.get(`${JOB_ORCHESTRATOR_API_URL}/result/job-completed-001`, () => {
+        resultRequests++;
+        return HttpResponse.json({ simulation_data_available: false, kpis: { community_cost_eur: 120.5 } });
+      }),
+      http.post(`${JOB_ORCHESTRATOR_API_URL}/simulation-data/index`, () => {
+        indexRequests++;
+        return HttpResponse.json({ files: [] });
+      }),
+      http.get(`${JOB_ORCHESTRATOR_API_URL}/file-logs/job-completed-001`, () => {
+        logRequests++;
+        return HttpResponse.text("");
+      })
+    );
+    renderApp("/app/ai/jobs/job-completed-001");
+    const show = await screen.findByRole("button", { name: "Show KPI summary" }, { timeout: 5000 });
+    expect(resultRequests).toBe(0);
+    await userEvent.setup().click(show);
+    expect(await screen.findByText("Cost", { selector: "dt" })).toBeInTheDocument();
+    expect(resultRequests).toBe(1);
+    expect(indexRequests).toBe(0);
+    expect(logRequests).toBe(0);
+    expect(screen.getByRole("button", { name: "Hide KPI summary" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("keeps the selected dataset when a config starts from a template", async () => {
+    seedAiSession();
+    const user = userEvent.setup();
+    let saved: { file_name: string; yaml_content: string } | undefined;
+    server.use(
+      http.get(`${JOB_ORCHESTRATOR_API_URL}/datasets`, () => HttpResponse.json([{ name: "winter-v2" }])),
+      http.get(`${JOB_ORCHESTRATOR_API_URL}/experiment-configs`, () => HttpResponse.json(["starter.yaml"])),
+      http.get(`${JOB_ORCHESTRATOR_API_URL}/experiment-config/starter.yaml`, () =>
+        HttpResponse.text(YAML.stringify({
+          metadata: { experiment_name: "Starter experiment", run_name: "starter-run" },
+          simulator: { dataset_name: "older-dataset", dataset_path: "/data/datasets/older-dataset/schema.json" },
+          algorithm: { name: "RBCBasicPolicy" }
+        }))),
+      http.post(`${JOB_ORCHESTRATOR_API_URL}/experiment-config/create`, async ({ request }) => {
+        saved = await request.json() as typeof saved;
+        return HttpResponse.json({ message: "Saved" });
+      })
+    );
+    renderApp("/app/ai/datasets");
+    await user.click(await screen.findByRole("link", { name: "Create config with winter-v2" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Create new experiment config" }, { timeout: 5000 }));
+    await waitFor(() => expect(dialog.getByLabelText("Dataset")).toHaveValue("winter-v2"));
+    await user.selectOptions(dialog.getByLabelText("Starter template"), "starter.yaml");
+    await waitFor(() => expect(dialog.getByLabelText("Algorithm")).toHaveValue("RBCBasicPolicy"));
+    expect(dialog.getByLabelText("Dataset")).toHaveValue("winter-v2");
+    await user.click(dialog.getByRole("button", { name: "Review config" }));
+    await user.click(dialog.getByRole("button", { name: "Save Experiment Config" }));
+    await waitFor(() => expect(saved?.file_name).toBe("winter-v2.yaml"));
+    expect(YAML.parse(saved!.yaml_content).simulator).toMatchObject({
+      dataset_name: "winter-v2", dataset_path: "/data/datasets/winter-v2/schema.json"
+    });
   });
 
   it("shows known missing simulation files without requesting an index, and keeps inline KPIs", async () => {

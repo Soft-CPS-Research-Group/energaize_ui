@@ -44,7 +44,7 @@ import { datasetSchemaPath } from "../../utils/datasetPath";
 import { useSearchParams } from "react-router-dom";
 
 type EditorMode = "create" | "edit";
-type ConfigEditorView = "visual" | "yaml";
+type ConfigEditorView = "quick" | "visual" | "yaml";
 type ConfigModel = Record<string, unknown>;
 type NetworkKind = "actor" | "critic";
 type AlgorithmSupport = "runtime" | "placeholder";
@@ -498,6 +498,11 @@ function cloneConfigModel(model: ConfigModel): ConfigModel {
   return cloneValue(model);
 }
 
+function configForDataset(model: ConfigModel, datasetName: string): ConfigModel {
+  const withName = setNestedValue(model, "simulator.dataset_name", datasetName);
+  return setNestedValue(withName, "simulator.dataset_path", datasetSchemaPath(datasetName));
+}
+
 function getNestedValue(model: ConfigModel, path: string): unknown {
   return path.split(".").reduce<unknown>((acc, key) => {
     if (!acc || typeof acc !== "object") return undefined;
@@ -826,7 +831,7 @@ function ConfigStepShell({
 }: {
   eyebrow: string;
   title: string;
-  description: string;
+  description?: string;
   children: ReactNode;
   className?: string;
 }): JSX.Element {
@@ -836,7 +841,7 @@ function ConfigStepShell({
         <header className="config-step-titlebar">
           <span className="config-mini-label">{eyebrow}</span>
           <h3>{title}</h3>
-          <p>{description}</p>
+          {description && <p>{description}</p>}
         </header>
         {children}
       </div>
@@ -860,6 +865,8 @@ export function ConfigsPage(): JSX.Element {
   const [templateLoading, setTemplateLoading] = useState(false);
   const [refreshingVisual, setRefreshingVisual] = useState(false);
   const [editorView, setEditorView] = useState<ConfigEditorView>("visual");
+  const [startedFromDataset, setStartedFromDataset] = useState(false);
+  const [quickReview, setQuickReview] = useState(false);
   const [visualStep, setVisualStep] = useState(1);
   const [showSimulatorAdvanced, setShowSimulatorAdvanced] = useState(false);
   const [showAlgorithmAdvanced, setShowAlgorithmAdvanced] = useState(false);
@@ -937,6 +944,13 @@ export function ConfigsPage(): JSX.Element {
   const datasetExists = selectedDatasetName ? datasetNames.includes(selectedDatasetName) : false;
   const selectedDataset = sortedDatasets.find((dataset) => dataset.name === selectedDatasetName) || null;
   const configFiles = configsQuery.data || [];
+  const quickOptionsValid = Boolean(parsedModel && !visualError && datasetExists &&
+    selectedAlgorithmOption.support === "runtime" && !dynamicTopologyNeedsEntity &&
+    !maddpgDynamicTopologyBlocked);
+  const quickFilenameConflict = configFiles.includes(fileName.trim());
+  const quickCanSave = Boolean(fileName.trim() && !quickFilenameConflict &&
+    valueAsString(parsedModel, "metadata.experiment_name").trim() &&
+    valueAsString(parsedModel, "metadata.run_name").trim());
   const visibleConfigs = configFiles.filter(config => folderState.visible(config));
   const pageCount = Math.max(1, Math.ceil(visibleConfigs.length / CONFIGS_PER_PAGE));
   const page = Math.min(selectedPage, pageCount);
@@ -996,18 +1010,35 @@ export function ConfigsPage(): JSX.Element {
     setShowTrackingAdvanced(false);
   }
 
-  function openNewEditor(): void {
+  function openNewEditor(datasetName?: string): void {
     setEditorMode("create");
-    setFileName("demo.yaml");
+    const stem = datasetName?.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "experiment";
+    let suggestedFile = datasetName ? `${stem}.yaml` : "demo.yaml";
+    for (let suffix = 2; datasetName && configFiles.includes(suggestedFile); suffix += 1) {
+      suggestedFile = `${stem}-${suffix}.yaml`;
+    }
+    setFileName(suggestedFile);
     setTemplateFile("");
-    setConfigText(DEFAULT_CONFIG);
-    setEditorView("visual");
+    if (datasetName) {
+      const withDataset = configForDataset(DEFAULT_VISUAL_MODEL, datasetName);
+      const withExperiment = setNestedValue(withDataset, "metadata.experiment_name", datasetName);
+      const starter = setNestedValue(withExperiment, "metadata.run_name", suggestedFile.replace(/\.yaml$/, ""));
+      setConfigText(YAML.stringify(starter));
+      setParsedModel(starter);
+    } else {
+      setConfigText(DEFAULT_CONFIG);
+      setParsedModel(null);
+    }
+    setStartedFromDataset(Boolean(datasetName));
+    setQuickReview(false);
+    setEditorView(datasetName ? "quick" : "visual");
     setVisualError(null);
     setEditorLoading(false);
     resetVisualWizardState();
-    if (searchParams.get("file")) {
+    if (searchParams.has("file") || searchParams.has("dataset")) {
       const next = new URLSearchParams(searchParams);
       next.delete("file");
+      next.delete("dataset");
       setSearchParams(next, { replace: true });
     }
     setEditorOpen(true);
@@ -1018,6 +1049,8 @@ export function ConfigsPage(): JSX.Element {
     setEditorLoading(true);
     setFileName(configFile);
     setTemplateFile("");
+    setStartedFromDataset(false);
+    setQuickReview(false);
     setEditorView("visual");
     setVisualError(null);
     resetVisualWizardState();
@@ -1056,10 +1089,32 @@ export function ConfigsPage(): JSX.Element {
     void openExistingEditor(target);
   }, [configsQuery.data, editorLoading, editorOpen, searchParams]);
 
-  async function applyTemplate(nextTemplate: string): Promise<void> {
+  useEffect(() => {
+    const requestedDataset = searchParams.get("dataset");
+    if (!requestedDataset || searchParams.has("file") || editorOpen || editorLoading ||
+      !datasetsQuery.isSuccess || !configsQuery.isSuccess) return;
+    if (datasetsQuery.data.some((dataset) => dataset.name === requestedDataset)) {
+      openNewEditor(requestedDataset);
+      return;
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete("dataset");
+    setSearchParams(next, { replace: true });
+    notifyError("Dataset unavailable", new Error("Choose a dataset available in this workspace."));
+  }, [configsQuery.isSuccess, datasetsQuery.data, datasetsQuery.isSuccess, editorLoading, editorOpen, searchParams]);
+
+  async function applyTemplate(nextTemplate: string, keepDataset?: string): Promise<void> {
+    function withDataset(text: string): string {
+      if (!keepDataset) return text;
+      const { value, error } = parseConfigModel(text);
+      if (error || !value) throw new Error(error || "The template is empty.");
+      return YAML.stringify(configForDataset(value, keepDataset));
+    }
+
     setTemplateFile(nextTemplate);
+    setQuickReview(false);
     if (!nextTemplate) {
-      setConfigText(DEFAULT_CONFIG);
+      setConfigText(withDataset(DEFAULT_CONFIG));
       resetVisualWizardState();
       return;
     }
@@ -1067,8 +1122,8 @@ export function ConfigsPage(): JSX.Element {
     setTemplateLoading(true);
     try {
       const payload = await getExperimentConfig(nextTemplate);
-      setConfigText(payload.yaml_content || "");
-      setEditorView("visual");
+      setConfigText(withDataset(payload.yaml_content || ""));
+      if (!keepDataset) setEditorView("visual");
       resetVisualWizardState();
     } catch (error) {
       notifyError("Failed to load experiment config template", error);
@@ -1115,10 +1170,7 @@ export function ConfigsPage(): JSX.Element {
   }
 
   function updateDatasetSelection(datasetName: string): void {
-    updateVisualModel((model) => {
-      const withName = setNestedValue(model, "simulator.dataset_name", datasetName);
-      return setNestedValue(withName, "simulator.dataset_path", datasetSchemaPath(datasetName));
-    });
+    updateVisualModel((model) => configForDataset(model, datasetName));
   }
 
   function updateSimulatorInterface(nextInterface: string): void {
@@ -1163,7 +1215,7 @@ export function ConfigsPage(): JSX.Element {
           >
             {refreshingVisual ? <EVChargingLoader compact /> : "Refresh"}
           </Button>
-          <Button variant="primary" iconLeft={<Plus size={14} />} onClick={openNewEditor}>
+          <Button variant="primary" iconLeft={<Plus size={14} />} onClick={() => openNewEditor()}>
             New Experiment Config
           </Button>
         </div>
@@ -1249,7 +1301,7 @@ export function ConfigsPage(): JSX.Element {
             title="No configs"
             message="Create your first experiment configuration."
             action={
-              <Button variant="primary" onClick={openNewEditor}>
+              <Button variant="primary" onClick={() => openNewEditor()}>
                 New Experiment Config
               </Button>
             }
@@ -1279,6 +1331,15 @@ export function ConfigsPage(): JSX.Element {
             className="form-grid config-editor-form"
             onSubmit={(event) => {
               event.preventDefault();
+
+              if (editorView === "quick") {
+                if (!quickOptionsValid || templateLoading) return;
+                if (!quickReview) {
+                  setQuickReview(true);
+                  return;
+                }
+                if (!quickCanSave) return;
+              }
 
               if (editorView === "visual" && !visualError && visualStep < visualTotalSteps) {
                 if (!visualStepValid) {
@@ -1322,6 +1383,17 @@ export function ConfigsPage(): JSX.Element {
             }}
           >
             <section className="full-col config-editor-switch">
+              {startedFromDataset && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={editorView === "quick" ? "secondary" : "ghost"}
+                  className={`config-editor-switch-btn${editorView === "quick" ? " is-active" : ""}`}
+                  onClick={() => { setQuickReview(false); setEditorView("quick"); }}
+                >
+                  Quick setup
+                </Button>
+              )}
               <Button
                 type="button"
                 size="sm"
@@ -1379,6 +1451,69 @@ export function ConfigsPage(): JSX.Element {
                 ) : null}
               </>
             ) : null}
+
+            {editorView === "quick" && (
+              <div className="full-col config-visual-editor">
+                <ConfigStepShell eyebrow="Dataset configuration" title={quickReview ? "Review config" : "Choose a template or algorithm"}>
+                  {quickReview ? (
+                    <>
+                      <dl className="dataset-review-list">
+                        <div><dt>Dataset</dt><dd>{selectedDatasetName}</dd></div>
+                        <div><dt>Algorithm</dt><dd>{selectedAlgorithmName}</dd></div>
+                        <div><dt>Episodes</dt><dd>{valueAsString(parsedModel, "simulator.episodes")}</dd></div>
+                      </dl>
+                      <div className="config-visual-grid config-visual-grid--relaxed">
+                        <label>
+                          <span>File name</span>
+                          <input required value={fileName} onChange={(event) => setFileName(event.target.value)} />
+                        </label>
+                        <label>
+                          <span>Experiment name</span>
+                          <input required value={valueAsString(parsedModel, "metadata.experiment_name")}
+                            onChange={(event) => updateVisualField("metadata.experiment_name", event.target.value)} />
+                        </label>
+                        <label>
+                          <span>Run name</span>
+                          <input required value={valueAsString(parsedModel, "metadata.run_name")}
+                            onChange={(event) => updateVisualField("metadata.run_name", event.target.value)} />
+                        </label>
+                      </div>
+                      {quickFilenameConflict && <p role="alert">That file name already exists. Choose a new name to save a separate config.</p>}
+                    </>
+                  ) : (
+                    <div className="config-visual-grid config-visual-grid--relaxed">
+                      <label>
+                        <span>Dataset</span>
+                        <select value={selectedDatasetName} disabled={templateLoading} onChange={(event) => updateDatasetSelection(event.target.value)}>
+                          {!datasetExists && <option value={selectedDatasetName}>Choose a dataset</option>}
+                          {sortedDatasets.map((dataset) => <option key={dataset.name} value={dataset.name}>{dataset.name}</option>)}
+                        </select>
+                      </label>
+                      <label>
+                        <span>Starter template</span>
+                        <select value={templateFile} disabled={templateLoading || !datasetExists} onChange={(event) => void applyTemplate(event.target.value, selectedDatasetName)}>
+                          <option value="">Blank starter</option>
+                          {configFiles.map((config) => <option key={config} value={config}>{config}</option>)}
+                        </select>
+                      </label>
+                      <label>
+                        <span>Algorithm</span>
+                        <select value={selectedAlgorithmName} disabled={templateLoading} onChange={(event) => updateAlgorithmPreset(event.target.value)}>
+                          {selectedAlgorithmOption.support !== "runtime" && <option value={selectedAlgorithmName}>{selectedAlgorithmName}</option>}
+                          {ALGORITHM_OPTIONS.filter((algorithm) => algorithm.support === "runtime").map((algorithm) => (
+                            <option key={algorithm.id} value={algorithm.id}>{algorithm.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                  )}
+                  {templateLoading && <p role="status">Loading template…</p>}
+                  {!templateLoading && parsedModel && !quickOptionsValid && (
+                    <p role="alert">Choose a dataset and a supported algorithm. Use the visual editor to resolve incompatible options.</p>
+                  )}
+                </ConfigStepShell>
+              </div>
+            )}
 
             {editorView === "visual" ? (
               <section className="full-col config-visual-editor config-wizard">
@@ -2676,14 +2811,17 @@ export function ConfigsPage(): JSX.Element {
                   </>
                 )}
               </section>
-            ) : (
+            ) : editorView === "yaml" ? (
               <label className="full-col">
                 <span>Experiment config body (YAML)</span>
                 <textarea rows={16} value={configText} onChange={(event) => setConfigText(event.target.value)} />
               </label>
-            )}
+            ) : null}
 
             <div className="full-col inline-end config-modal-actions">
+              {editorView === "quick" && quickReview && (
+                <Button type="button" variant="secondary" onClick={() => setQuickReview(false)}>Back</Button>
+              )}
               {editorView === "visual" && !visualError && visualStep > 1 ? (
                 <Button
                   type="button"
@@ -2699,11 +2837,14 @@ export function ConfigsPage(): JSX.Element {
                 type="submit"
                 variant="primary"
                 iconRight={editorView === "visual" && visualStep < visualTotalSteps ? <ChevronRight size={14} /> : undefined}
-                disabled={saveMutation.isPending || (editorView === "visual" && !visualError && !visualStepValid)}
+                disabled={saveMutation.isPending || (editorView === "visual" && !visualError && !visualStepValid) ||
+                  (editorView === "quick" && (!quickOptionsValid || templateLoading || (quickReview && !quickCanSave)))}
               >
                 {saveMutation.isPending
                   ? "Saving..."
-                  : editorView === "visual" && !visualError && visualStep < visualTotalSteps
+                  : editorView === "quick" && !quickReview
+                    ? "Review config"
+                    : editorView === "visual" && !visualError && visualStep < visualTotalSteps
                     ? "Next"
                     : editorMode === "edit"
                       ? "Update Experiment Config"

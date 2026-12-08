@@ -28,6 +28,7 @@ describe('community dataset defaults', () => {
     fireEvent.click(screen.getByText('Escolher equipamentos'));
     expect(screen.getByRole('checkbox', { name: /Bateria/ })).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Usar predefinições' }));
+    expect(screen.getByText(/Período indicativo/).parentElement).toHaveTextContent(/01\/10.*02\/10/);
     fireEvent.click(screen.getByRole('button', { name: 'Gerar dataset' }));
     await screen.findByText('Dataset community-v0001 disponível');
     const call = vi.mocked(trainingRequest).mock.calls.find(([, init]) => init?.method === 'POST');

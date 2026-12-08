@@ -156,8 +156,14 @@ export function datasetDownloadUrl(name: string): string {
   return jobOrchestratorFileUrl(`/dataset/download/${encodeURIComponent(name)}`);
 }
 
-export async function listDatesAvailable(siteId: string): Promise<Array<Record<string, string>>> {
-  return jobOrchestratorHttp<Array<Record<string, string>>>(`/dataset/dates-available/${encodeURIComponent(siteId)}`);
+interface DatasetDateWindow {
+  installation: string;
+  oldest_record: string;
+  newest_record: string;
+}
+
+export async function listDatesAvailable(siteId: string): Promise<DatasetDateWindow[]> {
+  return jobOrchestratorHttp<DatasetDateWindow[]>(`/dataset/dates-available/${encodeURIComponent(siteId)}`);
 }
 
 export async function listExperimentConfigs(): Promise<string[]> {

@@ -77,10 +77,17 @@ function Generator({ workspaceId }: { workspaceId: string }) {
   const batteries = selectedAssets.filter(a => a.asset_type === 'battery');
   const vehicles = [...new Map(selectedAssets.filter(a => a.asset_type === 'ev').map(a => [a.id, a])).values()];
   const selectedProblems = data.problems.filter(p => options.site_ids.includes(p.site_id));
+  const housesWithWarnings = new Set(selectedProblems.map(problem => problem.site_id)).size;
   const valid = !!options.site_ids.length && !!options.name.trim();
-  const period = options.from_ts || options.until_ts
-    ? `${dateLabel(options.from_ts || data.suggested_period.from_ts, data.timezone)} — ${dateLabel(options.until_ts || data.suggested_period.until_ts, data.timezone)}`
-    : 'Maior período comum disponível';
+  const periodStart = report?.from_ts ?? options.from_ts ?? data.suggested_period.from_ts;
+  const periodEnd = report?.until_ts ?? options.until_ts ?? data.suggested_period.until_ts;
+  const period = periodStart || periodEnd
+    ? `${dateLabel(periodStart, data.timezone)} — ${dateLabel(periodEnd, data.timezone)}`
+    : 'A confirmar na verificação dos dados';
+  const periodIsSuggested = Boolean(
+    (!report?.from_ts && !options.from_ts && data.suggested_period.from_ts) ||
+    (!report?.until_ts && !options.until_ts && data.suggested_period.until_ts)
+  );
   const interval = options.seconds_per_time_step < 60 ? `${options.seconds_per_time_step} segundos` : `${options.seconds_per_time_step / 60} minutos`;
   const toggleAsset = (assetId: string, checked: boolean) => change('asset_ids', checked ? [...options.asset_ids, assetId] : options.asset_ids.filter(v => v !== assetId));
   return <div className="training-generator community-dataset-generator">
@@ -157,10 +164,22 @@ function Generator({ workspaceId }: { workspaceId: string }) {
         <dl className="dataset-review-list">
           <div><dt>Dataset</dt><dd>{options.name}</dd></div>
           <div><dt>Incluído</dt><dd>{options.site_ids.length} casas · {selectedAssets.length} equipamentos</dd></div>
-          <div><dt>Período</dt><dd>{period}<small>Intervalos de {interval} · {data.timezone}</small></dd></div>
+          <div><dt>Período</dt><dd>{period}<small>{periodIsSuggested ? 'Período indicativo · ' : ''}Intervalos de {interval} · {data.timezone}</small></dd></div>
           <div><dt>Armazenamento</dt><dd>Servidor · workspace de {data.community.name}<small>Nova versão com dados e configuração da comunidade</small></dd></div>
         </dl>
-        {!!selectedProblems.length && !build.data && <div className="dataset-attention"><strong>Há informação a confirmar</strong><p>A seleção inicial tem {selectedProblems.length} indicações. A verificação volta a avaliar os teus ajustes.</p><details><summary>Ver indicações <ChevronDown size={14} aria-hidden="true" /></summary><ul>{selectedProblems.map((p, i) => <li key={i}>{p.message}</li>)}</ul></details></div>}
+        {!!selectedProblems.length && !build.data && (
+          <div className="dataset-attention">
+            <strong>Cobertura dos dados a confirmar</strong>
+            <p>{housesWithWarnings} de {selectedHouses.length} casas selecionadas têm indicações por rever.</p>
+            <ul>{selectedProblems.slice(0, 3).map((problem, index) => <li key={index}>{problem.message}</li>)}</ul>
+            {selectedProblems.length > 3 && (
+              <details>
+                <summary>Ver restantes indicações ({selectedProblems.length - 3})</summary>
+                <ul>{selectedProblems.slice(3).map((problem, index) => <li key={index}>{problem.message}</li>)}</ul>
+              </details>
+            )}
+          </div>
+        )}
         {!build.data && <p className="dataset-footnote">São recolhidas as séries do período escolhido. Algoritmos e jobs são configurados depois.</p>}
         {create.error && <p role="alert">{create.error.message}</p>}
         {build.error && <p role="alert">{build.error.message}</p>}
@@ -178,8 +197,8 @@ function Generator({ workspaceId }: { workspaceId: string }) {
     <footer className="training-actions">
       {step > 0 ? <Button variant="ghost" disabled={busy} iconLeft={<ArrowLeft size={16} />} onClick={() => setStep(step - 1)}>Voltar</Button> : <Button variant="ghost" disabled={!valid || busy} onClick={() => setStep(2)}>Usar predefinições</Button>}
       <div>{step < 2 ? <Button variant="primary" disabled={!valid || busy} iconRight={<ArrowRight size={16} />} onClick={() => setStep(step + 1)}>Continuar</Button> : <>
-        {!busy && !['ready', 'completed'].includes(build.data?.state || '') && <Button disabled={!valid} onClick={() => create.mutate(false)}>Verificar dados</Button>}
-        {build.data?.state === 'completed' ? <Button onClick={() => { setBuildId(null); setStep(0); }}>Preparar outro dataset</Button> : <Button variant="primary" disabled={busy || !valid} onClick={() => build.data?.state === 'ready' ? publish.mutate() : create.mutate(true)}>{busy ? 'A preparar…' : build.data?.state === 'ready' ? 'Guardar versão validada' : 'Gerar dataset'}</Button>}
+        {!busy && !['ready', 'completed'].includes(build.data?.state || '') && <Button variant={selectedProblems.length > 0 ? 'primary' : 'secondary'} disabled={!valid} onClick={() => create.mutate(false)}>Verificar dados</Button>}
+        {build.data?.state === 'completed' ? <Button onClick={() => { setBuildId(null); setStep(0); }}>Preparar outro dataset</Button> : <Button variant={selectedProblems.length > 0 && !busy && build.data?.state !== 'ready' ? 'secondary' : 'primary'} disabled={busy || !valid} onClick={() => build.data?.state === 'ready' ? publish.mutate() : create.mutate(true)}>{busy ? 'A preparar…' : build.data?.state === 'ready' ? 'Guardar versão validada' : 'Gerar dataset'}</Button>}
       </>}</div>
     </footer>
     {!!history.data?.length && <details className="dataset-history"><summary>Gerações recentes <ChevronDown size={14} aria-hidden="true" /></summary>{history.data.map(b => <button type="button" disabled={busy} key={b.id} onClick={() => { setBuildId(b.id); setOptions(b.options); setStep(2); }}><span>{b.report.result?.name || b.options.name}</span><small>{stateLabels[b.state] || b.state}</small></button>)}</details>}

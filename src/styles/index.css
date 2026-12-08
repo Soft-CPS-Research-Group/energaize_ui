@@ -4361,9 +4361,29 @@ button {
 
 .host-details-modal {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   min-width: 0;
-  overflow-x: hidden;
+}
+
+.host-details-modal > * {
+  min-width: 0;
+}
+
+.host-details-modal .host-diagnostics pre {
+  max-width: 100%;
+  overflow: auto;
+}
+
+.host-diagnostics > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.union-host-capacity {
+  display: block;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
 }
 
 .host-details-modal h4 {
