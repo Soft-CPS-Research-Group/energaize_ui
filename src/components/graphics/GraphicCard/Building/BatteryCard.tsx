@@ -576,7 +576,7 @@ function CardBattery({ data, title, isLive }: CardBatteryProps) {
                                     >
 
                                         <div style={{ marginBottom: 6 }}>
-                                            {label ? new Date(label).toLocaleString() : ''}
+                                            {label ? new Date(label).toLocaleString("en-GB") : ''}
                                         </div>
 
                                         {payload.map((entry: any, i: number) => {

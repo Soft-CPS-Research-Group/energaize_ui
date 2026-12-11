@@ -207,7 +207,7 @@ const CustomTooltip = ({ active, payload, label, eventMap }: CustomTooltipProps)
             minWidth: 180,
         }}>
             <div>
-                {label ? new Date(label).toLocaleString() : ''}
+                {label ? new Date(label).toLocaleString("en-GB") : ''}
             </div>
 
             {power && (

@@ -35,7 +35,7 @@ function formatDuration(seconds: number) {
 }
 
 const formatMoment = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 const OUTLIER_METHOD: Record<string, string> = {
   grid_energy_in: "STL",

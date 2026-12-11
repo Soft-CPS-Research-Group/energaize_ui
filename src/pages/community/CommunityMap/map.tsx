@@ -65,8 +65,8 @@ function formatPower(value: number | undefined | null): string {
 function formatDate(dateStr: string | undefined | null): string {
     if (!dateStr || dateStr.trim() === "" || dateStr === "undefined" || dateStr === "null") return "N/A";
     const d = new Date(dateStr);
-    if (isNaN(d.getTime())) return "Data inválida";
-    return d.toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    if (isNaN(d.getTime())) return "Invalid date";
+    return d.toLocaleString('en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
 function latestObs(building: Building) {
@@ -95,7 +95,7 @@ function getDataStatus(community: EnergyCommunity | null | undefined): { isLive:
     const isLive = diffMin < 5;
     const dateLabel = isLive
         ? "Updated now"
-        : `Data from ${latestTs.toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`;
+        : `Data from ${latestTs.toLocaleString('en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`;
 
     return { isLive, dateLabel };
 }
@@ -147,7 +147,7 @@ export default function Map_buildings({ community }: Props) {
     }, [onNodesChange]);
 
     const [selectedNode, setSelectedNode] = useState<Node | null>(null);
-    const communityName = localStorage.getItem("community") || "Comunidade";
+    const communityName = localStorage.getItem("community") || "Community";
 
     const pontos = useMemo(() => {
         if (!community) return [];

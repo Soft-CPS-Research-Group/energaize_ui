@@ -13,9 +13,9 @@ import {
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 const show = (v: number | null | undefined, unit?: string | null) =>
   v == null ? "—" : `${number.format(v)}${unit ? ` ${unit}` : ""}`;
-const when = (iso?: string) => (iso ? new Date(iso).toLocaleString() : "—");
+const when = (iso?: string) => (iso ? new Date(iso).toLocaleString("en-GB") : "—");
 const day = (iso?: string) =>
-  iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short", timeZone: "UTC" }) + " UTC" : "—";
+  iso ? new Date(iso).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short", timeZone: "UTC" }) + " UTC" : "—";
 
 const STATUS = {
   running: { tone: "info", label: "Running" },

@@ -3,8 +3,8 @@ import { accountPagePath, isCommunityConsolePath } from '../../config/communityC
 export { isCommunityConsolePath, communityConsoleTarget } from '../../config/communityConsolePaths';
 
 export function usesCommunityConsole(role: UserRole | undefined, path: string): boolean {
-  if (role === 'rec_manager' && accountPagePath(path)) return true;
-  return (role === 'rec_manager' || role === 'prosumer') && isCommunityConsolePath(path);
+  return (role === 'rec_manager' || role === 'prosumer') &&
+    (Boolean(accountPagePath(path)) || isCommunityConsolePath(path));
 }
 
 export const loadCommunityConsole = () => import("./CommunityConsoleEntry").then(module => module.CommunityConsoleEntry);

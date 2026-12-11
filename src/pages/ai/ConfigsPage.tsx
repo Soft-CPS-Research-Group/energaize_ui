@@ -1,4 +1,5 @@
 import { ResourceFolders, ResourceFolderSelect, useResourceFolders } from '../../components/training/ResourceFolders';
+import { AlgorithmPipelineEditor } from "../../components/training/AlgorithmPipelineEditor";
 import { TrainingListSkeleton } from '../../components/training/TrainingListSkeleton';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -41,6 +42,10 @@ import {
 import { useApiFeedback } from "../../hooks/useApiFeedback";
 import { getDatasetFormat, getDatasetFormatLabel } from "../../utils/datasetFormat";
 import { datasetSchemaPath } from "../../utils/datasetPath";
+import {
+  algorithmCatalogue, configObject, getAlgorithmEntry, getPipelineStages, isPipelineConfig, makePipelineStage,
+  pipelineConfigIssue, PIPELINE_SCHEMA_VERSION,
+} from "../../utils/algorithmPipeline";
 import { useSearchParams } from "react-router-dom";
 
 type EditorMode = "create" | "edit";
@@ -500,7 +505,17 @@ function cloneConfigModel(model: ConfigModel): ConfigModel {
 
 function configForDataset(model: ConfigModel, datasetName: string): ConfigModel {
   const withName = setNestedValue(model, "simulator.dataset_name", datasetName);
-  return setNestedValue(withName, "simulator.dataset_path", datasetSchemaPath(datasetName));
+  return setNestedValue(withName, "simulator.dataset_path", datasetName ? datasetSchemaPath(datasetName) : "");
+}
+
+function newPipelineConfig(datasetName: string | undefined, runName: string): ConfigModel {
+  const model = {
+    schema_version: PIPELINE_SCHEMA_VERSION,
+    metadata: { experiment_name: datasetName || runName, run_name: runName },
+    simulator: { dataset_name: "", dataset_path: "", interface: "flat", topology_mode: "static", reward_function: "RewardFunction" },
+    pipeline: [makePipelineStage("MADDPG")],
+  };
+  return datasetName ? configForDataset(model, datasetName) : model;
 }
 
 function getNestedValue(model: ConfigModel, path: string): unknown {
@@ -556,6 +571,7 @@ function mergeWithDefaults(defaultValue: unknown, currentValue: unknown): unknow
 
 function normalizeVisualModel(model: ConfigModel | null): ConfigModel {
   if (!model) return cloneConfigModel(DEFAULT_VISUAL_MODEL);
+  if (isPipelineConfig(model)) return model;
   return mergeWithDefaults(DEFAULT_VISUAL_MODEL, model) as ConfigModel;
 }
 
@@ -926,7 +942,11 @@ export function ConfigsPage(): JSX.Element {
   const visualStepId = VISUAL_WIZARD_STEPS[visualStep - 1]?.id || "setup";
   const currentStepLabel = VISUAL_WIZARD_STEPS[visualStep - 1]?.label || "Step";
 
-  const selectedAlgorithmName = valueAsString(parsedModel, "algorithm.name") || "MADDPG";
+  const pipelineFormat = isPipelineConfig(parsedModel);
+  const pipeline = getPipelineStages(parsedModel?.pipeline);
+  const pipelineIssue = pipelineFormat ? pipelineConfigIssue(parsedModel) : undefined;
+  const legacyVisualEditor = editorView === "visual" && !pipelineFormat;
+  const selectedAlgorithmName = pipelineFormat ? String(pipeline[0]?.algorithm || "") : valueAsString(parsedModel, "algorithm.name") || "MADDPG";
   const selectedAlgorithmOption = getAlgorithmOption(selectedAlgorithmName);
   const simulatorInterface = valueAsString(parsedModel, "simulator.interface") || "flat";
   const topologyMode = valueAsString(parsedModel, "simulator.topology_mode") || "static";
@@ -944,9 +964,9 @@ export function ConfigsPage(): JSX.Element {
   const datasetExists = selectedDatasetName ? datasetNames.includes(selectedDatasetName) : false;
   const selectedDataset = sortedDatasets.find((dataset) => dataset.name === selectedDatasetName) || null;
   const configFiles = configsQuery.data || [];
-  const quickOptionsValid = Boolean(parsedModel && !visualError && datasetExists &&
-    selectedAlgorithmOption.support === "runtime" && !dynamicTopologyNeedsEntity &&
-    !maddpgDynamicTopologyBlocked);
+  const quickOptionsValid = Boolean(parsedModel && !visualError && datasetExists && (pipelineFormat
+    ? !pipelineIssue
+    : selectedAlgorithmOption.support === "runtime" && !dynamicTopologyNeedsEntity && !maddpgDynamicTopologyBlocked));
   const quickFilenameConflict = configFiles.includes(fileName.trim());
   const quickCanSave = Boolean(fileName.trim() && !quickFilenameConflict &&
     valueAsString(parsedModel, "metadata.experiment_name").trim() &&
@@ -1019,16 +1039,9 @@ export function ConfigsPage(): JSX.Element {
     }
     setFileName(suggestedFile);
     setTemplateFile("");
-    if (datasetName) {
-      const withDataset = configForDataset(DEFAULT_VISUAL_MODEL, datasetName);
-      const withExperiment = setNestedValue(withDataset, "metadata.experiment_name", datasetName);
-      const starter = setNestedValue(withExperiment, "metadata.run_name", suggestedFile.replace(/\.yaml$/, ""));
-      setConfigText(YAML.stringify(starter));
-      setParsedModel(starter);
-    } else {
-      setConfigText(DEFAULT_CONFIG);
-      setParsedModel(null);
-    }
+    const starter = newPipelineConfig(datasetName, suggestedFile.replace(/\.yaml$/, ""));
+    setConfigText(YAML.stringify(starter));
+    setParsedModel(starter);
     setStartedFromDataset(Boolean(datasetName));
     setQuickReview(false);
     setEditorView(datasetName ? "quick" : "visual");
@@ -1114,7 +1127,9 @@ export function ConfigsPage(): JSX.Element {
     setTemplateFile(nextTemplate);
     setQuickReview(false);
     if (!nextTemplate) {
-      setConfigText(withDataset(DEFAULT_CONFIG));
+      setConfigText(keepDataset || pipelineFormat
+        ? YAML.stringify(newPipelineConfig(keepDataset || selectedDatasetName, fileName.replace(/\.ya?ml$/i, "")))
+        : DEFAULT_CONFIG);
       resetVisualWizardState();
       return;
     }
@@ -1196,6 +1211,18 @@ export function ConfigsPage(): JSX.Element {
   }
 
   function updateAlgorithmPreset(algorithmName: string): void {
+    if (pipelineFormat) {
+      updateVisualModel(model => {
+        const stage = makePipelineStage(algorithmName);
+        const next = { ...model, pipeline: [stage] };
+        const supportedInterfaces = getAlgorithmEntry(algorithmName)?.interfaces;
+        if (supportedInterfaces?.length && !supportedInterfaces.includes(simulatorInterface)) {
+          return setNestedValue(next, "simulator.interface", supportedInterfaces[0]);
+        }
+        return next;
+      });
+      return;
+    }
     const preset = ALGORITHM_PRESETS[algorithmName] || ALGORITHM_PRESETS.MADDPG;
     updateVisualField("algorithm", cloneValue(preset));
   }
@@ -1240,6 +1267,7 @@ export function ConfigsPage(): JSX.Element {
               <thead>
                 <tr>
                   <th>Name</th>
+                  {folderState.hasFolders && <th className="training-folder-column">Folder</th>}
                   <th className="configs-actions-col">Actions</th>
                 </tr>
               </thead>
@@ -1255,9 +1283,9 @@ export function ConfigsPage(): JSX.Element {
                         </span>
                       </div>
                     </td>
+                    {folderState.hasFolders && <td><ResourceFolderSelect name={config} state={folderState} /></td>}
                     <td className="configs-actions-col">
                       <div className="table-actions configs-table-actions">
-                        <ResourceFolderSelect name={config} state={folderState} />
                         <Button
                           size="sm"
                           variant="ghost"
@@ -1341,7 +1369,9 @@ export function ConfigsPage(): JSX.Element {
                 if (!quickCanSave) return;
               }
 
-              if (editorView === "visual" && !visualError && visualStep < visualTotalSteps) {
+              if (editorView === "visual" && pipelineIssue) return;
+
+              if (legacyVisualEditor && !visualError && visualStep < visualTotalSteps) {
                 if (!visualStepValid) {
                   notifyError(
                     "Complete required fields",
@@ -1358,7 +1388,7 @@ export function ConfigsPage(): JSX.Element {
                 return;
               }
 
-              if (editorView === "visual" && !visualStepValid) {
+              if (legacyVisualEditor && !visualStepValid) {
                 notifyError(
                   "Incomplete step",
                   new Error("Please complete required fields in the current step before saving.")
@@ -1459,8 +1489,8 @@ export function ConfigsPage(): JSX.Element {
                     <>
                       <dl className="dataset-review-list">
                         <div><dt>Dataset</dt><dd>{selectedDatasetName}</dd></div>
-                        <div><dt>Algorithm</dt><dd>{selectedAlgorithmName}</dd></div>
-                        <div><dt>Episodes</dt><dd>{valueAsString(parsedModel, "simulator.episodes")}</dd></div>
+                        <div><dt>Algorithm</dt><dd>{pipeline.length > 1 ? pipeline.map(stage => stage.algorithm).join(" → ") : selectedAlgorithmName}</dd></div>
+                        <div><dt>Episodes</dt><dd>{valueAsString(parsedModel, "training.episodes") || valueAsString(parsedModel, "simulator.episodes") || "1"}</dd></div>
                       </dl>
                       <div className="config-visual-grid config-visual-grid--relaxed">
                         <label>
@@ -1498,24 +1528,72 @@ export function ConfigsPage(): JSX.Element {
                       </label>
                       <label>
                         <span>Algorithm</span>
-                        <select value={selectedAlgorithmName} disabled={templateLoading} onChange={(event) => updateAlgorithmPreset(event.target.value)}>
-                          {selectedAlgorithmOption.support !== "runtime" && <option value={selectedAlgorithmName}>{selectedAlgorithmName}</option>}
-                          {ALGORITHM_OPTIONS.filter((algorithm) => algorithm.support === "runtime").map((algorithm) => (
+                        <select value={selectedAlgorithmName} disabled={templateLoading || pipeline.length > 1} onChange={(event) => updateAlgorithmPreset(event.target.value)}>
+                          {pipelineFormat ? <>
+                            {!getAlgorithmEntry(selectedAlgorithmName) && <option>{selectedAlgorithmName}</option>}
+                            {Object.keys(algorithmCatalogue).map(algorithm => <option key={algorithm}>{algorithm}</option>)}
+                          </> : <>
+                            {selectedAlgorithmOption.support !== "runtime" && <option value={selectedAlgorithmName}>{selectedAlgorithmName}</option>}
+                            {ALGORITHM_OPTIONS.filter((algorithm) => algorithm.support === "runtime").map((algorithm) => (
                             <option key={algorithm.id} value={algorithm.id}>{algorithm.label}</option>
-                          ))}
+                            ))}
+                          </>}
                         </select>
+                        {pipeline.length > 1 && <small className="jobs-meta">Edit the stages in the visual editor.</small>}
                       </label>
                     </div>
                   )}
                   {templateLoading && <p role="status">Loading template…</p>}
                   {!templateLoading && parsedModel && !quickOptionsValid && (
-                    <p role="alert">Choose a dataset and a supported algorithm. Use the visual editor to resolve incompatible options.</p>
+                    <p role="alert">{pipelineIssue || "Choose a dataset available in this workspace and a compatible algorithm."} Open the visual editor to edit the full configuration.</p>
                   )}
                 </ConfigStepShell>
               </div>
             )}
 
-            {editorView === "visual" ? (
+            {editorView === "visual" && pipelineFormat ? (
+              <div className="full-col config-visual-editor">
+                <ConfigStepShell eyebrow="Experiment" title="Configuration" description="Set the dataset and simulator options for this pipeline.">
+                  <div className="config-visual-grid config-visual-grid--relaxed">
+                    <label><span>File name</span><input required value={fileName} disabled={editorMode === "edit"} onChange={event => setFileName(event.target.value)} /></label>
+                    <label><span>Experiment name</span><input required value={valueAsString(parsedModel, "metadata.experiment_name")}
+                      onChange={event => updateVisualField("metadata.experiment_name", event.target.value)} /></label>
+                    <label><span>Run name</span><input required value={valueAsString(parsedModel, "metadata.run_name")}
+                      onChange={event => updateVisualField("metadata.run_name", event.target.value)} /></label>
+                    <label><span>Dataset</span><select value={selectedDatasetName} onChange={event => updateDatasetSelection(event.target.value)}>
+                      <option value="">Choose a dataset</option>
+                      {selectedDatasetName && !datasetExists && <option value={selectedDatasetName}>{selectedDatasetName}</option>}
+                      {sortedDatasets.map(dataset => <option key={dataset.name} value={dataset.name}>{dataset.name}</option>)}
+                    </select></label>
+                    <label><span>Dataset path</span><input required value={valueAsString(parsedModel, "simulator.dataset_path")}
+                      onChange={event => updateVisualField("simulator.dataset_path", event.target.value)} /></label>
+                    <label><span>Simulator interface</span><select value={simulatorInterface}
+                      onChange={event => updateSimulatorInterface(event.target.value)}>
+                      <option value="flat">Flat</option><option value="entity">Entity</option>
+                    </select></label>
+                    <label><span>Topology</span><select value={topologyMode} onChange={event => updateTopologyMode(event.target.value)}>
+                      <option value="static">Static</option><option value="dynamic">Dynamic</option>
+                    </select></label>
+                    <label><span>Reward function</span><input required value={valueAsString(parsedModel, "simulator.reward_function")}
+                      onChange={event => updateVisualField("simulator.reward_function", event.target.value)} /></label>
+                    <label><span>Job profile</span><select value={valueAsString(parsedModel, "job.profile") || "train"}
+                      onChange={event => updateVisualField("job.profile", event.target.value)}>
+                      <option value="train">Train</option><option value="evaluate">Evaluate</option><option value="smoke">Smoke test</option>
+                    </select></label>
+                  </div>
+                </ConfigStepShell>
+                <ConfigStepShell eyebrow="Algorithms" title="Execution pipeline" description="Choose and configure the stages in execution order. Use a runtime image that includes the selected algorithms.">
+                  <AlgorithmPipelineEditor stages={pipeline}
+                    onChange={stages => updateVisualField("pipeline", stages)}
+                    preview={stage => {
+                      const networks = configObject(stage.networks);
+                      return Array.isArray(configObject(networks?.actor)?.layers) && Array.isArray(configObject(networks?.critic)?.layers)
+                        ? <ConfigNetworkArchitecturePreview model={{ algorithm: stage }} /> : null;
+                    }} />
+                </ConfigStepShell>
+                {pipelineIssue && <p className="config-compat-warning" role="status">{pipelineIssue}</p>}
+              </div>
+            ) : legacyVisualEditor ? (
               <section className="full-col config-visual-editor config-wizard">
                 <header className="config-wizard-header">
                   <small className="jobs-meta">
@@ -2822,7 +2900,7 @@ export function ConfigsPage(): JSX.Element {
               {editorView === "quick" && quickReview && (
                 <Button type="button" variant="secondary" onClick={() => setQuickReview(false)}>Back</Button>
               )}
-              {editorView === "visual" && !visualError && visualStep > 1 ? (
+              {legacyVisualEditor && !visualError && visualStep > 1 ? (
                 <Button
                   type="button"
                   variant="secondary"
@@ -2836,15 +2914,16 @@ export function ConfigsPage(): JSX.Element {
               <Button
                 type="submit"
                 variant="primary"
-                iconRight={editorView === "visual" && visualStep < visualTotalSteps ? <ChevronRight size={14} /> : undefined}
-                disabled={saveMutation.isPending || (editorView === "visual" && !visualError && !visualStepValid) ||
+                iconRight={legacyVisualEditor && visualStep < visualTotalSteps ? <ChevronRight size={14} /> : undefined}
+                disabled={saveMutation.isPending || (editorView === "visual" && Boolean(pipelineIssue)) ||
+                  (legacyVisualEditor && !visualError && !visualStepValid) ||
                   (editorView === "quick" && (!quickOptionsValid || templateLoading || (quickReview && !quickCanSave)))}
               >
                 {saveMutation.isPending
                   ? "Saving..."
                   : editorView === "quick" && !quickReview
                     ? "Review config"
-                    : editorView === "visual" && !visualError && visualStep < visualTotalSteps
+                    : legacyVisualEditor && !visualError && visualStep < visualTotalSteps
                     ? "Next"
                     : editorMode === "edit"
                       ? "Update Experiment Config"

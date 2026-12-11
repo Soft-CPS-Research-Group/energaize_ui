@@ -73,6 +73,12 @@ function kpiScorecard(recId, siteId, days) {
   const query = `?days=${days}${siteId ? "&site_id=" + encodeURIComponent(siteId) : ""}`;
   B.request("community", `/api/recs/${encodeURIComponent(recId)}/kpi-scorecard${query}`)
     .then((data) => {
+      const start = Date.parse(data?.period?.start);
+      const end = Date.parse(data?.period?.end);
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || !data?.coverage) {
+        kpiScorecards.set(key, { status: "absent", at: Date.now() });
+        return;
+      }
       kpiScorecards.set(key, { status: "ready", data, at: Date.now() });
       // Missing days are being computed: look again shortly, if the scorecard is still on screen
       if (data?.backfill?.pending_days) setTimeout(() => refreshScorecard(key), KPI_SCORECARD_BACKFILL_RETRY);
@@ -160,13 +166,18 @@ function kpiSupporting(kpis, showAll = false, showTrends = false) {
 function energyIndicators(scope = "community", compact = false, site = null) {
   const days = state.kpiDays || 7, recId = comm()?.recId, siteId = scope === "site" ? (site?.backendId || site?.id) : null;
   const key = kpiScorecardKey(recId, siteId, days);
-  const head = (subtitle, toggle = "") => `<div class="sectionhead rec-section-heading"><div><div class="kpi-section-title"><h2>Scorecard</h2>${toggle}</div><p class="subtitle">${subtitle}</p></div><div class="pilltabs" role="group" aria-label="KPI period">${[7, 30].map((n) => `<button data-kpi-days="${n}" aria-pressed="${n === days}" class="${n === days ? "active" : ""}">Last ${n} days</button>`).join("")}</div></div>`;
+  const head = (subtitle, toggle = "") => `<div class="sectionhead rec-section-heading"><div><div class="kpi-section-title"><h2>${scope === "site" && person().role !== "manager" ? "Energy summary" : "Scorecard"}</h2>${toggle}</div><p class="subtitle">${subtitle}</p></div><div class="pilltabs" role="group" aria-label="KPI period">${[7, 30].map((n) => `<button data-kpi-days="${n}" aria-pressed="${n === days}" class="${n === days ? "active" : ""}">Last ${n} days</button>`).join("")}</div></div>`;
   const shell = (status, body) => `<section class="energy-indicators${compact ? " overview-scorecard" : ""}" data-values="${status}" data-kpi-scorecard="${esc(key)}" data-kpi-compact="${compact}"${siteId ? ` data-kpi-site="${esc(siteId)}"` : ""} aria-label="${scope === "site" ? "Site" : "Community"} energy indicators">${body}</section>`;
   if (!recId) return shell("absent", head("Measured KPIs") + `<p class="muted">KPIs are calculated for communities registered in the platform.</p>`);
   const entry = kpiScorecard(recId, siteId, days);
   const preview = (message) => `<div class="energy-indicator-row scorecard-loading" aria-hidden="true">${KPI_CARDS.map(([,label]) => `<div><span>${label}</span><i class="workspace-skeleton"></i></div>`).join("")}</div><p class="muted" role="status">${message}</p>`;
   if (entry.status === "loading" && !entry.data) return shell("loading", head(`Last ${days} days`) + preview("Loading the KPIs…"));
-  if (entry.status === "absent") return shell("absent", head(`Last ${days} days`) + `<p class="muted">KPIs are not available for this ${scope === "site" ? "house" : "community"} yet.</p>`);
+  if (entry.status === "absent") {
+    const message = person().role === "manager"
+      ? `KPIs are not available for this ${scope === "site" ? "house" : "community"} yet.`
+      : "Energy indicators will appear when readings are available.";
+    return shell("absent", head(`Last ${days} days`) + `<p class="muted">${message}</p>`);
+  }
   if (entry.status === "error") return shell("error", head(`Last ${days} days`) + `<p class="muted" role="alert">The KPIs could not be loaded. <button class="btn text" data-kpi-retry="${esc(key)}">Try again</button></p>`);
 
   const card = entry.data, kpis = card.kpis || {}, pending = card.backfill?.pending_days || 0;
@@ -240,14 +251,21 @@ function siteReportingState(siteId, showReviews = false) {
 function reportingMarker(siteId, reporting = siteReportingState(siteId, true), withLabel = false) {
   return `<span class="site-reporting-marker" data-reporting-marker="${esc(siteId)}" data-tone="${reporting.tone}" title="${esc(reporting.label)}" ${withLabel ? '' : 'aria-hidden="true"'}><i aria-hidden="true"></i>${withLabel ? `<span>${esc(reporting.label)}</span>` : ''}</span>`;
 }
-function reportingDetails(reporting) {
+function reportingDetails(reporting, siteId) {
   const manager = person().role === 'manager';
   const states = { missing: 'No readings in the last hour', gaps: 'Gaps in the last hour', unknown: 'Could not be checked' };
-  return `<h3>Equipment reporting</h3><p>${esc(reporting.label)}</p>${reporting.issues.length ? `<ul class="site-reporting-issues">${reporting.issues.map(item=>`<li><strong>${esc(item.name)}</strong><small>${states[item.state]}</small></li>`).join('')}</ul>` : ''}${manager ? '<button class="btn text" data-tab="deployment">View deployment</button>' : ''}`;
+  const meters = !manager && reporting.tone === 'missing' ? new Set(availableAssets()
+    .filter(asset => asset.site_id === siteId && asset.asset_type === 'grid_meter').map(asset => asset.id)) : null;
+  const issues = reporting.issues.map(item => {
+    const link = item.state === 'missing' && meters?.has(item.asset_id)
+      ? `<button type="button" class="btn text" data-personal-asset="${esc(item.asset_id)}">View equipment</button>` : '';
+    return `<li><strong>${esc(item.name)}</strong><small>${states[item.state]}</small>${link}</li>`;
+  }).join('');
+  return `<h3>Equipment reporting</h3><p>${esc(reporting.label)}</p>${issues ? `<ul class="site-reporting-issues">${issues}</ul>` : ''}${manager ? '<button class="btn text" data-tab="deployment">View deployment</button>' : ''}`;
 }
 function siteReportingNotice(site) {
   const reporting = siteReportingState(site.id);
-  return `<details class="configuration-notice site-reporting-notice" data-reporting-notice="${esc(site.id)}" data-tone="${reporting.tone}"><summary aria-label="${esc('Equipment reporting · ' + reporting.label)}" title="${esc(reporting.label)}">${icon('reporting')}</summary><div class="configuration-popover">${reportingDetails(reporting)}</div></details>`;
+  return `<details class="configuration-notice site-reporting-notice" data-reporting-notice="${esc(site.id)}" data-tone="${reporting.tone}"><summary aria-label="${esc('Equipment reporting · ' + reporting.label)}" title="${esc(reporting.label)}">${icon('reporting')}</summary><div class="configuration-popover">${reportingDetails(reporting, site.id)}</div></details>`;
 }
 function syncReportingIndicators() {
   document.querySelectorAll('[data-reporting-marker]').forEach(node => {
@@ -265,7 +283,7 @@ function syncReportingIndicators() {
     summary.title = reporting.label;
     summary.setAttribute('aria-label', 'Equipment reporting · ' + reporting.label);
     const popover = node.querySelector('.configuration-popover');
-    if (!node.open || !popover.contains(document.activeElement)) popover.innerHTML = reportingDetails(reporting);
+    if (!node.open || !popover.contains(document.activeElement)) popover.innerHTML = reportingDetails(reporting, node.dataset.reportingNotice);
   });
 }
 async function refreshEquipmentReporting() {
@@ -365,9 +383,10 @@ personalSiteView = function () {
   const site = selectedPersonalSite();
   if (site) {
     const canEdit=connection.permissions.get(permissionKey('site',site.id,'manage'));
+    const chargeAlert = state.personalSiteTab === 'topology' ? '' : `<div data-consumer-charge-alert="${esc(site.id)}"></div>`;
     html = html.replace(button('Settings','edit-site','gear'),'')
       .replace(/<div class="resident-home-icon">[\s\S]*?<\/div>/,`<div class="site-product-art">${productArt(siteIllustration(site.sourcePayload?.subtype||site.type))}</div>`)
-      .replace('</header>', `<div class="identity-actions">${siteReportingNotice(site)}${configurationNotice(siteConfiguration(site),site.name)}${canEdit?identityIcon('Edit site','edit-site'):''}</div></header>`);
+      .replace('</header>', `<div class="identity-actions">${siteReportingNotice(site)}${chargeAlert}${configurationNotice(siteConfiguration(site),site.name)}${canEdit?identityIcon('Edit site','edit-site'):''}</div></header>`);
   }
   if (state.personalSiteTab !== "topology" && selectedPersonalSite())
     html = html.replace(

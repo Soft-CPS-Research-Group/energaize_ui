@@ -6,5 +6,5 @@ export async function identity<T>(path:string,method='GET',body?:unknown):Promis
   return result as T;
 }
 export const currentAccount=()=>identity<Session>('/me');
-export interface Person extends Session {activated:boolean;homes:Array<{site_id:string;relation:string}>;invitation?:{site_id?:string;rec_id?:string;relation:string;expired?:boolean}|null;email_delivery?:string|null;}
+export interface Person extends Session {id:string;activated:boolean;homes:Array<{site_id:string;relation:string}>;invitation?:{site_id?:string;rec_id?:string;relation:string;expired?:boolean}|null;email_delivery?:string|null;}
 export interface PeopleDirectory {people:Person[];homes:Array<{id:string;name?:string;details?:{name?:string}}>;shareable_homes:string[];communities:Array<{id:string;name:string}>;}

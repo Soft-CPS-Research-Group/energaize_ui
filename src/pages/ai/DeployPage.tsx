@@ -241,21 +241,21 @@ function formatHistoryLineTs(value: string | null): string {
   if (!value) return "No timestamp";
   const parsed = new Date(value);
   if (!Number.isFinite(parsed.getTime())) return value;
-  return parsed.toLocaleString();
+  return parsed.toLocaleString("en-GB");
 }
 
 function formatHistoryRangeSummary(sinceInput: string, untilInput: string): string {
   const since = parseDateTimeLocalInput(sinceInput);
   const until = parseDateTimeLocalInput(untilInput);
   if (!since || !until) return "Select window";
-  const start = since.toLocaleString([], {
+  const start = since.toLocaleString("en-GB", {
     month: "short",
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
     hour12: false
   });
-  const end = until.toLocaleString([], {
+  const end = until.toLocaleString("en-GB", {
     month: "short",
     day: "2-digit",
     hour: "2-digit",
@@ -644,7 +644,7 @@ function startOfDay(date: Date): Date {
 }
 
 function formatPickerDay(date: Date): string {
-  return date.toLocaleDateString([], {
+  return date.toLocaleDateString("en-GB", {
     day: "2-digit",
     month: "short",
     year: "numeric"
@@ -917,14 +917,14 @@ export function DeployPage(): JSX.Element {
   const investorWindowLabel = useMemo(() => {
     const since = new Date(investorDayWindow.sinceTs);
     const until = new Date(investorDayWindow.untilTs);
-    const start = since.toLocaleString([], {
+    const start = since.toLocaleString("en-GB", {
       month: "short",
       day: "2-digit",
       hour: "2-digit",
       minute: "2-digit",
       hour12: false
     });
-    const end = until.toLocaleString([], {
+    const end = until.toLocaleString("en-GB", {
       month: "short",
       day: "2-digit",
       hour: "2-digit",

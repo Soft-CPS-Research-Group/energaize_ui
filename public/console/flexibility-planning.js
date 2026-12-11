@@ -1,7 +1,7 @@
 /* The backend expands recurrence, applies exceptions and resolves conflicts. */
 'use strict';
-const FlexPlan = { asset: '', key: '', raw: null, result: null, error: null, pending: false, sequence: 0 };
-const FlexHomePlan = { key: '', raw: null, rows: null, error: null, sequence: 0 };
+const FlexPlan = { asset: '', alertOccurrence: '', key: '', raw: null, result: null, error: null, pending: false, sequence: 0 };
+const FlexHomePlan = { siteId: null, key: '', raw: null, rows: null, error: null, sequence: 0 };
 const flexSelectionDayEnd = day => { const d = new Date(day + 'T00:00:00'); d.setDate(d.getDate() + 1); return d.toISOString(); };
 const flexDateTime = value => new Date(value).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const flexLabels = { eligible: 'Available request', conflict: 'Overlapping requests · review needed', superseded: 'Replaced by a higher-priority request', cancelled: 'Cancelled', needs_attention: 'Review the time window or running requirement', suggestion: 'Predicted use · supplied by the backend', blocked_by_declared_request: 'Prediction covered by a declared request' };
@@ -65,11 +65,15 @@ sessionsView = function () {
   const all = sessionAssets().filter(a => flexKinds[a.asset_type]);
   if (FlexPlan.asset && !all.some(a => a.id === FlexPlan.asset)) FlexPlan.asset = '';
   const equipment = all.map(a => ({id:a.id,name:a.data.name,kind:a.asset_type,canEdit:flexCanRequest(a.id),cycles:(a.data.power_profiles || []).map(p=>({id:p.id,name:p.name}))}));
-  return (comm() ? title : personalTitle)('Flexibility', 'Plan when your equipment is available.', all.some(a=>flexCanRequest(a.id)) ? button('Plan flexibility', 'new-session', 'plus', true) : '') +
-    `<div data-flex-calendar data-flex-equipment="${esc(JSON.stringify(equipment))}" data-flex-actor="${esc(person().id)}" data-flex-initial-day="${esc(FlexCalendar.day || flexDay(new Date()))}" data-flex-initial-month="${esc(FlexCalendar.month.toISOString())}" data-flex-initial-asset="${esc(FlexPlan.asset)}"></div>`;
+  const consumer = person().role !== 'manager';
+  const site = consumer ? selectedPersonalSite() : null;
+  const subtitle = site ? `${esc(site.name)} · Plan when your equipment is available.` : 'Plan when your equipment is available.';
+  return (comm() ? title : personalTitle)('Flexibility', subtitle, !consumer && equipment.some(a=>a.canEdit) ? button('Plan flexibility', 'new-session', 'plus', true) : '') +
+    `<div data-flex-calendar data-flex-consumer="${consumer}" data-flex-equipment="${esc(JSON.stringify(equipment))}" data-flex-actor="${esc(person().id)}" data-flex-initial-day="${esc(FlexCalendar.day || flexDay(new Date()))}" data-flex-initial-month="${esc(FlexCalendar.month.toISOString())}" data-flex-initial-asset="${esc(FlexPlan.asset)}" data-flex-focus="${esc(FlexPlan.alertOccurrence)}"></div>`;
 };
 document.addEventListener('flex-calendar-state', e => {
   FlexCalendar.day=e.detail.day;FlexCalendar.month=new Date(e.detail.month);FlexPlan.asset=e.detail.asset;
+  FlexPlan.alertOccurrence='';
 });
 document.addEventListener('flex-calendar-action', e => {
   const {action, day, assetId, occurrence}=e.detail;
@@ -94,10 +98,10 @@ personalChargingPlan = function (site) {
   if (!ids.length) return '';
   const now = new Date(), bucket = Math.floor(+now / 900000), key = [person().id, site.id, bucket, ...ids.sort()].join('|');
   if (FlexHomePlan.key !== key || FlexHomePlan.raw !== connection.raw) {
-    FlexHomePlan.key = key; FlexHomePlan.raw = connection.raw; FlexHomePlan.rows = null; FlexHomePlan.error = null;
+    FlexHomePlan.siteId = site.id; FlexHomePlan.key = key; FlexHomePlan.raw = connection.raw; FlexHomePlan.rows = null; FlexHomePlan.error = null;
     const sequence = ++FlexHomePlan.sequence;
     B.request('flexibility', '/api/flexibility/effective', 'POST', { asset_ids: ids, from: now.toISOString(), until: new Date(+now + 31 * 86400000).toISOString() })
-      .then(result => { if (sequence === FlexHomePlan.sequence) FlexHomePlan.rows = result.effective; })
+      .then(result => { if (sequence === FlexHomePlan.sequence) FlexHomePlan.rows = Array.isArray(result.effective) ? result.effective : []; })
       .catch(error => { if (sequence === FlexHomePlan.sequence) FlexHomePlan.error = error.message; })
       // A late Overview response must not rebuild a calendar opened meanwhile.
       .finally(() => { if (sequence === FlexHomePlan.sequence && document.querySelector('[data-home-plan]')?.dataset.homePlan === site.id) render(); });
@@ -106,6 +110,44 @@ personalChargingPlan = function (site) {
   const text = FlexHomePlan.error ? 'The charging plan could not be loaded. Open Flexibility to retry.' : FlexHomePlan.rows === null ? 'Loading your saved charging plan…' : next ? flexDateTime(next.ends_at) + ' · ' + flexRequirement(next) : 'No applicable charging request in the next 31 days. Review any conflicts in Flexibility.';
   return `<section class="personal-next-plan" data-home-plan="${esc(site.id)}"><span class="plan-product-art">${productArt('charger')}</span><div><h2>${next ? 'Next departure' : 'Your charging plan'}</h2><p>${esc(text)}</p><small>Requested target · charging completion is not confirmed</small></div><button class="btn" data-op-page="sessions">View plan</button></section>`;
 };
+
+function publishConsumerChargingPlans() {
+  const box = document.querySelector('[data-consumer-charge-alert]');
+  if (!box || person().role === 'manager') return;
+  const site = selectedPersonalSite();
+  if (!site || box.dataset.consumerChargeAlert !== site.id) return;
+  const assets = availableAssets();
+  const local = new Map(assets.filter(asset => asset.site_id === site.id).map(asset => [asset.id, asset]));
+  const rows = FlexHomePlan.siteId === site.id && FlexHomePlan.raw === connection.raw ? FlexHomePlan.rows || [] : [];
+  const plans = rows.flatMap(row => {
+    const charger = local.get(row.asset_id);
+    const needs = row.type_specific_data;
+    const vehicle = assets.find(asset => asset.id === needs?.vehicle_id && asset.asset_type === 'ev');
+    if (!charger || charger.asset_type !== 'ev_charger' || !vehicle || row.session_type !== 'ev_charging' ||
+      row.status !== 'active' || row.resolution !== 'eligible' || !row.occurrence_id) return [];
+    const cap = vehicle.sourcePayload.battery_capacity_kwh;
+    const chargerPower = charger.sourcePayload.max_charging_power_kw;
+    const vehiclePower = vehicle.sourcePayload.max_charging_power_kw;
+    const maxPowerKw = chargerPower > 0 && vehiclePower > 0 ? Math.min(chargerPower, vehiclePower) : chargerPower;
+    const profile = connection.raw.profiles.find(item => item.asset_id === vehicle.id);
+    const sensors = (profile?.capabilities || []).filter(channel =>
+      channel.capability_type === 'sensor' && channel.enabled && channel.mongo_binding && !channel.simulation_binding &&
+      !['simulated', 'historical', 'derived'].includes(channel.source_kind) &&
+      [channel.collection?.parameter_type_id, channel.quantity, channel.name].some(name => ['state_of_charge', 'soc'].includes(name))
+    );
+    return [{
+      occurrenceId: row.occurrence_id, assetId: charger.id,
+      title: row.title || charger.name,
+      startsAt: row.starts_at, endsAt: row.ends_at,
+      target: needs?.soc_at_departure, arrival: needs?.soc_at_arrival,
+      capacityKwh: cap, maxPowerKw, socChannel: sensors.length === 1 ? sensors[0].capability_id : undefined,
+    }];
+  });
+  const evidence = JSON.stringify(plans);
+  if (box.dataset.consumerChargingPlans === evidence) return;
+  box.dataset.consumerChargingPlans = evidence;
+  box.dispatchEvent(new CustomEvent('consumer-charging-plans'));
+}
 
 async function flexOccurrenceAction(occurrence, cancel) {
   const source = connection.raw.events.find(e => e.event_id === occurrence.event_id);
@@ -179,6 +221,22 @@ document.addEventListener('change', e => {
   if (e.target.matches('[data-flex-filter]')) { FlexPlan.asset = e.target.value; render(); }
 });
 document.addEventListener('click', e => {
+  const alertPlan = e.target.closest('[data-alert-plan]');
+  if (alertPlan) {
+    const site = selectedPersonalSite();
+    const row = site && FlexHomePlan.siteId === site.id && FlexHomePlan.raw === connection.raw
+      && FlexHomePlan.rows?.find(item => item.occurrence_id === alertPlan.dataset.alertPlan && item.asset_id === alertPlan.dataset.alertAsset);
+    const date = new Date(row ? row.occurrence_at : '');
+    if (!Number.isFinite(+date)) return;
+    FlexCalendar.day = flexDay(date);
+    FlexCalendar.month = new Date(date.getFullYear(), date.getMonth(), 1);
+    FlexPlan.asset = row.asset_id;
+    FlexPlan.alertOccurrence = row.occurrence_id;
+    state.operationsPage = 'sessions';
+    state.personalAsset = null; state.personalSite = null; state.site = null; state.equipment = null;
+    render();
+    return;
+  }
   if (e.target.closest('[data-flex-history]')) { flexRequestHistory(); return; }
   const details = e.target.closest('[data-flex-details]');
   if (details) { flexRequestDetails(details.dataset.flexDetails).catch(e => toast(e.message)); return; }

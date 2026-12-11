@@ -11,6 +11,7 @@ export interface WorkspaceBridge {
   onRoute: (path: string | null) => void;
   onReady?: (view?: 'chooser') => void;
   charts: unknown;
+  profileAvatar: () => string | undefined;
 }
 
 /** Own every listener, timer and request for this mounted workspace. */

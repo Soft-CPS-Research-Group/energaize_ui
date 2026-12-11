@@ -113,10 +113,14 @@ function ceramicInspector(site, assets, selected, scene, group) {
     return `<span class="ceramic-kicker">YOUR EQUIPMENT</span><h2>${esc(ceramicGroupLabel(group.type))}</h2><p>${esc(ceramicGroupCount(group))}</p><div class="ceramic-inspector-devices">${devices}</div>`;
   }
   if (!selected) {
-    const facts = [['Equipment', assets.length], ['Site type', DomainForm.label(site.sourcePayload?.subtype || site.type || 'Not specified')]];
+    const resident = person().role !== 'manager';
+    const facts = [['Equipment', assets.length]];
+    if (!resident) facts.push(['Site type', DomainForm.label(site.sourcePayload?.subtype || site.type || 'Not specified')]);
     const total = (type, key, label, unit) => { const items = assets.filter(a => ceramicAssetType(a) === type && a.sourcePayload?.lifecycle_status !== 'retired'); if (items.length && items.every(a => typeof a.sourcePayload?.[key] === 'number')) facts.push([label, `${num(items.reduce((sum,a) => sum + a.sourcePayload[key], 0))} ${unit}`]); };
     total('pv_system', 'dc_peak_power_kwp', 'Installed solar', 'kWp'); total('battery', 'capacity_kwh', 'Battery capacity', 'kWh');
-    return `<span class="ceramic-kicker">YOUR ENERGY SPACE</span><div class="ceramic-inspector-art">${ceramicArt(siteIllustration(site.sourcePayload?.subtype || site.type))}</div><h2>At a glance</h2><p>Select equipment to explore your energy system.</p>${ceramicFacts(facts)}<button type="button" class="btn primary" data-med-site-energy-link>${icon('chart')} View energy data</button>`;
+    const hasReadings = assets.some(asset => (asset.channels || []).some(channel => channel.capability_type === 'sensor' && channel.enabled && (channel.mongo_binding || channel.simulation_binding)));
+    const intro = assets.length ? 'Select equipment to see its details and readings.' : 'Equipment will appear here once it is linked to your home.';
+    return `${resident ? '' : `<span class="ceramic-kicker">YOUR ENERGY SPACE</span><div class="ceramic-inspector-art">${ceramicArt(siteIllustration(site.sourcePayload?.subtype || site.type))}</div>`}<h2>${resident ? 'Your equipment' : 'At a glance'}</h2><p>${intro}</p>${ceramicFacts(facts)}${(!resident || hasReadings) ? `<button type="button" class="btn primary" data-med-site-energy-link>${icon('chart')} View energy data</button>` : ''}`;
   }
   const type = ceramicAssetType(selected), id = selected.backendId || selected.id;
   const canRequest = ['ev_charger', 'appliance', 'heat_pump', 'heater', 'water_pump'].includes(type) && sessionAssets().some(a => a.id === id) && flexCanRequest(id);
@@ -192,15 +196,71 @@ function ceramicHouseMeasurements(site, assets) {
     ? `<p class="subtitle">Available equipment readings</p>${tPanel(channels, 'site:' + site.id)}`
     : ceramicSiteMeasurements(scopedSite);
 }
+function houseTodayScope(site) {
+  const visible = new Set(ceramicAssets(site).map(asset => asset.id));
+  const assets = (site.assets || []).filter(asset => asset.sourcePayload?.lifecycle_status !== 'retired');
+  const ofType = (...types) => assets.filter(asset => types.includes(ceramicAssetType(asset)));
+  const input = (asset, names, sign = 1) => {
+    if (!asset || !visible.has(asset.id)) return null;
+    const channels = (asset.channels || []).filter(channel =>
+      channel.capability_type === 'sensor' && channel.enabled && (channel.mongo_binding || channel.simulation_binding));
+    for (const name of names) {
+      const candidates = channels.filter(channel =>
+        [channel.collection?.parameter_type_id, channel.quantity, channel.name].includes(name)).flatMap(channel => {
+        const unit = channel.mongo_binding?.value_unit || channel.canonical_unit || channel.unit;
+        const mode = channel.value_semantics;
+        const seconds = channel.sampling_interval_seconds;
+        const energy = (unit === 'kWh' || unit === 'Wh') && (mode === 'interval' || mode === 'cumulative');
+        const power = (unit === 'kW' || unit === 'W') && mode === 'instantaneous' && seconds > 0;
+        return energy || power ? [{ id: channel.backendId, unit, mode, seconds, sign }] : [];
+      });
+      if (candidates.length === 1) return candidates[0];
+    }
+    return null;
+  };
+  // Each group must cover all its meters. Missing contributors must not be added as zero.
+  const complete = channels => channels.length && channels.every(Boolean) ? channels : null;
+  const meters = ofType('grid_meter');
+  const mains = meters.filter(asset => asset.sourcePayload?.meter_role === 'main');
+  const unspecified = meters.filter(asset => !asset.sourcePayload?.meter_role);
+  const boundary = mains.length ? mains : unspecified.length === 1 ? unspecified : [];
+  const gridImport = complete(boundary.map(asset => input(asset, ['energy_in_total', 'energy_in', 'active_power_import'])));
+  const gridExport = complete(boundary.map(asset => input(asset, ['energy_out_total', 'energy_out', 'active_power_export'], -1)));
+  const generators = ofType('pv_system', 'micro_wind_turbine');
+  const solarPair = ceramicSolarPair(assets);
+  const productionInputs = generators.map(asset =>
+    input(asset, ['energy', 'energy_out', 'solar_generation', 'active_power_output', 'generation_power', 'active_power', 'power'])
+    || (solarPair?.system === asset ? input(solarPair.meter, ['energy_in_total', 'active_power_import']) : null)
+  );
+  const production = complete(productionInputs);
+  const batteries = ofType('battery');
+  const storage = complete(batteries.flatMap(asset => [
+    input(asset, ['energy_out', 'discharging_power', 'discharge_power', 'active_power_discharge']),
+    input(asset, ['energy_in', 'charging_power', 'charge_power', 'active_power_charge'], -1),
+  ]));
+  const totals = ofType('non_shiftable_load').filter(asset => asset.sourcePayload?.coverage === 'site_total');
+  const direct = totals.length === 1 && input(totals[0], ['energy', 'consumption', 'total_consumption', 'active_power', 'power']);
+  const zeroExport = !gridExport && site.sourcePayload?.external_references?.some(ref =>
+    ref.system === 'energaize-grid-export' && ref.identifier === 'assumed-zero');
+  const unresolvedMeter = mains.length > 0 && unspecified.length > 0;
+  const supportsBalance = gridImport && (gridExport || zeroExport) && !unresolvedMeter &&
+    (!generators.length || production) && (!batteries.length || storage);
+  const consumption = direct ? [direct]
+    : supportsBalance ? [...gridImport, ...(gridExport || []), ...(production || []), ...(storage || [])] : null;
+  return { timezone: site.sourcePayload?.timezone, metrics: { consumption, production, gridImport } };
+}
 siteGraph = function(site) {
   const equipment = ceramicSelectedAssets(site);
-  return `<div class="house-overview">
+  const resident = person().role !== 'manager';
+  const scorecard = energyIndicators('site', true, site);
+  return `<div class="house-overview${resident ? ' house-overview--consumer' : ''}">
+    ${resident ? `<div data-house-today="${esc(JSON.stringify(houseTodayScope(site)))}" data-house-today-site="${esc(site.id)}"></div>${scorecard}` : ''}
     ${ceramicSiteScene(site)}
     <div data-med-readings>${ceramicEquipmentReadings(site, equipment)}</div>
-    ${energyIndicators('site', true, site)}
+    ${resident ? '' : scorecard}
     <section class="house-readings" data-med-site-energy aria-label="Site energy"${equipment.length ? ' hidden' : ''}>
       <div class="sectionhead rec-section-heading"><h2 tabindex="-1">Site energy</h2></div>
-      ${ceramicHouseMeasurements(site, ceramicAssets(site))}
+      ${resident && !ceramicAssets(site).length ? '<p class="muted">Readings will appear here when a meter or other equipment is connected.</p>' : ceramicHouseMeasurements(site, ceramicAssets(site))}
     </section>
   </div>`;
 };
@@ -214,12 +274,23 @@ overview = function() {
   <div class="energy-overview rec-overview">
     ${energyIndicators('community', true)}
     <section class="rec-overview-data" aria-labelledby="community-energy-title">
-      <div class="sectionhead rec-section-heading"><h2 id="community-energy-title">Community energy</h2></div>
+      <div class="sectionhead rec-section-heading">
+        <h2 id="community-energy-title">Community energy</h2>
+        <details class="configuration-notice community-energy-tools">
+          <summary class="btn" aria-label="Measurement tools" title="Measurement tools">${icon('settings')}</summary>
+          <div class="configuration-popover">
+            ${button('Configure charts','chart-settings','chart')}
+            <button type="button" class="btn" data-t-explore>${icon('search')} Browse stored measurements</button>
+          </div>
+        </details>
+      </div>
       ${communityMeasurementViews()}
     </section>
   </div>`;
 };
 document.addEventListener('click', event => {
+  const measurementMenu = event.target.closest('.community-energy-tools button')?.closest('details');
+  if (measurementMenu) measurementMenu.open = false;
   const energyLink = event.target.closest('[data-med-site-energy-link]');
   if (energyLink) {
     const title = energyLink.closest('.house-overview').querySelector('[data-med-site-energy] h2');
@@ -469,9 +540,10 @@ exportTopology = async function() {
 
 // Equipment is the home for the navigable topology; the list is an equal alternative.
 function personalEquipmentLanding(site) {
+  const assets = availableAssets().filter(a => a.asset_type !== 'ev' && (!site || a.site_id === site.id));
   const view = state.ceramicEquipmentView || 'topology';
-  const toolbar = site ? `<div class="site-equipment-toolbar">${equipmentViewSwitch(view, 'data-med-equipment-view', 'Equipment views')}</div>` : '';
-  const content = site && view === 'topology' ? siteTopology() : personalAssetsTable(availableAssets().filter(a=>a.asset_type!=='ev'&&(!site||a.site_id===site.id)));
+  const toolbar = site && assets.length ? `<div class="site-equipment-toolbar">${equipmentViewSwitch(view, 'data-med-equipment-view', 'Equipment views')}</div>` : '';
+  const content = site && assets.length && view === 'topology' ? siteTopology() : personalAssetsTable(assets);
   return personalTitle('Equipment', site ? esc(site.name) : 'Your equipment') + toolbar + content;
 }
 function ceramicVehicleChartToggle(key) {

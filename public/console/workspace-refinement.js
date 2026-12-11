@@ -99,36 +99,28 @@ channelTable=function(a){
 function communitySettingsView(){
  const c = comm(), settings = c.sourcePayload || {}, contracts = settings.community_contracts || [];
  const fields = [['Name',communityLabel(c)],['Location',c.place],['Managing entity',c.manager],['Control interval',intervalLabel(c.cadence)]];
- const chartFields = [['Measurement groups',settings.measurement_groups?.length || 0],['Price sources',Object.values(settings.price_sources || {}).filter(Boolean).length]];
- return title('Community settings','Community details and shared tariffs.') + `
-  <div class="community-administration community-settings">
+ return `<div class="community-management-view">
+  ${communityManagementHeading('community-cog','Community settings','Manage community details and the shared tariff.')}
+  <div class="community-settings">
     <section class="community-settings-section" aria-labelledby="community-general-heading">
       <header class="community-settings-heading">
-        <span class="administration-symbol">${icon('community-cog')}</span><h2 id="community-general-heading">General</h2>
+        <h2 id="community-general-heading">General</h2>
         ${button('Edit community','edit-community-details','edit')}
       </header>
       <dl class="community-settings-fields">${fields.map(([label,value]) => `<div><dt>${label}</dt><dd>${esc(value || 'Not set')}</dd></div>`).join('')}</dl>
     </section>
-    <div class="community-settings-side">
-      <section class="community-settings-section" aria-labelledby="community-tariff-heading">
-        <header class="community-settings-heading">
-          <span class="administration-symbol">${icon('file')}</span><h2 id="community-tariff-heading">Community tariff</h2>
-          ${button(contracts.length?'Edit tariff':'Set tariff','contracts','edit')}
-        </header>
-        ${contracts.length ? `<ul class="community-tariff-list">${contracts.map(v => `<li>
-          <strong>${esc(v.name)}</strong><span class="community-tariff-version">v${esc(v.version)}</span>
-          <small>${esc(v.valid_from)} – ${esc(v.valid_until || 'Open ended')} · ${v.components.length} price component${v.components.length===1?'':'s'}</small>
-        </li>`).join('')}</ul>` : '<p class="community-settings-empty">No community tariff configured.</p>'}
-      </section>
-      <section class="community-settings-section" aria-labelledby="community-chart-heading">
-        <header class="community-settings-heading">
-          <span class="administration-symbol">${icon('chart')}</span><h2 id="community-chart-heading">Energy charts</h2>
-          ${button('Configure charts','chart-settings','settings')}
-        </header>
-        <dl class="community-settings-fields">${chartFields.map(([label,count]) => `<div><dt>${label}</dt><dd>${count}</dd></div>`).join('')}</dl>
-      </section>
-    </div>
-  </div>`;
+    <section class="community-settings-section" aria-labelledby="community-tariff-heading">
+      <header class="community-settings-heading">
+        <h2 id="community-tariff-heading">Community tariff</h2>
+        ${button(contracts.length?'Edit tariff':'Set tariff','contracts','edit')}
+      </header>
+      ${contracts.length ? `<ul class="community-tariff-list">${contracts.map(v => `<li>
+        <strong>${esc(v.name)}</strong><span class="community-tariff-version">v${esc(v.version)}</span>
+        <small>${esc(v.valid_from)} – ${esc(v.valid_until || 'Open ended')} · ${(v.components||[]).length} price component${v.components?.length===1?'':'s'}</small>
+      </li>`).join('')}</ul>` : '<p class="community-settings-empty">No community tariff configured.</p>'}
+    </section>
+  </div>
+ </div>`;
 }
 const refinementAction=action;
 action=function(key){if(key==='community-settings'){state.page='settings';state.operationsPage=null;state.site=null;state.equipment=null;render();return;}if(key==='edit-community-details'){structuredEditor({title:'Community settings',schema:'RecUpdate',value:comm().sourcePayload,order:['name','localization','description','managing_entity','activity_period','action_interval_seconds'],requiredFields:['name'],omit:['community_contracts','measurement_groups','price_series'],method:'PUT',path:'/api/recs/'+comm().recId,permission:['rec',comm().recId],intro:'Community identity, location, managing entity and activity dates.'});return;}refinementAction(key);};

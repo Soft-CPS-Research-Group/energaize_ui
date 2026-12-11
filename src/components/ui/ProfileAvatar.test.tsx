@@ -31,6 +31,19 @@ describe("shared profile photo", () => {
     expect(screen.getByText("AS")).toBeInTheDocument();
   });
 
+  it("shows a default portrait only for the demo REC Manager and prefers a saved account photo", () => {
+    const demo: Session = { id: "manager", name: "REC Manager", email: "rec@energaize.io", role: "rec_manager", remember: true };
+    const view = render(<ProfileAvatar session={demo} />);
+    expect(screen.getByRole("img", { name: "REC Manager" })).toHaveAttribute("src", "/assets/profiles/rec-manager.webp");
+
+    view.rerender(<ProfileAvatar session={{ ...demo, avatar_url: "/community-api/api/identity/avatars/manager" }} />);
+    expect(screen.getByRole("img", { name: "REC Manager" })).toHaveAttribute("src", "/community-api/api/identity/avatars/manager");
+
+    view.rerender(<ProfileAvatar session={{ ...demo, email: "other@example.com" }} />);
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.getByText("RM")).toBeInTheDocument();
+  });
+
   it("rejects unsupported and oversized uploads before decoding", async () => {
     await expect(prepareProfilePhoto(new File(["invalid"], "avatar.svg", { type: "image/svg+xml" }))).rejects.toThrow("JPG, PNG or WebP");
     await expect(prepareProfilePhoto(new File([new Uint8Array(8 * 1024 * 1024 + 1)], "large.png", { type: "image/png" }))).rejects.toThrow("8 MB");

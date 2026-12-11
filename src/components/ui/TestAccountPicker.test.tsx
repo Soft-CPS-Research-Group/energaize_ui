@@ -1,51 +1,44 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TestAccountPicker } from "./TestAccountPicker";
 import type { TestAccount, TestAccountContext } from "../../api/testAccounts";
-const context: TestAccountContext = {
+
+const home: TestAccountContext = {
   role: "prosumer",
   community_id: "rec",
-  community_name: "Testing",
-  site_id: "office",
-  site_name: "Existing office",
+  community_name: "DEMFLEX Operacional",
+  site_id: "home",
+  site_name: "RH38",
   equipment_count: 1,
 };
 const resident: TestAccount = {
   id: "resident",
   email: "resident@example.com",
   name: "Existing resident",
-  contexts: [
-    context,
-    { ...context, site_id: "home", site_name: "Existing home" },
+  contexts: [home,
+    { ...home, site_id: "other-home", site_name: "RH39" },
+    { ...home, community_id: "testing", community_name: "Testing", site_id: "office", site_name: "RH42" },
   ],
 };
-const rows: TestAccount[] = [
-  resident,
-  {
-    id: "manager",
-    email: "manager@example.com",
-    name: "REC Manager",
-    contexts: [
-      { ...context, role: "rec_manager", site_id: null, site_name: null },
-    ],
-  },
-  {
-    id: "predictor",
-    email: "predictor@example.com",
-    name: "Predictor",
-    contexts: [
-      {
-        ...context,
-        role: "predictor",
-        site_id: null,
-        site_name: null,
-        community_id: null,
-        community_name: null,
-      },
-    ],
-  },
-];
+const manager: TestAccount = {
+  id: "manager",
+  email: "rec@energaize.io",
+  name: "REC Manager",
+  contexts: [
+    { ...home, role: "rec_manager", site_id: null, site_name: null },
+    { ...home, role: "rec_manager", community_id: "testing", community_name: "Testing", site_id: null, site_name: null },
+  ],
+};
+const rows: TestAccount[] = [resident, manager, {
+  id: "predictor",
+  email: "predictor@example.com",
+  name: "Predictor",
+  contexts: [{
+    role: "predictor", site_id: null, site_name: null,
+    community_id: null, community_name: null, equipment_count: 0,
+  }],
+}];
 let fetcher: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   fetcher = vi.fn(async () => new Response(JSON.stringify({ accounts: rows })));
@@ -55,59 +48,60 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-it("groups existing consumers by community/home and selects an exact account context", async () => {
-  const select = vi.fn(),
-    user = userEvent.setup();
+
+it("opens with one REC Manager account covering all communities", async () => {
+  const select = vi.fn();
+  const user = userEvent.setup();
   render(<TestAccountPicker onSelect={select} />);
-  expect(await screen.findByRole("heading", { name: "Testing" })).toBeVisible();
-  expect(screen.getByRole("button", { name: /Existing home/ })).toBeVisible();
-  expect(
-    screen.queryByText("REC Manager", { exact: true }),
-  ).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: /Existing office/ }));
-  expect(select).toHaveBeenCalledWith({ account: resident, context });
+  expect(within(screen.getByRole("group", { name: "Profiles" })).getAllByRole("button")
+    .map(button => button.textContent)).toEqual(["REC Managers", "Consumers", "Other profiles"]);
+  const entries = await screen.findAllByRole("button", { name: /REC Manager.*All communities/ });
+  expect(entries).toHaveLength(1);
+  await user.click(entries[0]);
+  expect(select).toHaveBeenCalledWith({ account: manager, context: {
+    ...manager.contexts[0], community_id: null, community_name: null,
+  } });
   expect(fetcher).toHaveBeenCalledWith(
     "/community-api/api/identity/test-accounts",
     expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
 });
-it("separates managers and other profiles and searches by community and home", async () => {
+
+it("accepts a DEMFLEX home code and excludes otherwise matching Testing homes", async () => {
+  const select = vi.fn();
   const user = userEvent.setup();
-  render(<TestAccountPicker onSelect={() => {}} />);
-  await screen.findByText("Existing home");
-  await user.type(screen.getByRole("searchbox"), "office");
-  expect(screen.queryByText("Existing home")).not.toBeInTheDocument();
-  await user.clear(screen.getByRole("searchbox"));
-  await user.click(
-    screen.getByRole("button", { name: "REC Managers" }),
-  );
-  expect(
-    screen.getByRole("button", { name: /REC Manager manager@example.com/ }),
-  ).toBeVisible();
-  await user.click(
-    screen.getByRole("button", { name: "Other profiles" }),
-  );
-  expect(screen.getByRole("heading", { name: "predictor" })).toBeVisible();
-  expect(
-    screen.queryByText("Testing", { exact: true }),
-  ).not.toBeInTheDocument();
-});
-it("does not invent consumers or retain a static login list if the API fails", async () => {
-  fetcher.mockResolvedValue(new Response("{}", { status: 503 }));
-  render(<TestAccountPicker onSelect={() => {}} />);
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    "could not be loaded",
-  );
+  render(<TestAccountPicker onSelect={select} />);
+  await user.click(screen.getByRole("button", { name: "Consumers" }));
+  expect(await screen.findByRole("heading", { name: "DEMFLEX homes" })).toBeVisible();
+  expect(screen.getByText(/same password/)).toBeVisible();
   expect(screen.queryByText("Existing resident")).not.toBeInTheDocument();
+  const input = screen.getByRole("textbox", { name: "Home code" });
+  await user.type(input, "rh42");
+  expect(screen.getByRole("button", { name: "Use home" })).toBeDisabled();
+  expect(screen.getByRole("status")).toHaveTextContent("No DEMFLEX demo home");
+  await user.clear(input);
+  await user.type(input, "rh 38{Enter}");
+  expect(select).toHaveBeenCalledWith({ account: resident, context: home });
 });
-it("reports an empty community consumer directory and an unmatched search", async () => {
+
+it("keeps other profiles searchable", async () => {
   const user = userEvent.setup();
-  fetcher.mockResolvedValue(new Response('{"accounts":[]}'));
   render(<TestAccountPicker onSelect={() => {}} />);
-  expect(await screen.findByText(/No demonstration consumers/)).toBeVisible();
-  await user.type(screen.getByRole("searchbox"), "home");
+  await user.click(screen.getByRole("button", { name: "Other profiles" }));
+  expect(await screen.findByRole("heading", { name: "predictor" })).toBeVisible();
+  await user.type(screen.getByRole("searchbox"), "unknown");
   expect(screen.getByText("No matching accounts.")).toBeVisible();
 });
+
+it("allows retry after a failed directory read", async () => {
+  const user = userEvent.setup();
+  fetcher.mockResolvedValueOnce(new Response("{}", { status: 503 }));
+  render(<TestAccountPicker onSelect={() => {}} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("could not be loaded");
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("button", { name: /REC Manager.*All communities/ })).toBeVisible();
+});
+
 it("aborts a directory read when the picker closes", async () => {
   fetcher.mockImplementation(() => new Promise(() => {}));
   const view = render(<TestAccountPicker onSelect={() => {}} />);

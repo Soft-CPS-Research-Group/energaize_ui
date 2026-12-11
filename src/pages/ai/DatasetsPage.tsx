@@ -346,6 +346,7 @@ export function DatasetsPage(): JSX.Element {
                     );
                   })}
                   <th>Description</th>
+                  {folderState.hasFolders && <th className="training-folder-column">Folder</th>}
                   <th>Actions</th>
                 </tr>
               </thead>
@@ -361,9 +362,9 @@ export function DatasetsPage(): JSX.Element {
                         </Badge>
                       </td>
                       <td>{dataset.description || "-"}</td>
+                      {folderState.hasFolders && <td><ResourceFolderSelect name={dataset.name} state={folderState} /></td>}
                       <td>
                         <div className="table-actions">
-                          <ResourceFolderSelect name={dataset.name} state={folderState} />
                           <Link
                             className="btn btn-ghost btn-sm"
                             to={{ pathname: "/app/ai/configs", search: new URLSearchParams({ dataset: dataset.name }).toString() }}

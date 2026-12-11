@@ -112,3 +112,9 @@ Generation prompts and asset provenance are retained in
 These are historical asset records, not a build manifest. Their original generator
 paths describe the creation environment and are not setup dependencies. The current
 assets, login rotation and charging animation are defined by application code.
+
+The [REC Manager demo portrait](../public/assets/profiles/rec-manager.webp) is a
+fictional account photo generated with the built-in ImageGen tool and encoded as
+a 384 × 384 WebP. The application uses it when the demo account has no saved photo.
+
+> Use case: photorealistic-natural. Generate a square profile photo for the fictional REC Manager demo account in an energy-community application. An approachable man in his early forties with dark, slightly wavy hair, subtle stubble and a relaxed smile, wearing a simple dark olive overshirt. Warm natural window light, authentic skin texture, calm softly blurred warm stone and sage background. Professional editorial headshot at eye level, centered head and shoulders, with generous space around the head for a circular crop. The expression and face should read clearly at small avatar sizes. One person only. No branding, text, frame or watermark.

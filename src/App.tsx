@@ -68,6 +68,7 @@ function AppRoutes(): JSX.Element {
     if (isRecManager) {
         const path = pathname.replace(/\/$/, '');
         if (path === '/app/workspace' || path === '/app') return <Navigate to="/communities" replace />;
+        if (path === '/app/people') return <Navigate to="/app/community/people" replace />;
         if (path === '/app/logs' || path === '/app/community/logs') {
             return <Navigate to="/communities" replace state={{ openActivity: true }} />;
         }
@@ -110,6 +111,12 @@ function AppRoutes(): JSX.Element {
                             <Route path="inventory" element={<></>} />
                             <Route path="topology" element={<MapBuildings community={isRecManager ? communityData : null} />} />
                             <Route path="logs" element={<CommunityLogsPage />} />
+                            <Route element={<RoleGuard allowed={["rec_manager"]} />}>
+                                <Route path="people" element={<CommunityConsoleEntry />} />
+                                <Route path="administration" element={<CommunityConsoleEntry />} />
+                                <Route path="users" element={<Navigate to="/app/community/administration" replace />} />
+                                <Route path="settings" element={<CommunityConsoleEntry />} />
+                            </Route>
                             <Route element={<RoleGuard allowed={["prosumer"]} />}>
                                 <Route path="flexibility" element={<ProsumerFlexibilityPage />} />
                             </Route>

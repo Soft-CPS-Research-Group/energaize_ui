@@ -109,8 +109,6 @@ function updateInventoryReviewIndicators(refreshNotice = false){
   if(notice&&!notice.open&&!notice.contains(document.activeElement))notice.outerHTML=state.page==='sites'&&state.site?siteInventoryNotice(chosen()):communityNotice();
   syncReportingIndicators();
  }
- const reviewDescription=document.querySelector('.community-administration [data-config-work] small');
- if(reviewDescription)reviewDescription.textContent=configurationWork.error || (pending.length ? `${pending.length} ${pending.length===1?'change awaits':'changes await'} review.` : 'Review changes to sites and equipment.');
  const runtime=document.querySelector('[data-runtime-site]');
  if(runtime&&runtime.dataset.runtimeKind!=='percepta'){
   const existing=runtime.previousElementSibling;

@@ -153,3 +153,28 @@
     transition: none;
   }
 }
+
+.test-account-featured,
+.test-account-consumer {
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.test-account-consumer {
+  display: grid;
+  gap: 12px;
+}
+.test-account-consumer-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--text);
+}
+.test-account-consumer-title h4 { margin: 0; font-size: 15px; }
+.test-account-consumer p { margin: 0; color: var(--text-soft); font-size: 13px; line-height: 1.55; }
+.test-account-consumer-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: stretch;
+}

@@ -1,4 +1,4 @@
-import { LogOut, User } from "lucide-react";
+import { House, LogOut, User } from "lucide-react";
 import { Link } from "react-router-dom";
 import { AUTH_SCENE_STORAGE_KEY } from "../../constants";
 import { useAuth } from "../../contexts/AuthContext";
@@ -28,7 +28,10 @@ export function UserMenu({ open, onClose }: Props): JSX.Element | null {
         <span>Account & preferences</span>
       </Link>
 
-      {(session.role === "rec_manager" || session.role === "prosumer") && <Link className="menu-link" to="/app/people" onClick={onClose}>Homes and people</Link>}
+      {session.role === "prosumer" && <Link className="menu-link" to="/app/people" onClick={onClose}>
+        <House size={15} />
+        <span>Homes and people</span>
+      </Link>}
 
       <Button
         variant="danger"

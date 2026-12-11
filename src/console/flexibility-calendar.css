@@ -803,3 +803,70 @@
     animation: none;
   }
 }
+
+.availability-home-summary,
+.availability-home-empty {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 18px 22px;
+  margin-bottom: 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.availability-home-summary { justify-content: space-between; }
+.availability-home-summary strong, .availability-home-empty h2 { font-size: 15px; font-weight: 650; }
+.availability-home-summary p, .availability-home-empty p { margin: 4px 0 0; color: var(--muted); }
+.availability-home-summary .btn.text { display: flex; padding-inline: 0; }
+.availability-home-summary > .btn { flex: none; }
+.availability-home-empty img { width: 70px; height: 70px; object-fit: contain; }
+.availability-home-empty h2 { margin: 0; }
+.availability-home-empty .btn { margin-top: 12px; }
+
+.availability-home-plan-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 10px;
+}
+.availability-plan-status {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.availability-plan-status[data-status="scheduled"] {
+  background: var(--availability-green);
+  color: var(--brand-strong);
+}
+.availability-plan-status[data-status="attention"] {
+  background: color-mix(in srgb, #b57824 17%, var(--surface));
+}
+.availability-plan-progress {
+  margin-top: 9px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.availability-plan-progress summary {
+  width: fit-content;
+  color: var(--brand-strong);
+  cursor: pointer;
+}
+.availability-plan-progress p { margin: 6px 0; color: var(--muted); font-size: 11px; }
+.availability-plan-progress dl { display: grid; gap: 3px; margin: 6px 0 0; }
+.availability-plan-progress dl > div { display: flex; justify-content: space-between; gap: 8px; }
+.availability-plan-progress dd { margin: 0; color: var(--muted); }
+
+.availability-source[data-availability-occurrence]:focus {
+  outline: 2px solid var(--brand-strong);
+  outline-offset: 3px;
+  scroll-margin-block: 100px;
+}

@@ -131,14 +131,14 @@ function formatRangeSummary(sinceInput: string, untilInput: string): string {
   const until = parseDateTimeLocalInput(untilInput);
   if (!since || !until) return "Select window";
 
-  const start = since.toLocaleString([], {
+  const start = since.toLocaleString("en-GB", {
     month: "short",
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
     hour12: false
   });
-  const end = until.toLocaleString([], {
+  const end = until.toLocaleString("en-GB", {
     month: "short",
     day: "2-digit",
     hour: "2-digit",
@@ -200,7 +200,7 @@ function applyDateAndTime(date: Date, time: string): string {
 }
 
 function formatPickerDay(date: Date): string {
-  return date.toLocaleDateString([], {
+  return date.toLocaleDateString("en-GB", {
     day: "2-digit",
     month: "short",
     year: "numeric"
@@ -230,11 +230,11 @@ function formatYAxisTick(value: number): string {
 function formatAxisTick(epoch: number, stepMs: number, firstTickEpoch?: number): string {
   const date = new Date(epoch);
   if (stepMs >= DAY_MS) {
-    return date.toLocaleDateString(undefined, { day: "2-digit", month: "short" });
+    return date.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
   }
 
   const withSeconds = stepMs < 60 * 1000;
-  const time = date.toLocaleTimeString([], {
+  const time = date.toLocaleTimeString("en-GB", {
     hour: "2-digit",
     minute: "2-digit",
     second: withSeconds ? "2-digit" : undefined,
@@ -243,7 +243,7 @@ function formatAxisTick(epoch: number, stepMs: number, firstTickEpoch?: number):
   const isDayStart = date.getHours() === 0 && date.getMinutes() === 0 && (!withSeconds || date.getSeconds() === 0);
   const isFirstTick = typeof firstTickEpoch === "number" && epoch === firstTickEpoch;
   if (isDayStart || isFirstTick) {
-    const day = date.toLocaleDateString(undefined, { day: "2-digit", month: "short" });
+    const day = date.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
     return `${day} ${time}`;
   }
   return time;
@@ -622,7 +622,7 @@ function AvailabilityTimeline({ intervals, rangeStart, rangeEnd, coveragePercent
               key={`${interval.startEpochMs}-${interval.endEpochMs}`}
               className="deploy-availability-gap"
               style={{ left: `${Math.max(0, left)}%`, width: `${Math.min(100, Math.max(0, width))}%` }}
-              title={`${new Date(interval.startEpochMs).toLocaleString()} → ${new Date(interval.endEpochMs).toLocaleString()}`}
+              title={`${new Date(interval.startEpochMs).toLocaleString("en-GB")} → ${new Date(interval.endEpochMs).toLocaleString("en-GB")}`}
             />
           );
         })}
@@ -634,7 +634,7 @@ function AvailabilityTimeline({ intervals, rangeStart, rangeEnd, coveragePercent
             <li key={`${interval.startEpochMs}-${interval.endEpochMs}`}>
               <strong>{formatIntervalDuration(interval.startEpochMs, interval.endEpochMs)}</strong>
               <span>
-                {new Date(interval.startEpochMs).toLocaleString([], {
+                {new Date(interval.startEpochMs).toLocaleString("en-GB", {
                   month: "short",
                   day: "2-digit",
                   hour: "2-digit",
@@ -642,7 +642,7 @@ function AvailabilityTimeline({ intervals, rangeStart, rangeEnd, coveragePercent
                   hour12: false
                 })}
                 {" → "}
-                {new Date(interval.endEpochMs).toLocaleString([], {
+                {new Date(interval.endEpochMs).toLocaleString("en-GB", {
                   month: "short",
                   day: "2-digit",
                   hour: "2-digit",
@@ -1796,7 +1796,7 @@ export function DeployChartsPage(): JSX.Element {
                           if (!active || !payload || payload.length === 0) return null;
                           const epoch = typeof label === "number" ? label : Number(label);
                           const labelText = Number.isFinite(epoch)
-                            ? new Date(epoch).toLocaleString([], {
+                            ? new Date(epoch).toLocaleString("en-GB", {
                                 year: "numeric",
                                 month: "short",
                                 day: "2-digit",

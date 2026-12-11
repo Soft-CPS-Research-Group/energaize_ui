@@ -552,7 +552,7 @@ function CardEV({ data, title, isLive }: EVProps) {
                                             {label
                                                 ? new Date(
                                                     label
-                                                ).toLocaleString()
+                                                ).toLocaleString("en-GB")
                                                 : ''}
                                         </div>
 

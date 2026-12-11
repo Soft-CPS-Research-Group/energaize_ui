@@ -381,7 +381,7 @@ function CardConsumption_Production({ data, title, isLive }: Props) {
                                         minWidth: 180,
                                     }}>
                                         <div style={{ marginBottom: 6 }}>
-                                            {label ? new Date(label).toLocaleString() : ''}
+                                            {label ? new Date(label).toLocaleString("en-GB") : ''}
                                         </div>
                                         {payload.map((entry: any, i: number) => {
                                             if (entry.value === null || entry.value === undefined) return null;

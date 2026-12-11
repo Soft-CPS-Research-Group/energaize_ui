@@ -19,6 +19,7 @@ import {
 import { EquipmentArt } from "./EquipmentArt";
 import { FlexibilityPreferences } from "./FlexibilityPreferences";
 import { EVChargingLoader } from "../components/ui/EVChargingLoader";
+import { flexibilityPlanStatus, type PlanStatus } from "./flexibilityPlanStatus";
 
 export interface CalendarEquipment {
   id: string;
@@ -40,6 +41,7 @@ export interface CalendarOccurrence {
   recurrence: unknown;
   created_by: string | null;
   status: string;
+  timing_status?: string;
   resolution: string;
   title: string;
   type_specific_data?: {
@@ -152,6 +154,23 @@ function belongs(offer: ChosenOffer, entry: Entry) {
     ) === isoDay(entry.anchor)
   );
 }
+function PlanBadge({ status }: { status: PlanStatus }) {
+  return <span className="availability-plan-status" data-status={status.key} title={status.detail}>{status.label}</span>;
+}
+
+function PlanProgress({ status }: { status: PlanStatus }) {
+  return <details className="availability-plan-progress">
+    <summary>Plan status</summary>
+    <p>{status.detail}</p>
+    <dl>
+      <div><dt>Registered</dt><dd>Confirmed</dd></div>
+      <div><dt>Scheduled</dt><dd>{status.scheduled ? "Confirmed" : "Unconfirmed"}</dd></div>
+      <div><dt>Running</dt><dd>Unconfirmed</dd></div>
+      <div><dt>Completed</dt><dd>Unconfirmed</dd></div>
+    </dl>
+  </details>;
+}
+
 /** Calendar first, a quiet day inspector second. Source emphasis comes only from
  * backend field origins; the browser never chooses a precedence policy. */
 export function FlexibilityCalendar({
@@ -160,6 +179,9 @@ export function FlexibilityCalendar({
   initialDay,
   initialMonth,
   initialAsset = "",
+  focusOccurrence,
+  consumer = false,
+  onBrowseEquipment,
   onAction,
   onState,
   refreshTarget,
@@ -169,6 +191,9 @@ export function FlexibilityCalendar({
   initialDay?: string;
   initialMonth?: string;
   initialAsset?: string;
+  focusOccurrence?: string;
+  consumer?: boolean;
+  onBrowseEquipment?: () => void;
   onAction: (action: CalendarAction) => void;
   onState?: (state: { day: string; month: string; asset: string }) => void;
   refreshTarget?: HTMLElement;
@@ -402,6 +427,26 @@ export function FlexibilityCalendar({
         a.source.localeCompare(b.source),
     );
   }, [snapshot, equipment]);
+  const planStatuses = new Map<string, PlanStatus>();
+  if (consumer) {
+    const kinds = new Map(equipment.map(device => [device.id, device.kind]));
+    const now = Date.now();
+    for (const entry of entries) {
+      if (entry.occurrence) planStatuses.set(entry.id, flexibilityPlanStatus(
+        entry.occurrence, kinds.get(entry.assetId) || "", snapshot?.selections[entry.assetId]?.offers || [], now,
+      ));
+    }
+  }
+  const focusedAlert = useRef<string>();
+  useEffect(() => {
+    if (!focusOccurrence || !refreshTarget || focusedAlert.current === focusOccurrence) return;
+    const row = [...refreshTarget.querySelectorAll<HTMLElement>("[data-availability-occurrence]")]
+      .find(element => element.dataset.availabilityOccurrence === focusOccurrence);
+    if (!row) return;
+    focusedAlert.current = focusOccurrence;
+    row.focus({ preventScroll: true });
+    row.scrollIntoView?.({ block: "center" });
+  }, [entries, focusOccurrence, refreshTarget]);
   const selected = entries.filter((e) => onDay(e, day));
   const contextEquipment = focusedAsset
     ? shown.filter((a) => a.id === focusedAsset)
@@ -440,8 +485,44 @@ export function FlexibilityCalendar({
       setError((e as Error).message);
     }
   };
+  if (consumer && !equipment.length) {
+    return <section className="availability-home-empty" aria-labelledby="availability-home-empty-heading">
+      <EquipmentArt type="ev_charger" />
+      <div>
+        <h2 id="availability-home-empty-heading">No flexible equipment at this home</h2>
+        <p>You can plan availability once compatible equipment is linked to your home.</p>
+        <button type="button" className="btn" onClick={onBrowseEquipment}>View equipment</button>
+      </div>
+    </section>;
+  }
+
+  const nextPlan = consumer && !loading && entries.find(entry =>
+    !entry.inactive && entry.source !== "forecast" && planStatuses.get(entry.id)?.key !== "superseded" &&
+    Date.parse(planStatuses.get(entry.id)?.window?.end || entry.end || entry.anchor) > Date.now(),
+  );
+  const nextStatus = nextPlan ? planStatuses.get(nextPlan.id) : undefined;
+  const nextWindow = nextStatus?.window;
+  const editable = contextEquipment.some(device => device.canEdit);
   return (
     <div className="availability-workspace">
+      {consumer && <section className="availability-home-summary" aria-label="Availability overview">
+        <div>
+          <div className="availability-home-plan-label">
+            <strong>{nextPlan ? "Upcoming plan" : "Your availability"}</strong>
+            {nextStatus && <PlanBadge status={nextStatus} />}
+          </div>
+          {nextPlan ? <button type="button" className="btn text" onClick={() => {
+            const date = new Date(nextPlan.anchor);
+            setMonth(new Date(date.getFullYear(), date.getMonth(), 1));
+            chooseDay(dayKey(date), nextPlan.assetId);
+          }}>{nextPlan.occurrence?.title} · {dayLabel(isoDay(nextWindow?.start || nextPlan.anchor))} · {rangeLabel(nextWindow?.start || nextPlan.start, nextWindow?.end || nextPlan.end)}</button>
+          : <p>{editable ? "Choose a day to plan when equipment can run." : "View the availability shared with this account."}</p>}
+          {nextStatus && <p>{nextStatus.detail}</p>}
+        </div>
+        {editable && <button type="button" className="btn primary" onClick={() => dayAction("create", asset || focusedAsset || "")}>
+          <Plus size={17} /> Add availability
+        </button>}
+      </section>}
       <div
         className={`availability-equipment ${equipment.length > 4 ? "has-picker" : ""}`}
         role="group"
@@ -456,7 +537,7 @@ export function FlexibilityCalendar({
         >
           <Layers3 size={22} />
           <span>
-            All equipment<small>{equipment.length} connected</small>
+            All equipment<small>{equipment.length} {consumer ? "eligible" : "connected"}</small>
           </span>
         </button>
         {equipment.length <= 4 ? (
@@ -752,7 +833,7 @@ export function FlexibilityCalendar({
                       {o.status === "resolved" ? (
                         <>
                           <Check size={15} />
-                          Window in use
+                          {consumer ? "Availability window" : "Window in use"}
                         </>
                       ) : (
                         offerStates[o.status]
@@ -802,12 +883,15 @@ export function FlexibilityCalendar({
                 <div className="availability-sources">
                   {selected
                     .filter((e) => e.assetId === a.id)
-                    .map((e) => (
-                      <article
+                    .map((e) => {
+                      const status = planStatuses.get(e.id);
+                      return <article
                         key={e.id}
                         className={`availability-source ${e.selectedFields.length ? "is-used" : ""} ${e.inactive ? "is-inactive" : ""}`}
                         data-source={e.source}
                         data-selected={!!e.selectedFields.length}
+                        data-availability-occurrence={e.occurrence?.occurrence_id}
+                        tabIndex={e.id === focusOccurrence ? -1 : undefined}
                       >
                         <header>
                           <span>
@@ -820,7 +904,8 @@ export function FlexibilityCalendar({
                             )}
                             {labels[e.source]}
                           </span>
-                          {e.selectedFields.length > 0 && (
+                          {status && <PlanBadge status={status} />}
+                          {!status && e.selectedFields.length > 0 && (
                             <span className="availability-used">
                               <Check size={12} />
                               Used
@@ -899,6 +984,7 @@ export function FlexibilityCalendar({
                         {e.occurrence?.resolution === "conflict" && (
                           <small>Overlapping requests need attention.</small>
                         )}
+                        {status && <PlanProgress status={status} />}
                         {e.occurrence &&
                           a.canEdit &&
                           e.occurrence.created_by === actorId && (
@@ -931,8 +1017,8 @@ export function FlexibilityCalendar({
                                 )}
                             </div>
                           )}
-                      </article>
-                    ))}
+                      </article>;
+                    })}
                 </div>
               </section>
             ))}
@@ -945,11 +1031,11 @@ export function FlexibilityCalendar({
               <p>
                 {error
                   ? "Your saved plans will appear when the connection is restored."
-                  : "Add the time your equipment is available."}
+                  : editable ? "Add the time your equipment is available." : "No availability has been shared for this day."}
               </p>
             </div>
           )}
-          {contextEquipment.some((a) => a.canEdit) && (
+          {!consumer && editable && (
             <button
               className="btn primary availability-add"
               onClick={() => dayAction("create", asset || focusedAsset || "")}

@@ -8,15 +8,90 @@ function peopleCatalog(){const sites=communities.flatMap(c=>c.sites.map(s=>({...
 const people=[{id:'manager',name:'REC Manager',email:'rec@energaize.io',timezone:'Europe/Lisbon',role:'manager',rec_memberships:[],site_accesses:[],asset_ownerships:[]},{id:'ana',name:'Ana Costa',email:'prosumer@energaize.io',timezone:'Europe/Lisbon',role:'member',rec_memberships:[{rec_id:recId(communities[0]),member_type:'individual',membership_status:'active'}],site_accesses:[{site_id:'lab-1',relation:'owner',validity_start:'2026-01-01',validity_end:'2030-12-31'}],asset_ownerships:[{energy_asset_id:'demo-ev-ana',ownership_type:'owned'}]},{id:'rui',name:'Rui Santos',email:'rui@energaize.io',timezone:'Europe/Lisbon',role:'member',rec_memberships:[{rec_id:recId(communities[0]),member_type:'individual',membership_status:'active'}],site_accesses:[{site_id:'lab-2',relation:'owner',validity_start:'2026-01-01',validity_end:'2030-12-31'}],asset_ownerships:[{energy_asset_id:'demo-ev-rui',ownership_type:'owned'}]},{id:'new-member',name:'New member',email:'member@energaize.io',timezone:'Europe/Lisbon',role:'member',rec_memberships:[{rec_id:recId(communities[0]),member_type:'individual',membership_status:'pending'}],site_accesses:[],asset_ownerships:[]}];
 state.personId='manager';state.personalPage='overview';state.personalSite=null;state.personalAsset=null;state.peopleSearch='';
 const person=()=>people.find(u=>u.id===state.personId)||people[0];
-const managerRender=render,managerAction=action,managerAdmin=admin;
+const managerRender=render,managerAction=action;
 function availableSites(u=person()){return peopleCatalog().sites.filter(s=>P.sitePermission(u,s.id));}
 function availableAssets(u=person()){return peopleCatalog().assets.filter(a=>P.assetPermission(u,a));}
 function peopleButton(label,data,value,ic=''){return `<button class="btn" data-${data}="${esc(value)}">${ic?icon(ic):''}${label}</button>`;}
-function userChip(u){const own=window.AppBridge?.session;return own?.avatar_url&&own.email===u.email?`<img class="person-avatar" style="object-fit:cover" src="${esc(own.avatar_url)}" alt="${esc(u.name)}">`:`<span class="person-avatar">${esc(u.name.split(' ').slice(0,2).map(x=>x[0]).join(''))}</span>`;}
+function userChip(u){
+ const bridge=window.AppBridge;
+ const avatar=bridge?.profileAvatar?.();
+ return avatar&&bridge.session.email===u.email
+  ? `<img class="person-avatar" style="object-fit:cover" src="${esc(avatar)}" alt="${esc(u.name)}">`
+  : `<span class="person-avatar">${esc(u.name.split(' ').slice(0,2).map(x=>x[0]).join(''))}</span>`;
+}
 function relationState(r){return P.active(r)?'Active':r.validity_start>P.today()?'Scheduled':'Expired';}
-function usersPage(){const list=people.filter(u=>(u.name+' '+u.email).toLowerCase().includes(state.peopleSearch.toLowerCase()));return title('Users & ownership','Community membership, site access and equipment ownership.',`<button class="btn primary" data-person-new>${icon('plus')} Add user</button>`)+`<div class="users-summary"><strong>${people.length} users</strong><span>${people.filter(u=>u.role==='member').length} members</span><span>Demo authentication</span></div><div class="toolbar"><label class="search">${icon('search')}<input id="people-search" aria-label="Search users" placeholder="Search users…" value="${esc(state.peopleSearch)}"></label><p class="subtitle">Site access includes installed equipment. Vehicles have their own ownership.</p></div><div class="tablewrap"><table><thead><tr><th>User</th><th>Workspace</th><th>Sites</th><th>Direct equipment ownership</th><th></th></tr></thead><tbody>${list.map(u=>`<tr><td><button class="person-name" data-person-edit="${u.id}">${userChip(u)}<span><strong>${esc(u.name)}</strong><small>${esc(u.email)}</small></span></button></td><td>${u.role==='manager'?'REC Manager':'Member'}</td><td>${u.role==='manager'?'All managed sites':availableSites(u).length+' active'}</td><td>${u.role==='manager'?'Management access':u.asset_ownerships.length}</td><td><div class="actions">${peopleButton('Manage','person-edit',u.id,'settings')}${u.role!=='manager'?peopleButton('View as user','person-switch',u.id,'user'):''}</div></td></tr>`).join('')}</tbody></table></div><p class="footnote">Demo users are separate from the people named in the workbook. Ownership is assigned explicitly, never inferred from a site name.</p>`;}
-function memberSection(u){return `<section class="person-section"><div class="sectionhead"><h3>Community memberships</h3>${peopleButton('Add','relation-add','membership','plus')}</div>${u.rec_memberships.map((m,i)=>`<div class="relation-row"><div><strong>${esc(communities.find(c=>recId(c)===m.rec_id)?.name||'Unknown community')}</strong><small>${m.member_type} · ${m.membership_status}</small></div>${peopleButton('Edit','relation-edit','membership:'+i)}${peopleButton('Remove','relation-remove','membership:'+i)}</div>`).join('')||'<p class="muted">No community memberships.</p>'}</section>`;}
-function userDetail(id){const u=people.find(u=>u.id===id);state.editPerson=id;const cat=peopleCatalog();const siteRows=u.site_accesses.map((r,i)=>`<div class="relation-row"><div><strong>${esc(cat.sites.find(s=>s.id===r.site_id)?.name||'Unknown site')}</strong><small>${r.relation} · ${relationState(r)} · ${r.validity_start} to ${r.validity_end}</small></div>${peopleButton('Edit','relation-edit','site:'+i)}${peopleButton('Remove','relation-remove','site:'+i)}</div>`).join('');const assetRows=u.asset_ownerships.map((r,i)=>{const a=cat.assets.find(a=>a.id===r.energy_asset_id);return `<div class="relation-row"><div><strong>${esc(a?.name||'Unknown equipment')}</strong><small>${r.ownership_type} · ${a?.asset_type==='ev'?'Vehicle':esc(cat.sites.find(s=>s.id===a?.site_id)?.name||'Equipment')}</small></div>${peopleButton('Edit','relation-edit','asset:'+i)}${peopleButton('Remove','relation-remove','asset:'+i)}</div>`;}).join('');drawer('Manage user',`<div class="person-profile">${userChip(u)}<div><h2>${esc(u.name)}</h2><p>${esc(u.email)}</p></div></div>${u.role==='manager'?'<div class="notice neutral">Manager workspace: full management in this demo. Ownership records remain independent.</div>':memberSection(u)+`<section class="person-section"><div class="sectionhead"><h3>Site access</h3>${peopleButton('Assign site','relation-add','site','plus')}</div>${siteRows||'<p class="muted">No assigned sites.</p>'}<p class="footnote">Owner and manager can manage installed equipment. Visitor can view the site. Dates control when access is active.</p></section><section class="person-section"><div class="sectionhead"><h3>Equipment & vehicles</h3>${peopleButton('Assign equipment','relation-add','asset','plus')}</div>${assetRows||'<p class="muted">No direct ownership associations.</p>'}<p class="footnote">An owned vehicle stays with the user when it changes charging location.</p></section>`}<div class="actions">${peopleButton('Edit profile','person-profile',u.id,'edit')}${u.role!=='manager'?peopleButton('View as user','person-switch',u.id,'user'):''}</div>`);}
+function usersPage(){
+ const connected=window.connectedConsole;
+ const query=state.peopleSearch.trim().toLowerCase();
+ const matches=people.some(u=>userSearchText(u).includes(query));
+ return `<div class="community-management-view">
+  ${communityManagementHeading('shield','Administration','Review community membership, site access and equipment ownership.')}
+  <section class="administration-directory" aria-labelledby="administration-users-heading">
+   <header class="administration-directory-toolbar">
+    <h2 id="administration-users-heading">Users &amp; ownership</h2>
+    <div class="administration-directory-actions">
+     <label class="search">${icon('search')}<input id="people-search" type="search" aria-label="Search users" placeholder="Search users…" value="${esc(state.peopleSearch)}"></label>
+     <button type="button" class="btn" ${connected?'data-page="people"':'data-person-new'}>${icon('users')} ${connected?'Manage invitations':'Add user'}</button>
+    </div>
+   </header>
+   <div class="administration-user-table">
+    <table><thead><tr><th scope="col">User</th><th scope="col">Role</th><th scope="col">Site access</th><th scope="col">Direct equipment ownership</th><th scope="col"><span class="chart-sr-only">Details</span></th></tr></thead>
+    <tbody>${people.map(u=>`<tr data-admin-user="${esc(userSearchText(u))}" ${userSearchText(u).includes(query)?'':'hidden'}>
+     <td><div class="person-name">${userChip(u)}<span><strong>${esc(u.name)}</strong><small>${esc(u.email)}</small></span></div></td>
+     <td>${u.role==='manager'?'REC Manager':'Member'}</td>
+     <td>${u.role==='manager'?'All managed sites':availableSites(u).length+' active'}</td>
+     <td>${u.asset_ownerships.length}</td>
+     <td><div class="actions"><button type="button" class="btn text" data-person-edit="${esc(u.id)}" aria-label="View access for ${esc(u.name)}">View access ${icon('right')}</button>${!connected&&u.role!=='manager'?peopleButton('View as user','person-switch',u.id,'user'):''}</div></td>
+    </tr>`).join('')}</tbody></table>
+   </div>
+   <p class="administration-user-empty" id="people-no-results" role="status" ${matches?'hidden':''}>No users match your search.</p>
+  </section>
+ </div>`;
+}
+const userSearchText=u=>(u.name+' '+u.email).toLowerCase();
+function memberSection(u){
+ const editing=!window.connectedConsole;
+ return `<section class="person-section">
+  <div class="sectionhead"><h3>Community memberships</h3>${editing?peopleButton('Add','relation-add','membership','plus'):''}</div>
+  ${u.rec_memberships.map((m,i)=>{
+   const community=communities.find(c=>recId(c)===m.rec_id);
+   return `<div class="relation-row"><div><strong>${esc(community?communityLabel(community):'Unknown community')}</strong><small>${[m.member_type,m.membership_status].filter(Boolean).map(esc).join(' · ')}</small></div>${editing?peopleButton('Edit','relation-edit','membership:'+i)+peopleButton('Remove','relation-remove','membership:'+i):''}</div>`;
+  }).join('')||'<p class="muted">No community memberships.</p>'}
+ </section>`;
+}
+function userDetail(id){
+ const u=people.find(u=>u.id===id);
+ if(!u)return;
+ state.editPerson=id;
+ const editing=!window.connectedConsole;
+ const cat=peopleCatalog();
+ const siteRows=u.site_accesses.map((r,i)=>{
+  const site=cat.sites.find(s=>s.id===r.site_id);
+  return `<div class="relation-row"><div><strong>${esc(site?.name||'Unknown site')}</strong><small>${esc(r.relation)} · ${relationState(r)} · ${esc(r.validity_start)} to ${esc(r.validity_end)}</small></div>${editing?peopleButton('Edit','relation-edit','site:'+i)+peopleButton('Remove','relation-remove','site:'+i):''}</div>`;
+ }).join('');
+ const assetRows=u.asset_ownerships.map((r,i)=>{
+  const asset=cat.assets.find(a=>a.id===r.energy_asset_id);
+  const location=asset?.asset_type==='ev'?'Vehicle':cat.sites.find(s=>s.id===asset?.site_id)?.name||'Equipment';
+  return `<div class="relation-row"><div><strong>${esc(asset?.name||'Unknown equipment')}</strong><small>${esc(r.ownership_type)} · ${esc(location)}</small></div>${editing?peopleButton('Edit','relation-edit','asset:'+i)+peopleButton('Remove','relation-remove','asset:'+i):''}</div>`;
+ }).join('');
+ drawer(editing?'Manage user':'User access',`
+  <div class="person-profile">${userChip(u)}<div><h2>${esc(u.name)}</h2><p>${esc(u.email)}</p></div></div>
+  ${u.role==='manager'?'<p class="notice neutral">REC Manager · management access to assigned communities.</p>':''}
+  ${memberSection(u)}
+  <section class="person-section">
+   <div class="sectionhead"><h3>Site access</h3>${editing?peopleButton('Assign site','relation-add','site','plus'):''}</div>
+   ${siteRows||'<p class="muted">No direct site assignments.</p>'}
+  </section>
+  <section class="person-section">
+   <div class="sectionhead"><h3>Equipment &amp; vehicles</h3>${editing?peopleButton('Assign equipment','relation-add','asset','plus'):''}</div>
+   ${assetRows||'<p class="muted">No direct ownership associations.</p>'}
+  </section>
+  <div class="actions">
+   ${editing||u.id===person().id?peopleButton('Edit profile','person-profile',u.id,'edit'):''}
+   ${editing&&u.role!=='manager'?peopleButton('View as user','person-switch',u.id,'user'):''}
+   ${editing?'':button('Manage home access','manage-home-access','house-people')}
+  </div>`);
+}
 function editProfile(id){const existing=people.find(u=>u.id===id);drawer(existing?'Edit user':'Add user',field('Name','name',existing?.name||'')+field('Email','email',existing?.email||'','email')+field('Timezone','timezone',existing?.timezone||'Europe/Lisbon')+`<p class="footnote">Demo password: pros123. Assign community, site and equipment relationships after creating the user.</p>`,save(existing?'Save profile':'Create user'),d=>{const email=String(d.get('email')).trim().toLowerCase();if(people.some(u=>u.id!==id&&u.email.toLowerCase()===email)){toast('This email is already assigned to a user.');return;}try{new Intl.DateTimeFormat('en',{timeZone:String(d.get('timezone'))});}catch{toast('Enter a valid timezone.');return;}const u=existing||{id:crypto.randomUUID(),role:'member',rec_memberships:[],site_accesses:[],asset_ownerships:[]};u.name=String(d.get('name')).trim();u.email=email;u.timezone=String(d.get('timezone'));if(!existing)people.push(u);closeDrawer();render();userDetail(u.id);toast('User saved in this prototype.');});}
 function editRelation(kind,index=null){const u=people.find(u=>u.id===state.editPerson),cat=peopleCatalog();const config={membership:['rec_memberships','rec_id','Community',communities.map(c=>[recId(c),communityLabel(c)])],site:['site_accesses','site_id','Site',cat.sites.map(s=>[s.id,s.name])],asset:['asset_ownerships','energy_asset_id','Equipment',cat.assets.map(a=>[a.id,`${a.name}${a.site_id?' · '+cat.sites.find(s=>s.id===a.site_id)?.name:''}`])]}[kind];const [key,idField,label,options]=config;const current=index===null?null:u[key][index];const choices=options.filter(([id])=>id===current?.[idField]||!u[key].some(r=>r[idField]===id));const select=(label,name,items,value)=>`<label class="formlabel">${label}<select name="${name}" required>${items.map(([v,l])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(l)}</option>`).join('')}</select></label>`;let form=select(label,'resource',choices,current?.[idField]);if(kind==='membership')form+=select('Member type','type',[['individual','Individual'],['organization','Organization']],current?.member_type||'individual')+select('Status','status',[['active','Active'],['pending','Pending'],['inactive','Inactive']],current?.membership_status||'active');if(kind==='site')form+=select('Relationship','relation',[['owner','Owner'],['manager','Site manager'],['visitor','Visitor · view site only']],current?.relation||'owner')+`<div class="formcolumns">${field('Valid from','start',current?.validity_start||P.today(),'date')}${field('Valid until','end',current?.validity_end||'2030-12-31','date')}</div>`;if(kind==='asset')form+=select('Ownership','ownership',[['owned','Owned · manage and control'],['leased','Leased · control'],['shared','Shared · read only']],current?.ownership_type||'owned');drawer(current?'Edit association':'Add association',form,save(),d=>{const resource=String(d.get('resource'));const entry=kind==='membership'?{rec_id:resource,member_type:String(d.get('type')),membership_status:String(d.get('status'))}:kind==='site'?{site_id:resource,relation:String(d.get('relation')),validity_start:String(d.get('start')),validity_end:String(d.get('end'))}:{energy_asset_id:resource,ownership_type:String(d.get('ownership'))};const draft=structuredClone(u);if(index===null)draft[key].push(entry);else draft[key][index]=entry;try{P.validateUser(draft,{recs:communities.map(recId),sites:cat.sites.map(s=>s.id),assets:cat.assets.map(a=>a.id)});}catch(e){toast(e.message);return;}u[key]=draft[key];closeDrawer();render();userDetail(u.id);toast('Association saved. The personal workspace now uses it.');});}
 const personalSessions=[];
@@ -35,14 +110,13 @@ const managerTree=tree;tree=function(){return person().role==='manager'?managerT
 function personalEquipmentView(){const a=availableAssets().find(a=>a.id===state.personalAsset);if(!a||a.asset_type==='ev'){state.personalAsset=null;return personalOverview();}focusSite(a.site_id);state.equipment=a.localId;const current=selectedChannel(currentAssets().find(x=>x.id===a.localId));state.metric=current?.metric||'energy';let html=equipmentContent();if(!P.assetPermission(person(),a,'manage'))html=html.replace(/<button[^>]*(?:data-action="configure-equipment"|data-channel-edit="[^"]*"|data-new-channel)[^>]*>[\s\S]*?<\/button>/g,'');return html;}
 function flexibilityPage(){return personalTitle('Flexibility','Your requested availability. A request is not a confirmed charging session.')+`<div class="sectionhead"><h2>EV charging requests</h2><button class="btn primary" data-session-new="">${icon('plus')} New request</button></div><div class="tablewrap"><table><thead><tr><th>Vehicle</th><th>Charger</th><th>Arrival</th><th>Departure</th><th>Minimum SoC</th><th>Status</th><th></th></tr></thead><tbody>${personalSessions.filter(s=>s.user_id===person().id).map(s=>`<tr><td>${esc(peopleCatalog().assets.find(a=>a.id===s.ev_id)?.name||'Vehicle')}</td><td>${esc(peopleCatalog().sites.find(x=>x.id===peopleCatalog().assets.find(a=>a.id===s.charger_id)?.site_id)?.name||'Charger')}</td><td>${esc(s.arrival.replace('T',' '))}</td><td>${esc(s.departure.replace('T',' '))}</td><td>${s.minimum_soc}%</td><td>${s.status}</td><td>${s.status==='Draft'?peopleButton('Cancel','session-cancel',s.id):''}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">No charging requests yet.</td></tr>'}</tbody></table></div><p class="footnote">Drafts stay in this prototype. The Flexibility API and execution confirmation are not connected.</p>`;}
 function newSession(evId){const assets=availableAssets().filter(a=>P.assetPermission(person(),a,'control')),evs=assets.filter(a=>a.asset_type==='ev'),chargers=assets.filter(a=>a.asset_type==='ev_charger');if(!evs.length||!chargers.length){toast('You need access to a vehicle and an EV charger to create a request.');return;}drawer('Charging request',`<label class="formlabel">Vehicle<select name="ev">${evs.map(a=>`<option value="${a.id}" ${a.id===evId?'selected':''}>${esc(a.name)}</option>`).join('')}</select></label><label class="formlabel">Charger<select name="charger">${chargers.map(a=>`<option value="${a.id}">${esc(a.name)} · ${esc(peopleCatalog().sites.find(s=>s.id===a.site_id)?.name)}</option>`).join('')}</select></label>`+field('Arrival','arrival','','datetime-local')+field('Departure','departure','','datetime-local')+field('Minimum departure SoC (%)','soc',80,'number','min="0" max="100"')+optionalField('Arrival SoC (%) · optional','arrival_soc','','number','min="0" max="100"'),save('Save draft'),d=>{if(String(d.get('departure'))<=String(d.get('arrival'))){toast('Departure must be after arrival.');return;}if(!availableAssets().some(a=>a.id===d.get('ev')&&P.assetPermission(person(),a,'control'))||!availableAssets().some(a=>a.id===d.get('charger')&&P.assetPermission(person(),a,'control'))){toast('Your access changed. Review your associations.');return;}personalSessions.push({id:crypto.randomUUID(),user_id:person().id,ev_id:String(d.get('ev')),charger_id:String(d.get('charger')),arrival:String(d.get('arrival')),departure:String(d.get('departure')),minimum_soc:Number(d.get('soc')),arrival_soc:d.get('arrival_soc')===''?null:Number(d.get('arrival_soc')),status:'Draft'});closeDrawer();state.personalPage='flexibility';state.personalAsset=null;state.personalSite=null;render();});}
-admin=function(){return state.page==='users'?usersPage():managerAdmin();};
 render=function(){if(state.loggedIn===false||person().role==='manager'){managerRender();return;}const content=state.personalAsset?personalEquipmentView():state.personalSite?personalSiteView():state.personalPage==='sites'?personalTitle('My sites','Only sites with a current access association.')+personalSitesTable():state.personalPage==='vehicles'?myVehicles():state.personalPage==='flexibility'?flexibilityPage():personalOverview();app.innerHTML=personalHeader()+`<div class="shell"><main class="main content ${state.personalAsset?'site-main':''}">${content}</main></div><footer class="prototypebar">Personal workspace · Demo authentication · Changes reset on reload</footer>`;};
-action=function(key){if(key==='members'&&person().role==='manager'){state.page='users';state.site=null;state.equipment=null;render();return;}if(key==='profile'){const u=person();state.userOpen=false;render();drawer('My profile',`<div class="person-profile">${userChip(u)}<div><h2>${esc(u.name)}</h2><p>${esc(u.email)}</p></div></div><dl class="definition-list"><div><dt>Timezone</dt><dd>${esc(u.timezone)}</dd></div><div><dt>Workspace</dt><dd>${u.role==='manager'?'Community management':'Personal'}</dd></div></dl>`);return;}if(person().role!=='manager'&&key==='site-overview'){state.personalAsset=null;state.personalSite=state.site;state.personalSiteTab='overview';state.equipment=null;render();return;}managerAction(key);};
+action=function(key){if(key==='manage-home-access'&&person().role==='manager'){closeDrawer();state.page='people';render();return;}if(key==='profile'){const u=person();state.userOpen=false;render();drawer('My profile',`<div class="person-profile">${userChip(u)}<div><h2>${esc(u.name)}</h2><p>${esc(u.email)}</p></div></div><dl class="definition-list"><div><dt>Timezone</dt><dd>${esc(u.timezone)}</dd></div><div><dt>Workspace</dt><dd>${u.role==='manager'?'Community management':'Personal'}</dd></div></dl>`);return;}if(person().role!=='manager'&&key==='site-overview'){state.personalAsset=null;state.personalSite=state.site;state.personalSiteTab='overview';state.equipment=null;render();return;}managerAction(key);};
 // Capture UI actions so a member view cannot invoke manager-only prototype operations.
 document.addEventListener('click',e=>{
  const t=e.target.closest('[data-person-switch],[data-person-edit],[data-person-new],[data-person-profile],[data-relation-add],[data-relation-edit],[data-relation-remove],[data-personal-page],[data-personal-site],[data-personal-site-tab],[data-personal-asset],[data-session-new],[data-session-cancel],[data-login-person]');
  if(t){e.preventDefault();e.stopImmediatePropagation();const d=t.dataset;if(d.personSwitch){if(window.connectedConsole)return;setPerson(d.personSwitch);return;}if(d.loginPerson){const u=people.find(u=>u.id===d.loginPerson);const form=document.getElementById('login-form');form.elements.email.value=u.email;form.elements.password.value=u.role==='manager'?'rec123':'pros123';return;}
- if(d.personalPage){state.operationsPage=null;state.personalPage=d.personalPage;state.personalSite=null;state.personalAsset=null;state.userOpen=false;render();return;}
+ if(d.personalPage){if(state.page==='account')state.page='overview';state.operationsPage=null;state.personalPage=d.personalPage;state.personalSite=null;state.personalAsset=null;state.userOpen=false;render();return;}
  if(d.personalSite){if(!P.sitePermission(person(),d.personalSite))return;state.operationsPage=null;state.personalSite=d.personalSite;state.personalPage='sites';state.personalAsset=null;state.personalSiteTab='overview';render();return;}
  if(d.personalSiteTab){state.personalSiteTab=d.personalSiteTab;render();return;}
  if(d.personalAsset){const a=availableAssets().find(a=>a.id===d.personalAsset);if(!a)return;state.operationsPage=null;state.personalAsset=a.id;state.personalSite=null;state.personalPage=a.asset_type==='ev'?'vehicles':'sites';state.deviceTab='overview';state.vehicleTab='overview';state.deviceField=a.primaryChannel;render();return;}
@@ -55,5 +129,15 @@ document.addEventListener('click',e=>{
  const a=availableAssets().find(a=>a.id===state.personalAsset);const editChannel=b.hasAttribute('data-channel-edit')||b.hasAttribute('data-new-channel')||['configure-equipment','edit-equipment'].includes(b.dataset.action);const allowed=['account','logout','close','profile','live','export-topology','grid-info','site-overview','new-session','edit-contract','site-contracts'];const permitted=editChannel?!!a&&P.assetPermission(person(),a,'manage'):['edit-site','add-asset'].includes(b.dataset.action)?P.sitePermission(person(),state.site,'manage'):allowed.includes(b.dataset.action);
  if(!permitted){e.preventDefault();e.stopImmediatePropagation();toast('This action is not available in your workspace.');}
 },true);
-document.addEventListener('input',e=>{if(e.target.id==='people-search'){state.peopleSearch=e.target.value;const input=e.target,start=input.selectionStart;render();const replacement=document.getElementById('people-search');replacement.focus();replacement.setSelectionRange(start,start);}});
+document.addEventListener('input',e=>{
+ if(e.target.id!=='people-search')return;
+ state.peopleSearch=e.target.value;
+ const query=state.peopleSearch.trim().toLowerCase();
+ let matches=false;
+ document.querySelectorAll('[data-admin-user]').forEach(row=>{
+  row.hidden=!row.dataset.adminUser.includes(query);
+  matches ||= !row.hidden;
+ });
+ document.getElementById('people-no-results').hidden=matches;
+});
 render();

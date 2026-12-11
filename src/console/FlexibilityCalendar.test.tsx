@@ -467,6 +467,16 @@ describe("Flexibility calendar", () => {
       "false",
     );
   });
+  it("lets a Consumer add availability from the summary for the selected equipment and date", async () => {
+    const user = userEvent.setup();
+    render(<FlexibilityCalendar {...props} consumer />);
+    await user.click(screen.getByRole("button", { name: "Laundry Appliance" }));
+    await user.click(screen.getByRole("button", { name: "Monday 2 November" }));
+    await user.click(screen.getByRole("button", { name: "Add availability" }));
+    expect(action).toHaveBeenCalledWith({
+      action: "create", assetId: "washer", day: "2026-11-02", occurrence: undefined,
+    });
+  });
   it("equipment filters update the API scope, and navigation uses the selected day for creation", async () => {
     const user = userEvent.setup();
     render(<FlexibilityCalendar {...props} />);

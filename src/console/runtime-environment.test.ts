@@ -5,7 +5,7 @@ afterEach(()=>{vi.useRealTimers();vi.restoreAllMocks();document.body.replaceChil
 function fixture(){
   const host=document.createElement('div');document.body.append(host);
   const root=host.attachShadow({mode:'open'}),body=document.createElement('div');root.append(body);
-  const bridge:WorkspaceBridge={session:{email:'member@example.org',name:'Member',role:'prosumer',remember:false},path:'/app/community/dashboard',logout:vi.fn(),navigate:vi.fn(),onRoute:vi.fn(),charts:{}};
+  const bridge:WorkspaceBridge={session:{email:'member@example.org',name:'Member',role:'prosumer',remember:false},path:'/app/community/dashboard',logout:vi.fn(),navigate:vi.fn(),onRoute:vi.fn(),charts:{},profileAvatar:()=>undefined};
   return {host,root,body,bridge};
 }
 describe('workspace lifecycle within the shared app',()=>{

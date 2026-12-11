@@ -34,6 +34,6 @@ export async function selectionRequest<T>(path: string, init: RequestInit = {}):
     ...init, credentials: 'same-origin', headers: {'Content-Type': 'application/json', ...init.headers},
   });
   const data = await response.json();
-  if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Não foi possível obter a flexibilidade.');
+  if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Could not load flexibility data.');
   return data as T;
 }

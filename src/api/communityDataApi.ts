@@ -102,7 +102,7 @@ async function getCommunityContextsWithInfo(
 
         if (result.status !== "fulfilled") {
             console.warn(
-                `Info da comunidade "${name}" não pôde ser carregada`,
+                `Could not load information for community "${name}"`,
                 result.reason
             );
 
@@ -144,7 +144,7 @@ async function getCommunityContextsWithInfo(
             };
         } catch (error) {
             console.error(
-                `Erro ao processar comunidade "${name}"`,
+                `Could not process community "${name}"`,
                 error
             );
 

@@ -112,6 +112,26 @@
   .dataset-step-content { animation: dataset-step-enter .18s ease-out; }
   @keyframes dataset-step-enter { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 }
+.training-folder-form, .algorithm-stage-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.training-folder-column { width: 150px; }
+.training-folder-assignment { width: 100%; margin-left: 0; }
+.training-folder-assignment select { width: 100%; min-width: 0; }
+.algorithm-stage-toolbar { margin-bottom: 12px; }
+.algorithm-capabilities { align-self: end; margin: 0; }
+.algorithm-parameter-group {
+  grid-column: 1 / -1;
+  min-width: 0;
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+}
+.algorithm-parameter-group > summary { cursor: pointer; font-weight: 600; }
+.algorithm-parameter-group > .config-param-grid { margin-top: 12px; }
+
 .dataset-coverage {
   display: grid;
   gap: 8px;

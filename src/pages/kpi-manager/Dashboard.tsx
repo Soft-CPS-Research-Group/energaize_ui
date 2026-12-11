@@ -441,7 +441,7 @@ function formatStatValue(summary: Record<string, number> | null, isStreaming?: b
 function formatDay(value: unknown): string {
   if (!value || typeof value !== "string") return "";
   const parsed = new Date(value.replace(" ", "T"));
-  return isNaN(parsed.getTime()) ? value : parsed.toLocaleDateString();
+  return isNaN(parsed.getTime()) ? value : parsed.toLocaleDateString("en-GB");
 }
 
 function describeStat(

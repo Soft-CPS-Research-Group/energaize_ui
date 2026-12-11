@@ -1,7 +1,7 @@
 'use strict';
 window.connectedConsole=true;
 const B=ConsoleBackend;
-const connection={loading:true,error:null,status:{},permissions:new Map(),history:new Map(),raw:null};
+const connection={loading:true,error:null,permissions:new Map(),history:new Map(),raw:null};
 const beforeConnectedRender=render;
 const permissionKey=(kind,id,action)=>`${kind}:${id}:${action}`;
 async function checkPermission(kind,id,action='manage'){
@@ -11,9 +11,9 @@ async function checkPermission(kind,id,action='manage'){
 let catalogueVersion = 0;
 let hasDirectory=false;
 function communityViewScope(){
- if(window.AppBridge?.session?.role==='rec_manager' && !state.operationsPage){
+ if(window.AppBridge?.session && !state.operationsPage){
   if(state.page==='account')return 'account';
-  if(state.page==='communities')return 'directory';
+  if(window.AppBridge.session.role==='rec_manager' && state.page==='communities')return 'directory';
  }
  return 'workspace';
 }
@@ -39,7 +39,6 @@ async function loadBackend(){
    const rows={};
    await Promise.all(Object.entries(reads).map(async ([key,[service,path]])=>{
     rows[key]=await B.request(service,path,'GET',undefined,key==='profiles'?AbortSignal.timeout(45000):undefined);
-    connection.status[service]='Connected';
    }));
    if(version!==catalogueVersion)return;
    applyBackendModel(rows,B.model(rows.recs,rows.sites,rows.assets,rows.profiles));
@@ -73,8 +72,28 @@ function applyBackendModel(result,list){
 availableSites=function(u=person()){return peopleCatalog().sites.filter(s=>P.sitePermission(u,s.id)&&(u.id!==state.personId||connection.permissions.get(permissionKey('site',s.id,'read'))===true));};
 availableAssets=function(u=person()){return peopleCatalog().assets.filter(a=>P.assetPermission(u,a)&&(u.id!==state.personId||connection.permissions.get(permissionKey('asset',a.id,'read'))===true));};
 function selectedPersonalSite(){const sites=availableSites();const id=state.activePersonalSite||sessionStorage.getItem('console-site-'+person().id);return sites.find(s=>s.id===id)||sites[0];}
-function sitePicker(){const sites=availableSites(),selected=selectedPersonalSite();return `<label class="personal-site-picker"><span>My site</span><select id="personal-site-picker" aria-label="Select my site">${sites.map(s=>`<option value="${s.id}" ${s.id===selected?.id?'selected':''}>${esc(s.name)}</option>`).join('')||'<option>No assigned site</option>'}</select></label>`;}
-personalHeader=function(){return `<header class="topbar"><div class="topbar-left"><button class="brand" data-personal-page="overview" aria-label="My energy"><img class="brand-logo" src="assets/energaize-light.png" alt="EnergAIze"></button>${sitePicker()}</div><nav class="topbar-nav" aria-label="Primary navigation">${[['overview','Overview'],['sites','Equipment'],['vehicles','My vehicles']].map(([id,label])=>`<button class="top-tab ${state.personalPage===id?'is-active':''}" data-personal-page="${id}">${label}</button>`).join('')}</nav><div class="topbar-right"><button class="avatar-btn" data-action="account" aria-label="Open user menu">${userChip(person())}</button>${userMenu()}</div></header>`;};
+function sitePicker(){
+ const sites=availableSites(), selected=selectedPersonalSite();
+ if(!selected)return '';
+ return `<details class="personal-site-picker">
+  <summary aria-label="Select my site, ${esc(selected.name)}">
+   <span><small>My site</small><strong>${esc(selected.name)}</strong></span>${icon('down')}
+  </summary>
+  <div class="personal-site-options" aria-label="Your homes">
+   ${sites.map(site=>`<button type="button" data-select-home="${esc(site.id)}"${site.id===selected.id?' aria-current="true"':''}><span>${esc(site.name)}</span>${site.id===selected.id?icon('check'):''}</button>`).join('')}
+  </div>
+ </details>`;
+}
+personalHeader=function(){
+ const account=state.page==='account'&&!state.operationsPage;
+ const navigation=[['overview','Overview','data-personal-page'],['sites','Equipment','data-personal-page'],['vehicles','My vehicles','data-personal-page'],['sessions','Flexibility','data-op-page']];
+ return `<header class="topbar"><div class="topbar-left"><button class="brand" data-personal-page="overview" aria-label="My energy"><img class="brand-logo" src="assets/energaize-light.png" alt="EnergAIze"></button>${sitePicker()}</div>
+ <nav class="topbar-nav" aria-label="Primary navigation">${navigation.map(([id,label,attribute])=>{
+  const active=!account&&(state.operationsPage||state.personalPage)===id;
+  return `<button class="top-tab ${active?'is-active':''}" ${attribute}="${id}"${active?' aria-current="page"':''}>${label}</button>`;
+ }).join('')}</nav>
+ <div class="topbar-right"><button class="avatar-btn" data-action="account" aria-expanded="${!!state.userOpen}" aria-label="Open user menu">${userChip(person())}</button>${userMenu()}</div></header>`;
+};
 function connectionScreen(){
  if(!connection.error)return '<main class="workspace-connection"><section><h1>Preparing your workspace</h1><div data-console-loader></div></section></main>';
  return `<main class="workspace-connection"><section><img src="/assets/logos/energaize-light.webp" alt="EnergAIze"><h1>Unable to open your workspace</h1><p role="alert">${esc(connection.error)}</p><div class="actions"><button class="btn primary" data-reconnect>Try again</button><button class="btn" data-action="logout">Sign out</button></div></section></main>`;
@@ -93,10 +112,6 @@ personalSiteView=function(){
  const equipment=`<section class="personal-section resident-equipment"><div class="sectionhead"><h2>Your equipment</h2><button class="btn text" data-personal-page="sites">View all ${icon('right')}</button></div><div class="resident-equipment-list">${assets.map(a=>`<button class="resident-equipment-row" data-personal-asset="${a.id}"><span class="equipment-symbol">${icon(a.icon)}</span><span><strong>${esc(a.name)}</strong><small>${esc(a.asset_type.replaceAll('_',' '))}</small></span><span class="equipment-connection">${a.channels.filter(c=>c.tag).length} tags · ${a.channels.length} channels</span>${icon('right')}</button>`).join('')||'<p class="muted">No equipment installed yet.</p>'}</div></section>`;
  return `<div class="resident-overview">${header}<nav class="tabs" aria-label="Site views"><button data-personal-site-tab="overview" class="${state.personalSiteTab!=='topology'?'active':''}">Overview</button><button data-personal-site-tab="topology" class="${state.personalSiteTab==='topology'?'active':''}">Topology</button></nav>${state.personalSiteTab==='topology'?siteTopology():summary+siteGraph(site)}</div>`;
 };
-const connectedUsersPage=usersPage;
-usersPage=function(){return connectedUsersPage().replace(/<button[^>]*data-person-switch[^>]*>[\s\S]*?<\/button>/g,'').replace('Demo users are separate from the people named in the workbook. Ownership is assigned explicitly, never inferred from a site name.','Ownership is assigned explicitly. Names in the inventory do not establish ownership.');};
-const connectedUserDetail=userDetail;
-userDetail=function(id){connectedUserDetail(id);overlay.querySelectorAll('[data-person-switch]').forEach(b=>b.remove());};
 vehicles=function(){return title('Electric vehicles','Registered vehicles. Current charging connections are not confirmed.')+`<div class="tablewrap"><table><thead><tr><th>Vehicle</th><th>Capacity</th><th>Owners / users</th></tr></thead><tbody>${demoVehicles.map(a=>`<tr><td>${esc(a.name)}</td><td>${a.capacity??'—'} kWh</td><td>${people.filter(u=>u.asset_ownerships.some(o=>o.energy_asset_id===a.id)).map(u=>esc(u.name)).join(', ')||'Unassigned'}</td></tr>`).join('')}</tbody></table></div>`;};
 const connectedVehicles=myVehicles;
 myVehicles=function(){return connectedVehicles().replace(/<button[^>]*data-session-new[^>]*>[\s\S]*?<\/button>/g,'');};
@@ -134,7 +149,7 @@ async function saveRemote(operation,after){
   }
  }finally{if(submit)submit.disabled=form?.dataset.versionConflict==='true';}
 }
-editProfile=function(id){window.AppBridge?.navigate(id===person().id?'/app/account':'/app/people');};
+editProfile=function(id){closeDrawer();window.AppBridge?.navigate(id===person().id?'/app/account':'/app/people');};
 editRelation=function(){window.AppBridge?.navigate('/app/people');};
 async function removeRelation(){window.AppBridge?.navigate('/app/people');}
 
@@ -149,17 +164,34 @@ function editConnectedSite(){const s=chosen(),p=s.sourcePayload;drawer('Site set
 function editConnectedCommunity(create=false){const c=comm(),p=c?.sourcePayload||{};drawer(create?'New community':'Community settings',field('Name','name',create?'':c.name)+field('Location','location',create?'':c.place)+`<div class="formcolumns">${field('Latitude','latitude',create?'':p.localization.latitude,'number','min="-90" max="90" step="any"')}${field('Longitude','longitude',create?'':p.localization.longitude,'number','min="-180" max="180" step="any"')}</div><label class="formlabel">Control interval<select name="cadence">${[1,5,10,15,30,60,300,900,1800,3600].map(n=>`<option value="${n}" ${n===(c?.cadence||900)?'selected':''}>${intervalLabel(n)}</option>`).join('')}</select></label>`+optionalField('Managing entity','manager',p.managing_entity?.name),save(),d=>saveRemote(async()=>{if(!create)await checkPermission('rec',c.recId);const saved=await B.request('community',(create?'/api/identity/communities':'/api/recs/'+c.recId),create?'POST':'PUT',{name:d.get('name'),localization:{name:d.get('location'),latitude:Number(d.get('latitude')),longitude:Number(d.get('longitude'))},action_interval_seconds:Number(d.get('cadence')),managing_entity:d.get('manager')?{...(p.managing_entity||{}),name:d.get('manager')}:null});}));}
 const previousConnectedAction=action;
 action=function(key){if(key==='contracts'){drawer('Community contracts',`<p class="subtitle">${(comm().sourcePayload.community_contracts||[]).length} contract rules registered.</p><p>Contract editing is not connected in this console yet.</p>`);return;}if(key==='logout'){window.AppBridge?.logout();return;}if(key==='profile'){window.AppBridge?.navigate('/app/account');return;}if(key==='edit-site'){editConnectedSite();return;}if(key==='community-settings'||key==='new-community'){editConnectedCommunity(key==='new-community');return;}if(['add-site','add-asset','algorithm','assign-algorithm','apply-algorithm','edit-contract','activity'].includes(key)){toast('This operation is not connected in this workspace yet.');return;}previousConnectedAction(key);};
-administrationServices=function() {
- const services = [['community','Community & Infrastructure'],['access','Access Control'],['telemetry','Telemetry'],['flexibility','Flexibility']];
- return `<section class="administration-section">
-   <h2>Connected services</h2>
-   <dl class="administration-services">${services.map(([key,label]) => {
-     const state = connection.status[key] || 'Not checked';
-     return `<div><dt>${label}</dt><dd data-connected="${state === 'Connected'}">${esc(state)}</dd></div>`;
-   }).join('')}</dl>
- </section>`;
-};
-document.addEventListener('change',e=>{if(e.target.id==='personal-site-picker'){state.operationsPage=null;state.activePersonalSite=e.target.value;sessionStorage.setItem('console-site-'+person().id,e.target.value);state.personalSite=null;state.personalAsset=null;state.personalPage='overview';state.personalSiteTab='overview';render();refreshHistory();}if(e.target.id==='history-range'){state.historyMinutes=Number(e.target.value);refreshHistory();}});
+document.addEventListener('change',e=>{if(e.target.id==='history-range'){state.historyMinutes=Number(e.target.value);refreshHistory();}});
+document.addEventListener('click',e=>{
+ const button=e.target.closest('[data-select-home]');
+ const picker=document.querySelector('.personal-site-picker[open]');
+ if(picker&&!picker.contains(e.target))picker.open=false;
+ if(!button||person().role==='manager')return;
+ const site=availableSites().find(item=>item.id===button.dataset.selectHome);
+ if(!site)return;
+ state.operationsPage=null;
+ state.activePersonalSite=site.id;
+ sessionStorage.setItem('console-site-'+person().id,site.id);
+ state.personalSite=null;state.personalAsset=null;state.personalPage='overview';state.personalSiteTab='overview';state.page='overview';state.userOpen=false;
+ render();
+ document.querySelector('.personal-site-picker > summary')?.focus({preventScroll:true});
+});
+document.addEventListener('keydown',e=>{
+ const picker=e.target.closest('.personal-site-picker[open]');
+ if(!picker)return;
+ const trigger=picker.querySelector('summary');
+ if(e.key==='Escape'){e.preventDefault();picker.open=false;trigger.focus();return;}
+ if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
+ const choices=[...picker.querySelectorAll('[data-select-home]')];
+ if(!choices.length)return;
+ e.preventDefault();
+ const index=choices.indexOf(document.activeElement);
+ const next=e.key==='Home'?0:e.key==='End'?choices.length-1:e.key==='ArrowDown'?(index+1)%choices.length:index<0?choices.length-1:(index-1+choices.length)%choices.length;
+ choices[next].focus();
+});
 document.addEventListener('click',e=>{if(e.target.closest('[data-history-refresh]'))refreshHistory();if(e.target.closest('[data-reconnect]')){connection.loading=true;connection.error=null;render();loadBackend().catch(showConnectionError);}});
 function showConnectionError(e){
  if(e.status===401 || e.status===403){hasDirectory=false;connection.raw=null;communities.length=0;}

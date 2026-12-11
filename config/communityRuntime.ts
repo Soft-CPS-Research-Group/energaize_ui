@@ -58,7 +58,7 @@ export function communityRuntime(): Plugin {
             if(connection.loading||connection.error)app.innerHTML=connectionScreen();
             else{
               state.loggedIn=true;
-              const header=managerHeader(scope==='directory'||!accountInCommunity);
+              const header=bridge.session.role==='prosumer'?personalHeader():managerHeader(scope==='directory'||!accountInCommunity);
               app.innerHTML=scope==='account'?header:header+'<div class="shell community-selection"><main class="main content">'+allCommunities()+'</main></div>';
             }
             bridge.onRoute(path);
@@ -77,7 +77,24 @@ export function communityRuntime(): Plugin {
               state.deviceTab=deviceTab==='sensors'?'sensors':'overview';
             }
           }
+          const mountedPeople=app.querySelector('[data-community-people]');
+          const mountedToday=app.querySelector('[data-house-today]');
+          const mountedChargeAlert=app.querySelector('[data-consumer-charge-alert]');
           workspaceRender();
+          const peopleSlot=app.querySelector('[data-community-people]');
+          if(mountedPeople && peopleSlot && mountedPeople.dataset.communityPeople===peopleSlot.dataset.communityPeople){
+            peopleSlot.replaceWith(mountedPeople);
+          }
+          const todaySlot=app.querySelector('[data-house-today]');
+          if(mountedToday && todaySlot && mountedToday.dataset.houseTodaySite===todaySlot.dataset.houseTodaySite &&
+            mountedToday.dataset.houseToday===todaySlot.dataset.houseToday){
+            todaySlot.replaceWith(mountedToday);
+          }
+          const chargeAlertSlot=app.querySelector('[data-consumer-charge-alert]');
+          if(mountedChargeAlert && chargeAlertSlot && mountedChargeAlert.dataset.consumerChargeAlert===chargeAlertSlot.dataset.consumerChargeAlert){
+            chargeAlertSlot.replaceWith(mountedChargeAlert);
+          }
+          if(chargeAlertSlot)publishConsumerChargingPlans();
           const path=workspacePath();
           bridge.onRoute(path);
           if(!connection.loading)bridge.onReady?.(path==='/communities'?'chooser':undefined);
@@ -101,17 +118,18 @@ export function communityRuntime(): Plugin {
           requestedSite=null;
           const [pathname,query]=path.split('?');
           const part=pathname.split('/').filter(Boolean).at(-1);
-          if(bridge.session.role==='rec_manager' && window.AppBridge.accountPagePath(pathname)){
+          if(window.AppBridge.accountPagePath(pathname)){
             activeAccountPath=path;
             if(lastScope!=='account')accountInCommunity=lastScope==='workspace' && !!connection.raw && communities.length>0;
             state.page='account';state.userOpen=false;state.dropdown=false;
             render();return;
           }
           if(bridge.session.role==='prosumer'){
+            state.page='overview';
             state.personalPage=({equipment:'sites',vehicles:'vehicles'}[part]||'overview');
             if(part==='flexibility')state.operationsPage='sessions';
           }else{
-            state.page=pathname==='/communities'?'communities':({dashboard:'overview',inventory:'sites',topology:'sites',administration:'admin'}[part]||'overview');
+            state.page=pathname==='/communities'?'communities':({dashboard:'overview',inventory:'sites',topology:'sites',administration:'admin',users:'admin',people:'people'}[part]||'overview');
             if(part==='inventory'&&query){
               const params=new URLSearchParams(query);
               const site=params.get('site');

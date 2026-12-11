@@ -8,9 +8,12 @@ import { useAuthTransition } from '../contexts/AuthTransitionContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useUI } from '../contexts/UIContext';
 import { ProfileAvatar } from '../components/ui/ProfileAvatar';
+import { defaultProfileAvatar } from '../utils/defaultProfileAvatar';
 import { accountPagePath } from '../../config/communityConsolePaths';
 import { accountPages } from '../routes/accountPages';
 import accountCss from '../pages/Accounts.css?inline';
+import peopleCss from '../pages/PeoplePage.css?inline';
+import type { CommunityPeopleScope } from '../pages/PeoplePage';
 import recAccountCss from './rec-account.css?inline';
 import profileCss from '../styles/profile.css?inline';
 import { UserMenu } from '../components/layout/UserMenu';
@@ -39,6 +42,7 @@ import experienceCss from './experience.css?inline';
 import mediterraneanCss from './mediterranean.css?inline';
 import loaderCss from '../components/ui/EVChargingLoader.css?inline';
 
+const PeoplePage = deferredView(() => import('../pages/PeoplePage').then(module => module.PeoplePage));
 const ActivityPanel = deferredView(() => import('./ActivityPanel').then(module => module.ActivityPanel));
 const MeasurementChart = deferredView(() => import('./MeasurementChart').then(module => module.MeasurementChart));
 const MeasurementWorkspace = deferredView(() => import('./MeasurementWorkspace').then(module => module.MeasurementWorkspace));
@@ -46,13 +50,15 @@ const PerceptaSetup = deferredView(() => import('./PerceptaSetup').then(module =
 const RuntimePanel = deferredView(() => import('./RuntimePanel').then(module => module.RuntimePanel));
 const CommunityMarketPrice = deferredView(() => import('./HouseEnergy').then(module => module.CommunityMarketPrice));
 const HouseEnergy = deferredView(() => import('./HouseEnergy').then(module => module.HouseEnergy));
+const HouseToday = deferredView(() => import('./HouseToday').then(module => module.HouseToday));
+const ConsumerChargeAlert = deferredView(() => import('./ConsumerChargeAlert').then(module => module.ConsumerChargeAlert), null);
 const CommunityEnergy = deferredView(() => import('./CommunityEnergy').then(module => module.CommunityEnergy));
 const CommunitySensors = deferredView(() => import('./CommunityEnergy').then(module => module.CommunitySensors));
 const DeploymentWorkspace = deferredView(() => import('./DeploymentWorkspace').then(module => module.DeploymentWorkspace));
 const FlexibilityCalendar = deferredView(() => import('./FlexibilityCalendar').then(module => module.FlexibilityCalendar));
 const ResidentServices = deferredView(() => import('./ResidentServices').then(module => module.ResidentServices));
 
-const styles = [deploymentCss,baseCss,calendarCss,telemetryCss,presentationCss,runtimeCss,experienceCss,loaderCss,mediterraneanCss,profileCss,perceptaCss,messagesCss,availabilityCss,recOverviewCss,accountCss,recAccountCss].join('\n')
+const styles = [deploymentCss,baseCss,calendarCss,telemetryCss,presentationCss,runtimeCss,experienceCss,loaderCss,mediterraneanCss,profileCss,perceptaCss,messagesCss,availabilityCss,recOverviewCss,accountCss,recAccountCss,peopleCss].join('\n')
   .replaceAll(':root', ':host').replace(/\bbody\b(?=[\s.{:#])/g, '.console-root');
 type ChartProps = MeasurementChartProps & Partial<Pick<MeasurementWorkspaceProps,'channels'|'batteryWindow'|'showChannelConfiguration'|'onLinkChannel'|'onUnlinkChannel'|'onConfigureChannel'>>;
 
@@ -60,6 +66,8 @@ type ChartProps = MeasurementChartProps & Partial<Pick<MeasurementWorkspaceProps
  * existing workspace styles from Jobs while its views migrate to components. */
 export function CommunityWorkspace(): JSX.Element {
   const {session,logout}=useAuth();
+  const latestSession=useRef(session);
+  latestSession.current=session;
   const {ready:workspaceReady}=useAuthTransition();
   const {theme, toggleTheme}=useUI();
   const themeAction = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
@@ -73,6 +81,7 @@ export function CommunityWorkspace(): JSX.Element {
   const runtime=useRef<ReturnType<typeof mountWorkspace>>();
   const activePath=useRef(route);
   const [accountContent,setAccountContent]=useState<HTMLElement|null>(null);
+  const [peopleSlot,setPeopleSlot]=useState<HTMLElement|null>(null);
   const [avatarSlot,setAvatarSlot]=useState<HTMLElement|null>(null);
   const [accountSlot,setAccountSlot]=useState<HTMLElement|null>(null);
   const [activitySlot,setActivitySlot]=useState<HTMLElement|null>(null);
@@ -125,6 +134,7 @@ export function CommunityWorkspace(): JSX.Element {
       root.render(props.channels?<MeasurementWorkspace key={key} {...props} channels={props.channels}/>:<MeasurementChart key={key} {...props}/>);
     }};
     const bridge={session,path:activePath.current,charts,
+      profileAvatar:()=>latestSession.current?.avatar_url ?? defaultProfileAvatar(latestSession.current),
       onReady:workspaceReady,
       logout:()=>{sessionStorage.setItem(AUTH_SCENE_STORAGE_KEY,'logout');logout();},
       navigate:(path:string)=>navigation.current(path),
@@ -139,6 +149,16 @@ export function CommunityWorkspace(): JSX.Element {
     let refreshInventory=false;
     const sync=()=>{
       roots.forEach((root,node)=>{if(!node.isConnected){root.unmount();roots.delete(node);}});
+      shadow.querySelectorAll<HTMLElement>('[data-consumer-charge-alert]').forEach(node=>{
+        if(roots.has(node))return;
+        const root=createRoot(node);roots.set(node,root);
+        root.render(<ConsumerChargeAlert node={node} read={readChart}/>);
+      });
+      shadow.querySelectorAll<HTMLElement>('[data-house-today]').forEach(node=>{
+        if(roots.has(node))return;
+        const root=createRoot(node);roots.set(node,root);
+        root.render(<HouseToday scope={JSON.parse(node.dataset.houseToday!)} read={readChart}/>);
+      });
       shadow.querySelectorAll<HTMLElement>('[data-house-energy]').forEach(node=>{
         if(roots.has(node))return;
         const root=createRoot(node);roots.set(node,root);
@@ -171,13 +191,14 @@ export function CommunityWorkspace(): JSX.Element {
         const query=new URL(activePath.current,location.origin).searchParams;
         const view=query.get('deploymentView');
         const cycle=(view==='proposal' || view==='messages') && query.get('site')===node.dataset.deploymentSite ? query.get('cycle') : null;
-        root.render(<DeploymentWorkspace reviewEquipment={query.get("reviewEquipment") || undefined} initialAction={query.get('site')===node.dataset.deploymentSite && (view==='issues'||view==='configure'||view==='sensors')?view:undefined} initialMessages={view==='messages'} initialCycle={cycle && Number.isFinite(Date.parse(cycle)) ? cycle : undefined} key={node.dataset.deploymentSite} communityName={node.dataset.deploymentCommunity} deployActionLabel={/^pt(?:[-_]|$)/i.test(session.language || "") ? "Fazer deployment" : undefined} chargers={JSON.parse(node.dataset.deploymentChargers || '[]')} siteId={node.dataset.deploymentSite!} siteName={node.dataset.deploymentName||'House'} navigate={path=>navigation.current(path)} onCollectionChange={()=>{refreshInventory=true;}}/>);
+        root.render(<DeploymentWorkspace reviewEquipment={query.get("reviewEquipment") || undefined} initialAction={query.get('site')===node.dataset.deploymentSite && (view==='issues'||view==='configure'||view==='sensors')?view:undefined} initialMessages={view==='messages'} initialCycle={cycle && Number.isFinite(Date.parse(cycle)) ? cycle : undefined} key={node.dataset.deploymentSite} communityName={node.dataset.deploymentCommunity} chargers={JSON.parse(node.dataset.deploymentChargers || '[]')} siteId={node.dataset.deploymentSite!} siteName={node.dataset.deploymentName||'House'} navigate={path=>navigation.current(path)} onCollectionChange={()=>{refreshInventory=true;}}/>);
       });
       shadow.querySelectorAll<HTMLElement>('[data-flex-calendar]').forEach(node=>{
         if(roots.has(node))return;
         const root=createRoot(node);roots.set(node,root);
         let equipment:CalendarEquipment[]=[];try{equipment=JSON.parse(node.dataset.flexEquipment||'[]');}catch{/* an empty inventory is valid */}
-        root.render(<FlexibilityCalendar equipment={equipment} actorId={node.dataset.flexActor||''} initialDay={node.dataset.flexInitialDay} initialMonth={node.dataset.flexInitialMonth} initialAsset={node.dataset.flexInitialAsset} refreshTarget={node}
+        root.render(<FlexibilityCalendar equipment={equipment} actorId={node.dataset.flexActor||''} initialDay={node.dataset.flexInitialDay} initialMonth={node.dataset.flexInitialMonth} initialAsset={node.dataset.flexInitialAsset} focusOccurrence={node.dataset.flexFocus} refreshTarget={node}
+          consumer={node.dataset.flexConsumer==='true'} onBrowseEquipment={()=>navigation.current('/app/community/equipment')}
           onAction={detail=>node.dispatchEvent(new CustomEvent('flex-calendar-action',{detail,bubbles:true,composed:true}))}
           onState={detail=>node.dispatchEvent(new CustomEvent('flex-calendar-state',{detail,bubbles:true,composed:true}))}/>);
       });
@@ -208,13 +229,14 @@ export function CommunityWorkspace(): JSX.Element {
       let activity=avatarButton?.parentElement?.querySelector<HTMLElement>('[data-activity-slot]')||null;
       if(avatarButton&&!activity){activity=document.createElement('span');activity.dataset.activitySlot='';avatarButton.before(activity);}
       setActivitySlot(activity);
+      setPeopleSlot(shadow.querySelector<HTMLElement>('[data-community-people]'));
       setAccountSlot(shadow.querySelector<HTMLElement>('[data-shared-user-menu]'));
       setLoaderSlot(shadow.querySelector<HTMLElement>('[data-console-loader]'));
     };
     const observer=new MutationObserver(sync);observer.observe(body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-measurements-settled']});
     runtime.current=mountWorkspace(environment,bridge);sync();
     return ()=>{chartLifetime.abort();environment.dispose();observer.disconnect();runtime.current=undefined;const retired=[...roots.values()];queueMicrotask(()=>retired.forEach(root=>root.unmount()));};
-  },[session?.email,session?.role,session?.language,logout,workspaceReady]);
+  },[session?.email,session?.role,logout,workspaceReady]);
   useEffect(()=>{setActivityScope(routeState?.openActivity ? {} : null);},[pathname,routeState,session?.email,session?.role]);
   useEffect(()=>{if(route!==activePath.current){activePath.current=route;runtime.current?.setPath(route);}},[route]);
   useEffect(()=>{if(host.current)host.current.scrollTop=0;},[pathname]);
@@ -222,6 +244,8 @@ export function CommunityWorkspace(): JSX.Element {
     <div ref={host} data-community-workspace data-theme={theme} />
     <InstitutionalDock collapsible />
     {PersonalPage&&accountContent&&createPortal(<PersonalPage />,accountContent)}
+    {peopleSlot?.dataset.communityPeople&&createPortal(
+      <PeoplePage scope={JSON.parse(peopleSlot.dataset.communityPeople) as CommunityPeopleScope}/>, peopleSlot)}
     {activitySlot&&createPortal(<div className="workspace-tools">
       <button className="icon-btn workspace-activity" type="button" title="Activity" aria-label="Open activity" aria-haspopup="dialog" onClick={()=>setActivityScope(runtime.current?.activityScope()||{})}><History size={19}/></button>
       <button className="icon-btn workspace-theme" type="button" title={themeAction} aria-label={themeAction} onClick={toggleTheme}>

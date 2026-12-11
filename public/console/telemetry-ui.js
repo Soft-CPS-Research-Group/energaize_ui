@@ -31,7 +31,11 @@ function tLoad(panel){
  },key);
 }
 window.addEventListener('telemetry-charts-ready',()=>{document.querySelectorAll('[data-telemetry-panel]').forEach(tLoad);if(document.getElementById('t-explorer-chart'))tPreview();});
-async function tSources(){const data=await tApi('/sources');T.sources=data.sources.flatMap(d=>d.collections.map(collection=>({database:d.database,collection})));return T.sources;}
+async function tSources(){
+ const {sources=[]}=await tApi('/sources');
+ T.sources=sources.flatMap(source=>source.collections.map(collection=>({database:source.database,collection})));
+ return T.sources;
+}
 function tSourceOptions(){return T.sources.map((s,i)=>`<option value="${i}" ${T.source?.database===s.database&&T.source?.collection===s.collection?'selected':''}>${esc(s.database+' / '+s.collection)}</option>`).join('');}
 async function tBind(panel,cid){
  const key=panel.dataset.telemetryPanel,c=(T.panels.get(key)||[]).find(c=>c.backendId===cid);if(!c)return;
@@ -43,7 +47,14 @@ async function tBind(panel,cid){
  const load=async()=>{try{const s=T.sources[Number(document.getElementById('t-bind-source').value)],data=await tApi(sourcePath(s)+'/fields');document.getElementById('t-bind-field').innerHTML=data.fields.filter(f=>!f.field.endsWith('.generated')).map(f=>`<option value="${esc(f.field)}" ${f.field===c.mongo_binding?.field?'selected':''}>${esc(f.field)} · ${esc(f.value_type)}</option>`).join('');document.getElementById('t-bind-status').textContent=data.timestamp?'Latest stored observation: '+tDate(data.timestamp):'No stored observations';}catch(e){document.getElementById('t-bind-status').textContent=e.message;}};
  document.getElementById('t-bind-source').addEventListener('change',load);await load();
 }
-function tExplorer(){return `<div class="sectionhead"><div><div class="eyebrow">TELEMETRY</div><h1>Measurement explorer</h1><p class="subtitle">Stored source preview · these sources are not automatically assigned to community sites.</p></div><button class="btn" data-t-back>Back to community</button></div><section class="surface chart-section"><div class="actions" style="flex-wrap:wrap;margin-bottom:24px"><select id="t-source" aria-label="Stored source">${tSourceOptions()}</select><select id="t-field" aria-label="Stored measurement">${T.fields.filter(f=>['float','int'].includes(f.value_type)).map(f=>`<option value="${esc(f.field)}" ${T.field===f.field?'selected':''}>${esc(f.field)}</option>`).join('')}</select></div><div id="t-explorer-chart"></div></section>`;}
+function tExplorer(){
+ const heading=`<div class="sectionhead"><div><div class="eyebrow">TELEMETRY</div><h1>Measurement explorer</h1><p class="subtitle">Preview stored readings before they are linked to a site.</p></div><button class="btn" data-t-back>Back to community</button></div>`;
+ if(!T.sources.length)return heading+'<section class="measurement-empty"><p>No stored measurement sources are available.</p></section>';
+ return heading+`<section class="surface chart-section"><div class="actions" style="flex-wrap:wrap;margin-bottom:24px">
+  <select id="t-source" aria-label="Stored source">${tSourceOptions()}</select>
+  <select id="t-field" aria-label="Stored measurement">${T.fields.filter(f=>['float','int'].includes(f.value_type)).map(f=>`<option value="${esc(f.field)}" ${T.field===f.field?'selected':''}>${esc(f.field)}</option>`).join('')}</select>
+ </div><div id="t-explorer-chart"></div></section>`;
+}
 async function tExploreSource(){const version=++T.exploreVersion;try{T.source=T.sources[Number(document.getElementById('t-source')?.value||0)];if(!T.source)return;const data=await tApi(sourcePath(T.source)+'/fields');if(version!==T.exploreVersion)return;T.fields=data.fields;T.latest=data.timestamp;T.field=T.fields.find(f=>f.field.endsWith('energy_in_total'))?.field||T.fields.find(f=>['int','float'].includes(f.value_type))?.field;render();await tPreview();}catch(e){toast(e.message);}}
 function tPreview(){
  const node=document.getElementById('t-explorer-chart');if(!node||!T.latest||!window.TelemetryCharts)return;
@@ -69,7 +80,15 @@ siteDetailOriginal=function(){let html=tOldSite();if(state.tab==='summary'){html
 const tOldRender=render;
 render=function(){tOldRender();if(connection.loading||connection.error||!state.loggedIn)return;if(person().role==='manager'&&state.page==='measurements'){document.querySelector('main.content').innerHTML=tExplorer();return;}document.querySelectorAll('[data-telemetry-panel]').forEach(p=>tLoad(p));};
 document.addEventListener('click',async e=>{
- if(e.target.closest('[data-t-explore]')){try{await tSources();state.page='measurements';state.site=null;state.equipment=null;render();await tExploreSource();}catch(err){toast(err.message);}}
+ const explore=e.target.closest('[data-t-explore]');
+ if(explore){
+  try{
+   await tSources();
+   if(!explore.isConnected)return;
+   state.page='measurements';state.site=null;state.equipment=null;render();
+   await tExploreSource();
+  }catch(err){toast(err.message);}
+ }
  if(e.target.closest('[data-t-preview]'))tPreview();
  if(e.target.closest('[data-t-back]')){state.page='overview';render();}
 });

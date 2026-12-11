@@ -59,7 +59,7 @@ const fmt = (v: number | null | undefined, decimals = 3): string =>
 
 const fmtTime = (iso: string): string => {
   try {
-    return new Date(iso).toLocaleTimeString([], {
+    return new Date(iso).toLocaleTimeString("en-GB", {
       hour: "2-digit", minute: "2-digit", second: "2-digit",
     });
   } catch { return iso; }
@@ -67,7 +67,7 @@ const fmtTime = (iso: string): string => {
 
 const toHHMM = (iso: string): string => {
   try {
-    return new Date(iso).toLocaleTimeString([], {
+    return new Date(iso).toLocaleTimeString("en-GB", {
       hour: "2-digit", minute: "2-digit", second: "2-digit"
     });
   } catch { return iso; }

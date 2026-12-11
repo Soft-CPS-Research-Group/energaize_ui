@@ -562,7 +562,7 @@ function startOfDay(date: Date): Date {
 }
 
 function formatPickerDay(date: Date): string {
-  return date.toLocaleDateString([], {
+  return date.toLocaleDateString("en-GB", {
     day: "2-digit",
     month: "short",
     year: "numeric"
@@ -1066,14 +1066,14 @@ function buildAxisTicks(
 function formatAxisTick(epoch: number, stepMs: number, firstTickEpoch?: number): string {
   const date = new Date(epoch);
   if (stepMs >= DAY_MS) {
-    return date.toLocaleDateString(undefined, { day: "2-digit", month: "short" });
+    return date.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
   }
 
-  const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  const time = date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
   const isDayStart = date.getHours() === 0 && date.getMinutes() === 0;
   const isFirstTick = typeof firstTickEpoch === "number" && epoch === firstTickEpoch;
   if (isDayStart || isFirstTick) {
-    const day = date.toLocaleDateString(undefined, { day: "2-digit", month: "short" });
+    const day = date.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
     return `${day} ${time}`;
   }
   return time;
@@ -1081,14 +1081,14 @@ function formatAxisTick(epoch: number, stepMs: number, firstTickEpoch?: number):
 
 function formatRangeSummary(startEpoch: number | null, endEpoch: number | null): string {
   if (startEpoch === null || endEpoch === null) return "Full range";
-  const start = new Date(startEpoch).toLocaleString([], {
+  const start = new Date(startEpoch).toLocaleString("en-GB", {
     month: "short",
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
     hour12: false
   });
-  const end = new Date(endEpoch).toLocaleString([], {
+  const end = new Date(endEpoch).toLocaleString("en-GB", {
     month: "short",
     day: "2-digit",
     hour: "2-digit",
@@ -1986,7 +1986,7 @@ function TimeseriesChart({
         ? state.label
         : Number(state.label);
     const labelText = Number.isFinite(labelEpoch)
-      ? new Date(labelEpoch).toLocaleString([], {
+      ? new Date(labelEpoch).toLocaleString("en-GB", {
           year: "numeric",
           month: "short",
           day: "2-digit",

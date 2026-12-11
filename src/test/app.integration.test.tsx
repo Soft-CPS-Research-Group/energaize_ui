@@ -86,13 +86,23 @@ describe("App integration", () => {
   }
 
   it("shares the account photo and closes menus with Escape, outside click and navigation", async () => {
-    seedAiSession();
+    const avatar = "/community-api/api/identity/avatars/profile-test?v=1";
+    seedMockSession({
+      email: "tiago.fonseca@energaize.io",
+      name: "Tiago Fonseca",
+      role: "training_manager",
+      remember: true,
+      avatar_url: avatar
+    });
     const user = userEvent.setup();
     renderApp("/app/account");
     const trigger = await screen.findByRole("button", { name: "Open user menu" }, { timeout: 5000 });
+    const profile = await screen.findByRole("region", { name: "Profile" });
+    expect(within(profile).getByRole("img", { name: "Tiago Fonseca" })).toHaveAttribute("src", avatar);
     await user.click(trigger);
-    expect(screen.getByRole("dialog", { name: "User menu" })).toBeInTheDocument();
-    expect(screen.getAllByRole("img", { name: "Tiago Fonseca" })).toHaveLength(2);
+    const menu = within(screen.getByRole("dialog", { name: "User menu" }));
+    expect(menu.getByRole("img", { name: "Tiago Fonseca" })).toHaveAttribute("src", avatar);
+    expect(within(trigger).getByRole("img", { name: "Tiago Fonseca" })).toHaveAttribute("src", avatar);
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "User menu" })).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
@@ -103,6 +113,24 @@ describe("App integration", () => {
     await user.click(screen.getByRole("link", { name: "View all notifications" }));
     expect(await screen.findByRole("heading", { name: "Notifications" }, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("keeps the profile draft while switching account sections", async () => {
+    seedAiSession();
+    const user = userEvent.setup();
+    renderApp("/app/account");
+
+    const name = await screen.findByLabelText("Full name", undefined, { timeout: 5000 });
+    await user.clear(name);
+    await user.type(name, "Updated profile");
+    const settings = within(screen.getByRole("navigation", { name: "Account settings" }));
+    await user.click(settings.getByRole("button", { name: "Sign-in & security" }));
+    expect(screen.getByRole("heading", { name: "Contact email" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Password" })).toBeVisible();
+    await user.click(settings.getByRole("button", { name: "Workspace" }));
+    expect(screen.getByLabelText("Active role")).toHaveValue("training_manager");
+    await user.click(settings.getByRole("button", { name: "Profile" }));
+    expect(screen.getByLabelText("Full name")).toHaveValue("Updated profile");
   });
 
   it("cycles dataset sorting through ascending, descending and original order", async () => {
@@ -797,6 +825,8 @@ describe("App integration", () => {
     await user.click(await screen.findByRole("link", { name: "Create config with winter-v2" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Create new experiment config" }, { timeout: 5000 }));
     await waitFor(() => expect(dialog.getByLabelText("Dataset")).toHaveValue("winter-v2"));
+    expect(dialog.getByLabelText("Algorithm")).toHaveValue("MADDPG");
+    expect(dialog.getByRole("button", { name: "Review config" })).toBeEnabled();
     await user.selectOptions(dialog.getByLabelText("Starter template"), "starter.yaml");
     await waitFor(() => expect(dialog.getByLabelText("Algorithm")).toHaveValue("RBCBasicPolicy"));
     expect(dialog.getByLabelText("Dataset")).toHaveValue("winter-v2");
@@ -805,6 +835,54 @@ describe("App integration", () => {
     await waitFor(() => expect(saved?.file_name).toBe("winter-v2.yaml"));
     expect(YAML.parse(saved!.yaml_content).simulator).toMatchObject({
       dataset_name: "winter-v2", dataset_path: "/data/datasets/winter-v2/schema.json"
+    });
+  });
+
+  it("edits a registered pipeline stage without injecting legacy fields", async () => {
+    seedAiSession();
+    const user = userEvent.setup();
+    const original = {
+      schema_version: "algorithms.config.v1",
+      metadata: { experiment_name: "MPC experiment", run_name: "mpc-run" },
+      simulator: {
+        dataset_name: "winter-v2", dataset_path: "/data/datasets/winter-v2/schema.json",
+        interface: "entity", reward_function: "RewardFunction"
+      },
+      pipeline: [{
+        algorithm: "LocalMPC",
+        hyperparameters: { time_limit_seconds: 10, issued_forecasts_path: "/data/forecasts.jsonl", mip_relative_gap: 0.01 }
+      }],
+      evaluation: { episodes: 1 }
+    };
+    let saved: { yaml_content: string } | undefined;
+    server.use(
+      http.get(`${JOB_ORCHESTRATOR_API_URL}/datasets`, () => HttpResponse.json([{ name: "winter-v2" }])),
+      http.get(`${JOB_ORCHESTRATOR_API_URL}/experiment-configs`, () => HttpResponse.json(["mpc.yaml"])),
+      http.get(`${JOB_ORCHESTRATOR_API_URL}/experiment-config/mpc.yaml`, () => HttpResponse.text(YAML.stringify(original))),
+      http.put(`${JOB_ORCHESTRATOR_API_URL}/experiment-config/mpc.yaml`, async ({ request }) => {
+        saved = await request.json() as typeof saved;
+        return HttpResponse.json({ message: "Saved" });
+      })
+    );
+
+    renderApp("/app/ai/configs");
+    await user.click(await screen.findByRole("button", { name: "View" }, { timeout: 5000 }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Experiment Config: mpc.yaml" }));
+    expect(await dialog.findByRole("heading", { name: "Execution pipeline" })).toBeInTheDocument();
+    expect(dialog.getByLabelText("Algorithm")).toHaveValue("LocalMPC");
+    expect(within(dialog.getByLabelText("Algorithm")).getByRole("option", { name: "TIMARL" })).toBeInTheDocument();
+    await user.click(dialog.getByText("Hyperparameters", { selector: "summary" }));
+    fireEvent.change(dialog.getByLabelText(/Time Limit Seconds/i), { target: { value: "25" } });
+    const update = dialog.getByRole("button", { name: "Update Experiment Config" });
+    await waitFor(() => expect(update).toBeEnabled());
+    await user.click(update);
+    await waitFor(() => expect(saved).toBeDefined());
+    expect(YAML.parse(saved!.yaml_content)).toEqual({
+      ...original,
+      pipeline: [{
+        algorithm: "LocalMPC",
+        hyperparameters: { ...original.pipeline[0].hyperparameters, time_limit_seconds: 25 }
+      }]
     });
   });
 
@@ -1041,9 +1119,6 @@ describe("App integration", () => {
 
   it("keeps the manager account form and primary navigation together without loading inventory", async () => {
     useCommunityBackendFixture();
-    server.use(http.get("*/community-api/api/identity/people", () => HttpResponse.json({
-      homes: [], shareable_homes: [], communities: [], people: [],
-    })));
     seedCommunitySession('rec_manager');
     const reads: string[] = [];
     const record = ({request}: {request: Request}) => { reads.push(new URL(request.url).pathname); };
@@ -1057,15 +1132,106 @@ describe("App integration", () => {
       fireEvent.change(name,{target:{value:'Draft name'}});
       await user.click(view.getByRole('button',{name:'Open user menu'}));
       expect(name).toHaveValue('Draft name');
-      await user.click(within(view.getByRole('dialog',{name:'User menu'})).getByRole('link',{name:'Homes and people'}));
-      expect(await view.findByRole('heading',{name:'Homes and people'})).toBeVisible();
-      await user.click(view.getByRole('link',{name:'My account'}));
-      expect(await view.findByRole('heading',{name:'My account'})).toBeVisible();
+      expect(within(view.getByRole('dialog',{name:'User menu'})).queryByRole('link',{name:'Homes and people'})).not.toBeInTheDocument();
       expect(reads).not.toContain('/community-api/api/assets/');
       expect(reads).not.toContain('/community-api/api/recs/');
       await user.click(within(view.getByRole('navigation',{name:'Primary navigation'})).getByRole('button',{name:'Communities'}));
       expect(await view.findByRole('button',{name:/Connected community Porto/})).toBeInTheDocument();
     } finally { server.events.removeListener('request:start', record); }
+  });
+
+  it("opens the homes and people directory from the community toolbar and limits access to the selected community", async () => {
+    const { recs } = useCommunityBackendFixture();
+    recs.push({ ...recs[0], id: 'outside-rec', name: 'Outside community' });
+    const invite = vi.fn();
+    const resident = {
+      id: 'resident', name: 'Resident', email: 'prosumer@energaize.io', role: 'prosumer',
+      activated: true, homes: [{ site_id: 'owned-site', relation: 'visitor' }],
+    };
+    server.use(
+      http.get('*/community-api/api/identity/people', () => HttpResponse.json({
+        homes: [{ id: 'owned-site', name: 'My connected home' }, { id: 'outside-site', name: 'Outside home' }],
+        shareable_homes: ['owned-site', 'outside-site'], communities: recs,
+        people: [resident, { ...resident, id: 'outside', name: 'Outside resident', homes: [{ site_id: 'outside-site', relation: 'visitor' }] }],
+      })),
+      http.post('*/community-api/api/identity/invitations', async ({ request }) => {
+        invite(await request.json());
+        return HttpResponse.json({}, { status: 201 });
+      }),
+    );
+    seedCommunitySession('rec_manager');
+    const user = userEvent.setup();
+    renderApp('/communities');
+    const view = await communityScreen();
+    await user.click(await view.findByRole('button', { name: /Connected community Porto/ }));
+    const tools = await view.findByRole('group', { name: 'Community management' });
+    expect(within(tools).getAllByRole('button').map(button => button.getAttribute('aria-label')))
+      .toEqual(['Homes and people', 'Administration', 'Community settings']);
+    await user.click(within(tools).getByRole('button', { name: 'Homes and people' }));
+    expect(await view.findByRole('heading', { name: 'Homes and people' })).toBeVisible();
+    expect(await view.findByText('Resident', { exact: true })).toBeVisible();
+    expect(view.queryByText('Outside resident')).not.toBeInTheDocument();
+    await user.click(view.getByRole('button', { name: /^Homes 1$/ }));
+    expect(view.getByText('My connected home')).toBeVisible();
+    await user.click(view.getByRole('button', { name: 'Invite to home' }));
+    expect(view.getByLabelText('Home or community')).toHaveValue('site:owned-site');
+    expect(view.queryByRole('option', { name: /Outside/ })).not.toBeInTheDocument();
+    await user.type(view.getByLabelText('Name', { exact: true }), 'New resident');
+    await user.type(view.getByLabelText('Email', { exact: true }), 'new-resident@example.com');
+    await user.click(view.getByRole('button', { name: 'Send invitation' }));
+    expect(await view.findByText('Invitation queued for email delivery.')).toBeVisible();
+    expect(invite).toHaveBeenCalledWith({
+      name: 'New resident', email: 'new-resident@example.com', relation: 'visitor', site_id: 'owned-site',
+    });
+    await user.click(view.getByRole('button', { name: 'Administration' }));
+    expect(view.getByRole('heading', { name: 'Administration' })).toBeVisible();
+    expect(view.getByRole('heading', { name: 'Users & ownership' })).toBeVisible();
+  });
+
+  it('puts the access directory directly in Administration and moves technical tools out of settings', async () => {
+    useCommunityBackendFixture();
+    server.use(http.get('*/telemetry-api/api/measurements/sources', () => HttpResponse.json({ sources: [] })));
+    seedCommunitySession('rec_manager');
+    const user = userEvent.setup();
+    renderApp('/app/community/administration');
+    const view = await communityScreen();
+    expect(await view.findByRole('heading', { name: 'Users & ownership' })).toBeVisible();
+    expect(view.queryByRole('button', { name: /Inventory reviews|Import Excel|Measurement explorer|Community tariff/ })).not.toBeInTheDocument();
+    const search = view.getByRole('searchbox', { name: 'Search users' });
+    await user.type(search, 'resident');
+    expect(view.getByRole('button', { name: 'View access for Resident' })).toBeVisible();
+    expect(view.queryByRole('button', { name: 'View access for REC Manager' })).not.toBeInTheDocument();
+    await user.click(view.getByRole('button', { name: 'View access for Resident' }));
+    const access = view.getByRole('dialog', { name: 'User access' });
+    expect(within(access).getByText('My connected home')).toBeVisible();
+    await user.click(within(access).getByRole('button', { name: 'Close' }));
+    await user.click(view.getByRole('button', { name: 'Community settings' }));
+    expect(view.getByRole('heading', { name: 'Community tariff' })).toBeVisible();
+    expect(view.queryByRole('heading', { name: 'Energy charts' })).not.toBeInTheDocument();
+    await user.click(view.getByRole('button', { name: 'Inventory' }));
+    expect(view.getByRole('button', { name: 'Import Excel' })).toBeVisible();
+    await user.click(view.getByRole('button', { name: 'Overview' }));
+    await user.click(view.getByLabelText('Measurement tools'));
+    expect(view.getByRole('button', { name: 'Configure charts' })).toBeVisible();
+    await user.click(view.getByRole('button', { name: 'Browse stored measurements' }));
+    expect(await view.findByRole('heading', { name: 'Measurement explorer' })).toBeVisible();
+    expect(view.getByText('No stored measurement sources are available.')).toBeVisible();
+  });
+
+  it.each([
+    ['people', 'Homes and people'],
+    ['administration', 'Administration'],
+    ['users', 'Administration'],
+    ['settings', 'Community settings'],
+  ])('restores the community %s page when loaded directly', async (path, heading) => {
+    useCommunityBackendFixture();
+    server.use(http.get('*/community-api/api/identity/people', () => HttpResponse.json({
+      homes: [], shareable_homes: [], communities: [], people: [],
+    })));
+    seedCommunitySession('rec_manager');
+    renderApp(`/app/community/${path}`);
+    const view = await communityScreen();
+    expect(await view.findByRole('heading', { name: heading })).toBeVisible();
   });
 
   it("opens the backend community workspace inside the same app and logs out through the common account menu", async () => {
@@ -1162,22 +1328,52 @@ describe("App integration", () => {
     expect(workspace.activeElement).toBe(accountButton());
   });
 
+  it("keeps the resident workspace usable when energy indicators are missing and preserves the home in the account header", async () => {
+    const { users } = useCommunityBackendFixture();
+    const resident = users.find(user => user.id === 'resident')!;
+    resident.site_accesses.push({ ...resident.site_accesses[0], site_id: 'other-site' });
+    server.use(
+      http.get('*/community-api/api/identity/permissions', () => HttpResponse.json({read_site:['owned-site','other-site']})),
+      http.get('*/community-api/api/recs/rec-live/kpi-scorecard', () => HttpResponse.json([])),
+    );
+    sessionStorage.setItem('console-site-resident','owned-site');
+    seedCommunitySession('prosumer');
+    const user = userEvent.setup();
+    renderApp('/app/community/dashboard');
+    const view = await communityScreen();
+    const heading = await view.findByRole('heading',{name:'My connected home'});
+    expect(heading).toBeVisible();
+    expect(await view.findByText('Energy indicators will appear when readings are available.')).toBeVisible();
+    await user.click(view.getByLabelText('Select my site, My connected home'));
+    await user.click(view.getByRole('button',{name:'Another member’s home'}));
+    expect(await view.findByRole('heading',{name:'Another member’s home'})).toBeVisible();
+    expect(await view.findByText('Energy indicators will appear when readings are available.')).toBeVisible();
+    await user.click(view.getByRole('button',{name:'Open user menu'}));
+    await user.click(within(view.getByRole('dialog',{name:'User menu'})).getByRole('link',{name:'Account & preferences'}));
+    expect(await view.findByRole('heading',{name:'My account'})).toBeVisible();
+    expect(view.getByLabelText('Select my site, Another member’s home')).toBeVisible();
+    await user.click(view.getByRole('button',{name:'Overview'}));
+    expect(await view.findByRole('heading',{name:'Another member’s home'})).toBeVisible();
+  });
+
   it("opens the connected flexibility area from a direct resident route", async () => {
     useCommunityBackendFixture();seedCommunitySession('prosumer');renderApp('/app/community/flexibility');const view=await communityScreen();
     expect(await view.findByRole('heading',{name:'Flexibility'})).toBeInTheDocument();
-    expect(await view.findByText('No plans for this day')).toBeInTheDocument();
-    expect(view.getByRole('region',{name:'Flexibility calendar'})).toBeInTheDocument();
+    expect(await view.findByRole('heading',{name:'No flexible equipment at this home'})).toBeInTheDocument();
+    expect(view.queryByRole('region',{name:'Flexibility calendar'})).not.toBeInTheDocument();
+    await userEvent.click(view.getByRole('button',{name:'View equipment'}));
+    expect(await view.findByRole('heading',{name:'Equipment'})).toBeInTheDocument();
   });
 
-  it("opens an empty flexibility calendar for a resident without a community or site", async () => {
+  it("explains why flexibility is unavailable for a resident without a site", async () => {
     const fixture=useCommunityBackendFixture();
     const resident=fixture.users.find(u=>u.id==='resident')!;
     resident.rec_memberships=[];resident.site_accesses=[];
     server.use(http.get('*/community-api/api/recs/',()=>HttpResponse.json([])),http.get('*/community-api/api/sites/',()=>HttpResponse.json([])));
     seedCommunitySession('prosumer');renderApp('/app/community/flexibility');const view=await communityScreen();
     expect(await view.findByRole('heading',{name:'Flexibility'})).toBeInTheDocument();
-    expect(await view.findByText('No plans for this day')).toBeInTheDocument();
-    expect(view.getByRole('button',{name:'All equipment 0 connected'})).toHaveAttribute('aria-pressed','true');
+    expect(await view.findByRole('heading',{name:'No flexible equipment at this home'})).toBeInTheDocument();
+    expect(view.queryByRole('region',{name:'Flexibility calendar'})).not.toBeInTheDocument();
     expect(view.queryByRole('button',{name:'Plan flexibility'})).not.toBeInTheDocument();
     expect(view.queryByText('Unable to open your workspace')).not.toBeInTheDocument();
     await userEvent.setup().click(within(view.getByRole('navigation',{name:'Primary navigation'})).getByRole('button',{name:'Overview'}));
@@ -1197,7 +1393,7 @@ describe("App integration", () => {
       const currentNav=within(view.getByRole('navigation',{name:'Primary navigation'}));
       expect(currentNav.getByRole('button',{name:menu})).toHaveClass('is-active');
       await user.click(currentNav.getByRole('button',{name:'Flexibility'}));
-      expect(await view.findByRole('region',{name:'Flexibility calendar'})).toBeInTheDocument();
+      expect(await view.findByRole('heading',{name:'No flexible equipment at this home'})).toBeInTheDocument();
     }
   });
 });

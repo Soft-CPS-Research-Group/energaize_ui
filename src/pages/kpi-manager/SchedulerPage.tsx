@@ -45,7 +45,7 @@ interface SchedulerStatus {
 const fmt = (iso: string | null) => {
   if (!iso) return "Never";
   try {
-    return new Date(iso).toLocaleString(undefined, {
+    return new Date(iso).toLocaleString("en-GB", {
       day: "2-digit", month: "2-digit", year: "numeric",
       hour: "2-digit", minute: "2-digit",
     });

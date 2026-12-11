@@ -74,34 +74,18 @@ function siteDetailOriginal(){const s=chosen();return `<div class="workspace">${
 function vehicles(){return `<div class="sectionhead"><div><h2>Electric vehicles</h2><p class="subtitle">Community vehicles, their current connection and flexibility sessions.</p></div></div><div class="notice neutral"><span>${icon('car')}</span><div><strong>Registered is not the same as connected</strong>Vehicle ownership comes from inventory. Connection and charging state come from observations.</div></div><div class="tablewrap"><table><thead><tr><th>Vehicle</th><th>Site / charger</th><th>Observed state</th><th>SoC</th><th>Departure / minimum</th><th></th></tr></thead><tbody>${scoped().slice(0,3).map((s,i)=>`<tr><td><button class="namebtn" data-vehicle="${i}"><span class="square">${icon('car')}</span>EV 0${i+1}</button></td><td><button class="btn text" data-site="${s.id}">${esc(s.name)}</button><small>EVSE 01</small></td><td>${status(s.fresh?'Charging':'Unknown',s.fresh?'':'unknown')}</td><td>${s.fresh?(i===0?'42%':'61%'):'—'}</td><td>${s.fresh?(i===0?'18:00 · ≥ 80%':'19:30 · ≥ 90%'):'No active session'}</td><td><button aria-label="Inspect EV 0${i+1}" data-vehicle="${i}">${icon('right')}</button></td></tr>`).join('')}</tbody></table></div>`;}
 function insightsOriginal(){return title('Insights','Derived KPIs, trends and data coverage for this community.')+`<div class="notice neutral"><span>${icon('chart')}</span><div><strong>Illustrative KPI definitions</strong>Calculations and service integration will be validated before displaying real results. Explore raw community charts in Measurements.</div></div><div class="metrics"><div class="metric"><label>Self-consumption</label><strong>68 <span>%</span></strong><small>Example · solar energy consumed locally</small></div><div class="metric"><label>Self-sufficiency</label><strong>42 <span>%</span></strong><small>Example · demand supplied locally</small></div><div class="metric"><label>Peak import</label><strong>19.8 <span>kW</span></strong><small>Example · observed maximum</small></div><div class="metric"><label>Data coverage</label><strong>92 <span>%</span></strong><small>Example · received / expected intervals</small></div></div><section class="surface"><div class="sectionhead"><h2>Weekly self-consumption</h2><span class="badge">Illustrative data</span></div><div class="insightbars">${[40,56,45,70,61,80,68].map((v,i)=>`<div style="height:${v}%"><small>${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i]}</small></div>`).join('')}</div><div class="kv"><div><small>Scope</small><strong>${esc(communityLabel())} · ${scoped().length} sites</strong></div><div><small>Missing observations</small><strong>1 site · 2 hours without readings</strong></div></div></section>`;}
 paths['community-cog'] = 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0';
-function administrationAction(symbol, label, description, attributes) {
- return `<button type="button" class="administration-action" ${attributes}><span class="administration-symbol">${icon(symbol)}</span><span class="administration-copy"><strong>${label}</strong><small>${description}</small></span>${icon('right')}</button>`;
+paths['house-people']='M2 11l9-8 9 8 M5 10v10h6 M9 15h2 M16 17a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M12 22c0-2 2-3 4-3s4 1 4 3 M20 13a2 2 0 0 1 0 4 M22 22c0-1.6-.7-2.4-1.6-2.8';
+function communityManagementHeading(symbol, name, description) {
+ return `<header class="management-heading"><span class="management-icon">${icon(symbol)}</span><div><h1>${name}</h1><p>${description}</p></div></header>`;
 }
-function administrationServices() { return ''; }
-function admin() {
- return title('Administration','Manage community members, inventory and data.') + `
-  <div class="community-administration">
-    <div class="administration-main">
-      <section class="administration-section">
-        <h2>People &amp; access</h2>
-        ${administrationAction('users','Users &amp; ownership','Manage membership and site assignments.','data-action="members"')}
-      </section>
-      <section class="administration-section">
-        <h2>Inventory &amp; data</h2>
-        ${administrationAction('check','Inventory reviews','Review changes to sites and equipment.','data-config-work')}
-        ${administrationAction('upload','Import Excel','Preview an inventory file before applying changes.','data-action="import"')}
-        ${administrationAction('chart','Measurement explorer','Browse readings from connected sources.','data-t-explore')}
-      </section>
-    </div>
-    <aside class="administration-context">
-      <section class="administration-section">
-        <h2>Community setup</h2>
-        ${administrationAction('community-cog','Community settings','Identity, location and control interval.','data-action="community-settings"')}
-        ${administrationAction('file','Community tariff','Shared prices and energy rules.','data-action="contracts"')}
-      </section>
-      ${administrationServices()}
-    </aside>
-  </div>`;
+function communityPeopleView() {
+ const current=comm();
+ const scope={
+  id:current.recId,
+  siteIds:current.sites.map(site=>site.id),
+  memberIds:people.filter(person=>person.rec_memberships?.some(membership=>membership.rec_id===current.recId)).map(person=>person.id),
+ };
+ return `<div class="community-management-view" data-community-people="${esc(JSON.stringify(scope))}"></div>`;
 }
 function toast(text){const t=document.getElementById('toast');t.textContent=text;t.style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.style.display='none',4500);}
 function closeDrawer(){overlay.innerHTML='';app.inert=false;state.drawer=null;if(previousFocus?.isConnected)previousFocus.focus();}
@@ -220,7 +204,8 @@ function managerHeader(directoryNavigation) {
    <button class="community-context-main" data-action="switch" aria-expanded="${state.dropdown}" aria-label="Select community"><span class="community-context-copy"><small>Community</small><strong>${esc(communityLabel())}</strong></span>${icon('down')}</button>${state.dropdown?`<div class="dropdown" aria-label="Community picker">${communities.map((c,i)=>`<button data-community="${i}"><span><strong>${esc(communityLabel(c))}</strong><br><small>${c.sites.length} sites · ${esc(c.place)}</small></span>${state.community===i?icon('check'):''}</button>`).join('')}
      <div class="dropdown-divider"></div><button data-action="all-communities">${icon('grid')} All communities</button><button data-action="new-community">${icon('plus')} New community</button></div>`:''}</div>`;
  const tools=directoryNavigation?'':`<div class="community-tools" role="group" aria-label="Community management">
-   <button type="button" class="icon-btn" data-page="admin" aria-current="${state.page==='admin'||state.page==='users'?'page':'false'}" aria-label="Administration" title="Administration · People and access">${icon('users')}</button>
+   <button type="button" class="icon-btn" data-page="people" aria-current="${state.page==='people'&&!state.operationsPage?'page':'false'}" aria-label="Homes and people" title="Homes and people">${icon('house-people')}</button>
+   <button type="button" class="icon-btn" data-page="admin" aria-current="${state.page==='admin'&&!state.operationsPage?'page':'false'}" aria-label="Administration" title="Administration">${icon('shield')}</button>
    <button type="button" class="icon-btn" data-action="community-settings" aria-current="${state.page==='settings'?'page':'false'}" aria-label="Community settings" title="Community settings · General and tariffs">${icon('community-cog')}</button></div>`;
  const listTab=state.page==='account'
   ? '<button class="top-tab" data-action="all-communities">Communities</button>'
@@ -237,7 +222,7 @@ function managerHeader(directoryNavigation) {
   <div class="topbar-right">${tools}<button class="avatar-btn" data-action="account" aria-expanded="${!!state.userOpen}" aria-label="Open user menu" title="User menu"><span class="avatar-media">RM</span>${icon('settings')}</button>${userMenu()}</div>
  </header>`;
 }
-function render(){chartCounter++;if(state.loggedIn===false){app.innerHTML=loginPage()+`<footer class="prototypebar">Interactive prototype · demo session only</footer>`;return;}const select=state.page==='communities';app.innerHTML=`${managerHeader(select)}<div class="shell ${select?'community-selection':''}"><main class="main ${state.page==='sites'&&state.site?'site-main':''} content">${select?allCommunities():state.page==='overview'?'<div class="workspace">'+tree()+'<div class="detail">'+overview()+'</div></div>':state.page==='sites'?(state.site?siteDetail():'<div class="workspace">'+tree()+'<div class="detail">'+siteList()+'</div></div>'):state.page==='insights'?insights():admin()}</main></div><footer class="prototypebar">Interactive prototype <span>·</span> ${comm().workbook?"Workbook inventory · No live data":"Simulated data"} <span>·</span> Changes reset on reload</footer>`;}
+function render(){chartCounter++;if(state.loggedIn===false){app.innerHTML=loginPage()+`<footer class="prototypebar">Interactive prototype · demo session only</footer>`;return;}const select=state.page==='communities';app.innerHTML=`${managerHeader(select)}<div class="shell ${select?'community-selection':''}"><main class="main ${state.page==='sites'&&state.site?'site-main':''} content">${select?allCommunities():state.page==='overview'?'<div class="workspace">'+tree()+'<div class="detail">'+overview()+'</div></div>':state.page==='sites'?(state.site?siteDetail():'<div class="workspace">'+tree()+'<div class="detail">'+siteList()+'</div></div>'):state.page==='insights'?insights():state.page==='people'?communityPeopleView():state.page==='admin'?usersPage():''}</main></div><footer class="prototypebar">Interactive prototype <span>·</span> ${comm().workbook?"Workbook inventory · No live data":"Simulated data"} <span>·</span> Changes reset on reload</footer>`;}
 function symbolNode(cx,cy,label,ic,action,primary=false){return `<g class="symbol-node ${primary?'primary-node':''}" role="button" tabindex="0" aria-label="${esc(label)}" data-${action[0]}="${esc(action[1])}" transform="translate(${cx} ${cy})">${ic==='network'?'':`<circle r="30" fill="${primary?'#e5f4eb':'#f0f4f2'}"/>`}<g transform="translate(-17 -17) scale(1.42)" fill="none" stroke="${primary?'#16825a':'#475e53'}" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[ic]}"/></g><text x="0" y="52" text-anchor="middle" class="symbol-name">${esc(label)}</text></g>`;}
 function plainLimit(x,y,lines,anchor='start'){return `<g class="power-label">${lines.map((line,i)=>`<text x="${x}" y="${y+i*21}" text-anchor="${anchor}">${line}</text>`).join('')}</g>`;}
 function graphToolbar(titleText){return `<div class="sectionhead"><div><h2>${titleText}</h2><p class="subtitle">Select a node to explore its equipment and measurements.</p></div>${button('Export SVG','export-topology','download')}</div>`;}

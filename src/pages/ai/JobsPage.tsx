@@ -2092,7 +2092,7 @@ export function JobsPage(): JSX.Element {
     if (!runTagIsReadyForDeucalion) {
       notifyError(
         "Version not ready for Deucalion",
-        new Error("SIF desta versão ainda não está publicado para Deucalion.")
+        new Error("The SIF for this version is not yet available on Deucalion.")
       );
       setRunStep(3);
       return;
@@ -2100,7 +2100,7 @@ export function JobsPage(): JSX.Element {
     if (!runTagIsReadyForJetson) {
       notifyError(
         "Version not ready for Jetson",
-        new Error("A imagem Jetson desta versão ainda não está publicada.")
+        new Error("The Jetson image for this version is not yet available.")
       );
       setRunStep(3);
       return;
@@ -2108,7 +2108,7 @@ export function JobsPage(): JSX.Element {
     if (!runTagIsReadyForUnion) {
       notifyError(
         "Version not ready for Union",
-        new Error("A imagem Blackwell desta versão ainda não está publicada para Union.")
+        new Error("The Blackwell image for this version is not yet available on Union.")
       );
       setRunStep(3);
       return;
@@ -2153,21 +2153,21 @@ export function JobsPage(): JSX.Element {
       if (!runTagIsReadyForDeucalion) {
         notifyError(
           "Version not ready for Deucalion",
-          new Error("SIF desta versão ainda não está publicado para Deucalion.")
+          new Error("The SIF for this version is not yet available on Deucalion.")
         );
         return;
       }
       if (!runTagIsReadyForJetson) {
         notifyError(
           "Version not ready for Jetson",
-          new Error("A imagem Jetson desta versão ainda não está publicada.")
+          new Error("The Jetson image for this version is not yet available.")
         );
         return;
       }
       if (!runTagIsReadyForUnion) {
         notifyError(
           "Version not ready for Union",
-          new Error("A imagem Blackwell desta versão ainda não está publicada para Union.")
+          new Error("The Blackwell image for this version is not yet available on Union.")
         );
         return;
       }
@@ -3202,7 +3202,7 @@ export function JobsPage(): JSX.Element {
                   <span className="run-image-help" tabIndex={0} aria-label="Runtime version hint">
                     <Info size={13} />
                     <span role="tooltip" className="run-image-help-tooltip">
-                      A versão lógica é convertida automaticamente para a imagem certa em cada host.
+                      The selected version automatically uses the appropriate image for the host.
                     </span>
                   </span>
                 </span>
@@ -3244,13 +3244,13 @@ export function JobsPage(): JSX.Element {
                   {jobImagesQuery.isFetching ? " · refreshing versions..." : ""}
                 </small>
                 {isRunHostDeucalion && selectedImageOption && !selectedImageOption.deucalionReady ? (
-                  <small className="jobs-meta">SIF desta versão ainda não está publicado para Deucalion.</small>
+                  <small className="jobs-meta">The SIF for this version is not yet available on Deucalion.</small>
                 ) : null}
                 {isRunHostJetson && selectedImageOption && !selectedImageOption.jetsonReady ? (
-                  <small className="jobs-meta">A imagem Jetson desta versão ainda não está publicada.</small>
+                  <small className="jobs-meta">The Jetson image for this version is not yet available.</small>
                 ) : null}
                 {isRunHostUnion && selectedImageOption && !selectedImageOption.unionReady ? (
-                  <small className="jobs-meta">A imagem Blackwell desta versão ainda não está publicada para Union.</small>
+                  <small className="jobs-meta">The Blackwell image for this version is not yet available on Union.</small>
                 ) : null}
               </section>
             ) : null}
@@ -3259,7 +3259,7 @@ export function JobsPage(): JSX.Element {
               <section className="full-col run-deucalion-section">
                 <h4>Deucalion runtime</h4>
                 <small className="jobs-meta">
-                  Escolhe um perfil. A conta e a partition são automáticas; podes fazer override nas opções avançadas.
+                  Choose a profile. The account and partition are selected automatically. Use advanced options to override them.
                 </small>
 
                 <div className="run-deucalion-profile-grid">
@@ -3451,8 +3451,8 @@ export function JobsPage(): JSX.Element {
                       </select>
                     </label>
                     <small className="jobs-meta">
-                      Dataset sync é inferido automaticamente do teu config (`simulator.dataset_path` / `dataset_name`).
-                      O SIF é tratado automaticamente pelo worker (não precisas pôr em required paths).
+                      The worker uses <code>simulator.dataset_path</code> or <code>dataset_name</code> from your config to sync the dataset.
+                      The worker handles the SIF automatically, so you can leave it out of required paths.
                     </small>
                   </section>
                 ) : null}

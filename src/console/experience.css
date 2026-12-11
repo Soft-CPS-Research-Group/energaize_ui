@@ -1178,16 +1178,19 @@
 .site-reporting-marker, .site-reporting-notice { --reporting-tone: light-dark(#667078, #9ba6ae); }
 [data-tone="reporting"] { --reporting-tone: light-dark(#23835c, #63cc9d); }
 [data-tone="gaps"] { --reporting-tone: light-dark(#9a680e, #f0c36c); }
-[data-tone="missing"] { --reporting-tone: light-dark(#b44338, #ff9589); }
+[data-tone="missing"], .charging-alert-notice { --reporting-tone: light-dark(#b44338, #ff9589); }
 [data-tone="review"], .configuration-notice.is-review { --reporting-tone: light-dark(#7553a0, #cba9ed); }
 .site-reporting-marker { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
 .site-reporting-marker i { display: block; width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--reporting-tone); }
 .tree .tree-sites > button .site-reporting-marker { flex: 0 0 7px; width: 7px; margin-left: auto; }
-.site-reporting-notice > summary, .configuration-notice.is-review > summary {
+.site-reporting-notice > summary, .charging-alert-notice > summary, .configuration-notice.is-review > summary {
   color: var(--reporting-tone); border-color: color-mix(in srgb, var(--reporting-tone) 28%, transparent);
   background: color-mix(in srgb, var(--reporting-tone) 10%, var(--surface));
 }
-.site-reporting-notice > summary:hover, .configuration-notice.is-review > summary:hover {
+.site-reporting-notice > summary:hover, .charging-alert-notice > summary:hover, .configuration-notice.is-review > summary:hover {
   background: color-mix(in srgb, var(--reporting-tone) 17%, var(--surface));
 }
-.site-reporting-issues strong, .site-reporting-issues small { display: block; }
+[data-consumer-charge-alert]:empty { display: none; }
+.configuration-popover .charging-alert-plans { list-style: none; padding-left: 0; margin-bottom: 0; }
+.site-reporting-issues strong, .site-reporting-issues small, .charging-alert-plans small { display: block; }
+:is(.site-reporting-issues, .charging-alert-plans) .btn { margin-top: 6px; }

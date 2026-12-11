@@ -57,11 +57,13 @@ it('returns to the form after an authentication error without navigating',async(
 it('keeps the selected existing home as a UI preference only after a successful login',async()=>{
  vi.useRealTimers();
  const {MOCK_USERS}=await import('../constants');const email='prosumer@energaize.io';
- const account={id:'existing-resident',email,name:'Demo Resident',contexts:[{role:'prosumer',community_id:'existing-community',community_name:'Testing',site_id:'existing-home',site_name:'Existing home',equipment_count:2}]};
+ const account={id:'existing-resident',email,name:'Demo Resident',contexts:[{role:'prosumer',community_id:'existing-community',community_name:'DEMFLEX Operacional',site_id:'existing-home',site_name:'RH38',equipment_count:2}]};
  vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify({accounts:[account]}))));
  mocks.auth.login.mockImplementation(async()=>{const value={id:account.id,role:'prosumer'};mocks.auth.session=value;return value;});
  mount();fireEvent.click(screen.getByRole('button',{name:'View test accounts'}));
- fireEvent.click(await screen.findByRole('button',{name:/Existing home Demo Resident/}));
+ fireEvent.click(screen.getByRole('button',{name:'Consumers'}));
+ fireEvent.change(await screen.findByRole('textbox',{name:'Home code'}),{target:{value:'RH38'}});
+ fireEvent.click(screen.getByRole('button',{name:'Use home'}));
  expect(screen.getByRole('textbox',{name:'Email'})).toHaveValue(email);
  expect(screen.getByLabelText('Password',{exact:true})).toHaveValue(MOCK_USERS[email].password);
  expect(sessionStorage.getItem('console-community')).toBeNull();
