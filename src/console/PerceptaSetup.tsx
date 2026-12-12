@@ -50,7 +50,7 @@ function PerceptaWizard({target,equipmentId,siteId,communityId,onChange,onClose,
  const [tab,setTab]=useState(communityMode?'connections':startOnHouseData?'general':'channels'),[siteName,setSiteName]=useState(''),[rec,setRec]=useState(communityId||''),[owners,setOwners]=useState<Owner[]>([]),[ownerId,setOwner]=useState(startOnHouseData?siteId||'':'');
  const lastEquipment=useRef<string>('');
  const [profiles,setProfiles]=useState<Record<string,Profile|null>>({}),[sources,setSources]=useState<Source[]>([]);
- const [connections,setConnections]=useState<Connection[]>([]),[connectors,setConnectors]=useState<Connector[]>([]);
+ const [communityConnections,setConnections]=useState<Connection[]>([]),[connectors,setConnectors]=useState<Connector[]>([]);
  const [sourceEditor,setSourceEditor]=useState<Connection|null|undefined>(),[editing,setEditing]=useState<Channel|null|undefined>();
  const [initialMeasurement,setInitialMeasurement]=useState<string>();
  const [equipmentSourceEditing,setEquipmentSourceEditing]=useState(false);
@@ -79,8 +79,9 @@ function PerceptaWizard({target,equipmentId,siteId,communityId,onChange,onClose,
    ? {host_id: destination, image: selectedImage, recSharing: selectedImage === selectedHost?.percepta_collection_image}
    : target;
  const supportsRecSharing = !!selectedTarget?.recSharing && !!rec;
- const currentCalculations = selectedTarget?.recSharing ?? (nativeCollection || startOnHouseData);
+ const currentCalculations = !!replacement?.installedImage || (selectedTarget?.recSharing ?? (nativeCollection || startOnHouseData));
  const owner=owners.find(o=>o.id===ownerId),profile=profiles[ownerId]||null;
+ const connections=communityConnections.filter(c=>c.provider!=='icharging'||sourceForHouse(c,siteName,envKey,siteId));
  const source=owner?equipmentSource(owner,profile,sources,connections):null;
  const chosenSource=connections.find(c=>c.id===sourceConnection);
  const sourceProvider=chosenSource?.provider;
@@ -185,7 +186,7 @@ function PerceptaWizard({target,equipmentId,siteId,communityId,onChange,onClose,
   const connection=connections.find(v=>v.id===id);
   return connection?connectionName(connection):'Source missing';
  };
- const equipmentSources=connections.filter(c=>c.id===source?.connection_id||(c.settings?.shelly_format!=='gen1_3em'&&equipmentConnector(c.provider,profile?.asset_type)&&sourceForHouse(c,siteName,envKey)));
+ const equipmentSources=connections.filter(c=>c.id===source?.connection_id||(c.settings?.shelly_format!=='gen1_3em'&&equipmentConnector(c.provider,profile?.asset_type)&&sourceForHouse(c,siteName,envKey,siteId)));
  const selectedSource=connections.find(c=>c.id===source?.connection_id);
  const channelType=(c:Channel)=>{
    const type=c.collection?.parameter_type_id||c.name;
@@ -199,10 +200,11 @@ function PerceptaWizard({target,equipmentId,siteId,communityId,onChange,onClose,
    };
    return aliases[profile?.asset_type||'']?.[c.name]||c.name;
  };
- const availableMeasurements=equipmentMeasurements(profile?.asset_type)
-   .filter(kind=>!profile?.capabilities.some(c=>c.enabled&&c.capability_type==='sensor'&&channelType(c)===kind));
+ const availableMeasurements=equipmentMeasurements(profile?.asset_type,selectedSource?.provider)
+   .filter(kind=>(selectedSource?.provider==='icharging'&&['ev_charger','charger'].includes(profile?.asset_type||''))||!profile?.capabilities.some(c=>c.enabled&&c.capability_type==='sensor'&&channelType(c)===kind));
  const chooseEquipmentMeasurement=(kind:string)=>{
-   const templates=profile?.capabilities.filter(c=>!c.enabled&&c.capability_type==='sensor'&&channelType(c)===kind);
+   // A pending i-charging channel can belong to another plug on this charger.
+   const templates=selectedSource?.provider==='icharging'?[]:profile?.capabilities.filter(c=>!c.enabled&&c.capability_type==='sensor'&&channelType(c)===kind);
    const template=templates?.find(c=>c.collection?.parameter_type_id===kind)??templates?.[0];
    setActuatorEditor(false);
    setInitialMeasurement(kind);
@@ -251,6 +253,7 @@ function PerceptaWizard({target,equipmentId,siteId,communityId,onChange,onClose,
  {ready&&sourceEditor!==undefined?<PerceptaConnectionEditor
    key={sourceEditor?.id||'new'}
    communityId={rec}
+   siteId={siteId}
    connection={sourceEditor||undefined}
    forecast={tab==='general'&&siteId?{siteId,name:`Predictor forecasts · ${siteName}`,...route}:undefined}
    connectors={connectors.filter(c=>communityMode?isPriceSource(c.id):tab==='general'?c.id==='predictor':equipmentConnector(c.id,profile?.asset_type)||c.id===sourceEditor?.provider)}
@@ -300,7 +303,7 @@ function PerceptaWizard({target,equipmentId,siteId,communityId,onChange,onClose,
          <section aria-label="Calculated measurements">
            <div className="percepta-section-heading"><h3><Activity size={17}/>Calculated measurements</h3>{!currentCalculations&&<button className="btn" onClick={()=>{setMeasurementKind('calculated');setEditing(null);}}><Plus size={16}/>Add calculation</button>}</div>
            {currentCalculations?<dl className="percepta-derived-list">
-             <div><dt>Solar generation</dt><dd>Percepta adds the energy readings from equipment configured as solar PV.</dd></div>
+             <div><dt>Solar generation</dt><dd>Percepta combines readings from the configured solar panels. The unit is shown in each message.</dd></div>
              <div><dt>Base household consumption</dt><dd>Set each grid meter’s role in Equipment. Percepta messages shows the house balance using main meters, solar and batteries, with EV charging deducted.</dd></div>
            </dl>:houseChannels.some(c=>!isForecast(c))&&<div className="percepta-measurement-grid">{houseChannels.filter(c=>!isForecast(c)).map(c=>measurementCard(c))}</div>}
          </section>
