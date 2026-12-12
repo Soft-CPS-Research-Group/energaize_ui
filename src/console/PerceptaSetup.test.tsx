@@ -7,7 +7,7 @@ function setup(initialSetup=false,failLaunch=false,community=false,equipment=fal
  const channel={version:'a'.repeat(64),capability_id:'channel',name:'Total grid import',unit:'kWh',enabled:true,capability_type:'sensor',data_type:'float',collection:{parameter_type_id:'energy_in_total',role:'input',privacy:'private',necessary:true,source_binding:{connection_id:'connection',fetch_key:'meter',mapping_required:true}}};
  const total={...channel,capability_id:'total',name:'Community import',collection:{parameter_type_id:'energy_in_total',role:'community_output',privacy:'community',necessary:true}};
  const fetcher=vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{const url=String(input);let data:unknown={};
-  if(url.endsWith('/hosts'))data=[{id:'local',name:'Local collector',mode:'docker',allowed_images:['energaize/percepta:1'],...(planned?{percepta_collection_image:'energaize/percepta:1'}:{})}];
+  if(url.endsWith('/hosts'))data=[{id:'local',name:'Local collector',mode:'docker',allowed_images:['energaize/percepta:1','energaize/percepta:2'],...(planned?{percepta_collection_image:'energaize/percepta:1'}:{})}];
   else if(url.endsWith('/forecast-plan'))data={site_id:'site',lanes:[],ev_chargers:[]};
   else if(url.endsWith('/equipment-sources'))data=[];
   else if(url.endsWith('/equipment/asset/source'))data={asset_id:'asset',...JSON.parse(String(init?.body))};
@@ -29,7 +29,7 @@ function setup(initialSetup=false,failLaunch=false,community=false,equipment=fal
   return new Response(JSON.stringify(data));
  });
  vi.stubGlobal('fetch',fetcher);
- render(<PerceptaSetup {...(community?{communityId:'rec'}:{siteId:'site'})} equipmentId={equipment?'asset':undefined} configured configurationOnly={configurationOnly} initialSetup={initialSetup} launchPlan={planned?{hostId:'local',revision:'revision',...(planned==='house'?{resolveRevision:async()=> 'reviewed-revision',deployActionLabel,services:[{name:'Percepta',destination:'Local collector'},{name:'Primary inference',destination:'Local collector'},{name:'Secondary inference',destination:'Cloud'},{name:'Fail-safe supervisor',destination:'Local collector'}]}:{replace:{instanceId:'instance',containerId:'a'.repeat(64)}})}:undefined} target={currentCollector?{host_id:'local',image:'energaize/percepta:1',recSharing:true}:undefined} onChange={vi.fn()}/>);
+ render(<PerceptaSetup {...(community?{communityId:'rec'}:{siteId:'site'})} equipmentId={equipment?'asset':undefined} configured configurationOnly={configurationOnly} initialSetup={initialSetup} launchPlan={planned?{hostId:'local',revision:'revision',...(planned==='house'?{resolveRevision:async()=> 'reviewed-revision',deployActionLabel,services:[{name:'Percepta',destination:'Local collector'},{name:'Primary inference',destination:'Local collector'},{name:'Secondary inference',destination:'Cloud'},{name:'Fail-safe supervisor',destination:'Local collector'}]}:{replace:{instanceId:'instance',containerId:'a'.repeat(64),installedImage:'energaize/percepta:2'}})}:undefined} target={currentCollector?{host_id:'local',image:'energaize/percepta:1',recSharing:true}:undefined} onChange={vi.fn()}/>);
  return fetcher;
 }
 async function openEquipment(){fireEvent.click(screen.getByRole('button',{name:'Edit configuration'}));await screen.findByRole('button',{name:/Grid meter/});}
@@ -92,7 +92,9 @@ it('asks for a second confirmation before submitting a replacement',async()=>{
  fireEvent.click(screen.getByRole('button',{name:'Confirm replacement'}));
  await waitFor(()=>expect(fetcher.mock.calls.some(([url])=>String(url).endsWith('/launch'))).toBe(true));
  const launch=fetcher.mock.calls.find(([url])=>String(url).endsWith('/launch'));
- expect(JSON.parse(String(launch?.[1]?.body))).toMatchObject({draft_revision:'revision',replace_instance_id:'instance',replace_container_id:'a'.repeat(64)});
+ expect(JSON.parse(String(launch?.[1]?.body))).toMatchObject({image:'energaize/percepta:2',draft_revision:'revision',replace_instance_id:'instance',replace_container_id:'a'.repeat(64)});
+ const preview=fetcher.mock.calls.find(([url])=>String(url).includes('/preview?'));
+ expect(new URL(String(preview?.[0]),'http://localhost').searchParams.get('image')).toBe('energaize/percepta:2');
 });
 it.each([[undefined, 'Deploy house'], ['Fazer deployment', 'Fazer deployment']])('deploys the reviewed house plan with one Percepta request (%s)', async (actionLabel, expectedLabel) => {
  const fetcher=setup(true,false,false,false,false,false,false,'house',actionLabel);

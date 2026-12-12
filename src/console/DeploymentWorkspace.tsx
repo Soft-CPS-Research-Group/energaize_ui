@@ -640,6 +640,7 @@ function SiteDeployment({
           ? {
               instanceId: collector.instance_id,
               containerId: collector.container_id,
+              installedImage: host.id === collector.destination_id ? collector.image : undefined,
               from:
                 host.id !== collector.destination_id
                   ? map.destinations.find(

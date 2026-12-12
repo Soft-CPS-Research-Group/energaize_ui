@@ -12,7 +12,8 @@ export function forecastRoute(houseId: string) {
  return {exchange: `pred.${houseId}`, routing_key: `q.pred.${houseId}`};
 }
 
-export function sourceForHouse(connection: Connection, siteName: string, environmentKey: string) {
+export function sourceForHouse(connection: Connection, siteName: string, environmentKey: string, siteId?: string) {
+ if (connection.provider === 'icharging') return !!siteId && connection.site_id === siteId;
  const house = houseNumber(environmentKey) || houseNumber(siteName);
  const sourceHouse = ['pulsecharge','predictor'].includes(connection.provider)
    ? houseNumber(connection.settings?.exchange || '') || houseNumber(connection.settings?.routing_key || '')
@@ -27,9 +28,20 @@ export function sourceLabel(connection: Connection, duplicateProvider = false) {
  return connection.name;
 }
 
+export function chargingMeasurements(assetType?: string) {
+ switch (assetType) {
+   case 'ev_charger': case 'charger': return ['power_in_total','electric_vehicle'];
+   case 'pv': case 'pv_panel': case 'pv_system': case 'solar_pv': case 'solar_panel': return ['power_out_total'];
+   case 'battery': case 'storage': return ['state_of_charge'];
+   case 'grid_meter': case 'meter': return ['power_in_total','power_in_l1','power_in_l2','power_in_l3'];
+   default: return [];
+ }
+}
+
 export function equipmentConnector(provider: string, assetType?: string) {
  if (isPriceSource(provider) || provider === 'predictor') return false;
  if (!assetType) return true;
+ if (provider === 'icharging') return chargingMeasurements(assetType).length > 0;
  if (provider === 'cleanwatts_2') return assetType === 'grid_meter';
  if (provider === 'pulsecharge') return ['ev','electric_vehicle'].includes(assetType);
  if (provider === 'cleanwatts') return ['grid_meter','pv_panel','pv_system','solar_pv','solar_panel','battery','ev_charger'].includes(assetType);
