@@ -31,11 +31,11 @@ it('saves the installation exchange, site and selected broker port',async()=>{
  });
 });
 
-function editor(assetType='ev_charger'){
+function editor(assetType='ev_charger',frequency=60){
  const save=vi.fn();
  render(<><PerceptaMeasurementEditor formId="measure" owner={{id:'asset',scope:'assets',name:'Equipment'}}
     profile={{profile_id:'profile',asset_type:assetType,capabilities:[]}} source={{connection_id:'ic',asset_id:'asset',device_id:null}}
-    connections={[connection,{id:'cw',provider:'cleanwatts',name:'Cleanwatts'}]} frequency={60} vehicles={[]}
+    connections={[connection,{id:'cw',provider:'cleanwatts',name:'Cleanwatts'}]} frequency={frequency} vehicles={[]}
     onSelectEquipmentMeasurement={vi.fn()} onSave={save} busy={false}/><button form="measure">Save</button></>);
  return save;
 }
@@ -48,9 +48,9 @@ it('uses native kW for each plug and a session identifier for the vehicle',()=>{
  expect(save).not.toHaveBeenCalled();
  fireEvent.change(screen.getByLabelText(/Connector identifier/),{target:{value:'ABC_2'}});
  fireEvent.click(submit);
- expect(save.mock.calls[0][0]).toMatchObject({name:'ABC_2_power_in_total',unit:'kW',external_device_id:'ABC_2',source:'icharging',collection:{
+ expect(save.mock.calls[0][0]).toMatchObject({name:'ABC_2_power_in_total',unit:'kW',external_device_id:'ABC_2',source:'icharging',sampling_interval_seconds:60,collection:{
    parameter_type_id:'power_in_total',source_binding:{match_key:'ABC_2',source_measurement_unit:'kW'},
-   temporal_behavior:{periodicity:{value:15,unit:'seconds'},cumulative:false,aggregation_operation:'mean',fill_operation:'none'},
+   temporal_behavior:{periodicity:{value:60,unit:'seconds'},cumulative:false,aggregation_operation:'mean',fill_operation:'none'},
  }});
  fireEvent.change(screen.getByLabelText('Measurement'),{target:{value:'electric_vehicle'}});
  expect(screen.queryByLabelText('Linked vehicle')).not.toBeInTheDocument();
@@ -62,9 +62,9 @@ it('uses native kW for each plug and a session identifier for the vehicle',()=>{
 });
 
 it('uses the PV observation and resets units on an adapter change',()=>{
- const save=editor('pv_system');
+ const save=editor('pv_system',15);
  fireEvent.click(screen.getByText('Save'));
- expect(save.mock.calls[0][0]).toMatchObject({unit:'kW',collection:{parameter_type_id:'power_out_total',source_binding:{match_key:'pv.production'}}});
+ expect(save.mock.calls[0][0]).toMatchObject({unit:'kW',sampling_interval_seconds:15,collection:{temporal_behavior:{periodicity:{value:15,unit:'seconds'}},parameter_type_id:'power_out_total',source_binding:{match_key:'pv.production'}}});
  fireEvent.change(screen.getByLabelText('Measurement adapter'),{target:{value:'cw'}});
  expect(screen.getByLabelText('Percepta output unit')).toHaveValue('kWh');
  fireEvent.change(screen.getByLabelText('Measurement adapter'),{target:{value:'ic'}});

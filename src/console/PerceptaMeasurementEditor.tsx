@@ -13,7 +13,8 @@ export const equipmentMeasurements=(assetType?:string,provider?:string)=>
 const chargingUnit=(parameter:string)=>parameter==='electric_vehicle'?'1':parameter==='state_of_charge'?'%':'kW';
 const chargingField=(parameter:string)=>parameter==='power_out_total'?'pv.production':parameter==='state_of_charge'?'battery.soc':undefined;
 
-function chargingInput(parameter:string,connectionId:string):Contract {
+// The native launcher requests one observation per site collection period.
+function chargingInput(parameter:string,connectionId:string,frequency:number):Contract {
  const vehicle=parameter==='electric_vehicle';
  return {
    parameter_type_id:parameter,role:'input',necessary:false,privacy:'private',
@@ -22,7 +23,7 @@ function chargingInput(parameter:string,connectionId:string):Contract {
      ...(!vehicle?{source_measurement_unit:parameter==='state_of_charge'?'%' as const:'kW' as const}:{}),
    },
    ...(!vehicle?{temporal_behavior:{
-     cumulative:false,periodicity:{value:15,unit:'seconds'},
+     cumulative:false,periodicity:{value:frequency,unit:'seconds'},
      aggregation_operation:parameter==='state_of_charge'?'last':'mean',fill_operation:'none',
    }}:{}),
  };
@@ -62,7 +63,7 @@ export function PerceptaMeasurementEditor({formId,channel,initialMeasurement,equ
   const provider=selected?.provider;
   const legacyGen1=selected?.settings?.shelly_format==='gen1_3em';
   const id=selected?.id||'';
-  if(provider==='icharging'&&owner.scope==='assets')return chargingInput(parameter,id);
+  if(provider==='icharging'&&owner.scope==='assets')return chargingInput(parameter,id,frequency);
   const device=source?.connection_id===id ? source?.device_id : undefined;
   if(parameter==='price'||parameter==='energy_price')return {
     parameter_type_id: parameter, role: 'input', necessary: true, privacy: 'community',
@@ -155,7 +156,7 @@ export function PerceptaMeasurementEditor({formId,channel,initialMeasurement,equ
      ? binding?.match_key+'_'+contract.parameter_type_id : name;
    onSave({name:channelName,unit,data_type:dataType,enabled:enabled&&!unsupportedShelly,collection,capability_type:contract.role==='actuator'?'actuator':'sensor',
     ...(cleanwattsTag?{source:'cleanwatts',tag:cleanwattsTag}:{}),
-    ...(chargingSource?{source:'icharging',external_device_id:binding?.match_key,sampling_interval_seconds:15}:{}),
+    ...(chargingSource?{source:'icharging',external_device_id:binding?.match_key,sampling_interval_seconds:frequency}:{}),
     ...(!channel?{source_kind:contract.role.includes('output')?'derived':'physical'}:{}),
    });}} className="percepta-channel-editor">
   <h4>{channel?.enabled?'Edit measurement':'Add measurement'}</h4><fieldset className="percepta-wizard-content" disabled={busy}><div className="percepta-fields">
