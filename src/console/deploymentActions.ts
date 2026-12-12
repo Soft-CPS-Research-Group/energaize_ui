@@ -1,4 +1,5 @@
 import {
+  reviewedCollectorImage,
   runtimeRequest,
   runtimeRequestId,
   type RuntimeHost,
@@ -68,7 +69,7 @@ export async function applyCollector(
     );
   const hosts = await runtimeRequest<RuntimeHost[]>("/api/runtime/hosts");
   const host = hosts.find((h) => h.id === draft.percepta_host_id);
-  const image = host?.percepta_collection_image;
+  const image = reviewedCollectorImage(host, active.destination_id === host?.id ? active.image : undefined);
   if (!host || !image || !draft.revision)
     throw Error("The destination needs an approved collector image.");
   const base = `/api/runtime/percepta/sites/${site}`;

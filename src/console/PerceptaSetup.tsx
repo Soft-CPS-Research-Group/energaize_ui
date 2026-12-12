@@ -1,7 +1,7 @@
 import {HouseForecastPlan} from "./HouseForecastPlan";
 import {useEffect,useRef,useState,useId} from 'react';
 import {Settings2,Pencil,X,ArrowLeft,ChevronRight,PlugZap,Plus,Activity,SlidersHorizontal,Users} from 'lucide-react';
-import {runtimeRequest as runtime,runtimeRequestId,type RuntimeSnapshot,type RuntimeHost,type RuntimeOperation} from '../api/runtimeApi';
+import {reviewedCollectorImage,runtimeRequest as runtime,runtimeRequestId,type RuntimeSnapshot,type RuntimeHost,type RuntimeOperation} from '../api/runtimeApi';
 import {EVChargingLoader} from '../components/ui/EVChargingLoader';
 import type {CommunitySite} from '../data/communityDomain';
 import {siteHouseId} from '../pages/ai/predictor/workspaceScope';
@@ -26,7 +26,7 @@ export type PerceptaLaunchPlan = {
   revision: string;
   resolveRevision?: () => Promise<string>;
   deployActionLabel?: string;
-  replace?: { instanceId: string; containerId: string; from?: string };
+  replace?: { instanceId: string; containerId: string; installedImage?: string | null; from?: string };
   services?: {name: string; destination?: string}[];
 };
 type Props={target?:CollectionTarget;equipmentId?:string;siteId?:string;communityId?:string;onChange:()=>void;configured?:boolean;compact?:boolean;initialSetup?:boolean;configurationOnly?:boolean;open?:boolean;onOpenChange?:(open:boolean)=>void;hideTrigger?:boolean;startOnHouseData?:boolean;launchPlan?:PerceptaLaunchPlan;nativeCollection?:boolean;onLaunched?:()=>void;navigate?:(path:string)=>void};
@@ -72,7 +72,9 @@ function PerceptaWizard({target,equipmentId,siteId,communityId,onChange,onClose,
  const selectedHost = destinations.find(host => host.id === destination);
  const replacement = launchPlan?.replace;
  const sourceMachine = replacement?.from;
- const selectedImage = destinationImage(selectedHost);
+ const selectedImage = launchPlan
+   ? reviewedCollectorImage(selectedHost, replacement?.installedImage)
+   : destinationImage(selectedHost);
  const selectedTarget = initialSetup && selectedImage
    ? {host_id: destination, image: selectedImage, recSharing: selectedImage === selectedHost?.percepta_collection_image}
    : target;
@@ -133,7 +135,7 @@ function PerceptaWizard({target,equipmentId,siteId,communityId,onChange,onClose,
  });
  const saveMeasurement=(body:unknown)=>void run(async()=>{if(conflict)return;if(owner?.scope==='recs'&&!communityMode)throw Error('Community data is edited from community Inventory only.');await api(`/community-api/api/${owner!.scope}/${owner!.id}/signals${editing?'/'+editing.capability_id:''}`,editing?.version?{...(body as object),expected_version:editing.version}:body,editing?'PUT':'POST');await reloadProfile(owner!);setEditing(undefined);setInitialMeasurement(undefined);changed();setNotice(actuatorEditor?'Actuator definition saved. No command was sent.':communityMode?'Shared measurement saved. Houses use this definition when their configuration is applied.':'Measurement saved.');});
  const startCollection=()=>void run(async()=>{
-  if(configurationOnly||!snapshot)return;const host=destinations.find(h=>h.id===destination),image=destinationImage(host);if(!host||!image)throw Error('Choose a deployment destination.');launchRequest.current??=runtimeRequestId();setLaunchPending(true);
+  if(configurationOnly||!snapshot)return;const host=selectedHost,image=selectedImage;if(!host||!image)throw Error('Choose a deployment destination.');launchRequest.current??=runtimeRequestId();setLaunchPending(true);
   try{const result=await runtime<{instance_id:string;operation:RuntimeOperation}>(`/api/runtime/percepta/sites/${siteId}/launch`,{method:'POST',body:JSON.stringify({request_id:launchRequest.current,version:snapshot.version,host_id:host.id,image,...(launchPlan?{draft_revision:reviewedRevision.current!}:{}),...(replacement?{replace_instance_id:replacement.instanceId,replace_container_id:replacement.containerId}:{})})});let operation=result.operation;
    for(let attempt=0;['pending','running'].includes(operation.status)&&attempt<45;attempt++){await new Promise(resolve=>setTimeout(resolve,1000));operation=await runtime<RuntimeOperation>('/api/runtime/operations/'+operation.id);}
    if(operation.status==='failed'){launchRequest.current=null;throw Error(operation.error||(launchPlan?.services?'The house deployment failed.':'Collection could not start.'));}if(operation.status!=='succeeded')throw Error(launchPlan?.services ? 'Deployment has not been confirmed yet. Check the existing operation before retrying.' : 'Start has not been confirmed yet. Check the existing operation before retrying.');onChange();onClose();onLaunched?.();
@@ -380,6 +382,7 @@ function PerceptaWizard({target,equipmentId,siteId,communityId,onChange,onClose,
  <form id="percepta-review-form" className="percepta-review-settings" onSubmit={event => {
    event.preventDefault();
    void run(async () => {
+     if (launchPlan && !selectedImage) throw Error('The destination needs an approved image for this collector.');
      await runtime(`/api/runtime/percepta/sites/${siteId}`, {
        method: 'PUT',
        body: JSON.stringify({
