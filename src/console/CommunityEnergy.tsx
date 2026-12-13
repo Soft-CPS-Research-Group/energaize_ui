@@ -35,6 +35,7 @@ interface SensorEvidence {
   expected_slots: number;
   received: boolean;
   filled: boolean;
+  recovery_status?: 'redistributed_energy' | 'unresolved_energy' | null;
 }
 
 export interface CommunityEnergySeries {
@@ -106,7 +107,7 @@ const channelSeries = [
   { id: 'incomplete', title: 'Incomplete channels', color: '#bd8b30', unit: 'count' },
   { id: 'missing', title: 'Missing channels', color: '#bd6459', unit: 'count' },
 ];
-const sensorStatus = { incomplete: 'Incomplete', missing: 'Missing', unverified: 'Unverified' };
+const sensorStatus = { incomplete: 'Incomplete', missing: 'Missing', unverified: 'Unverified', unresolved: 'Needs review' };
 type SensorStatus = keyof typeof sensorStatus;
 
 type SensorSource = {
@@ -130,7 +131,8 @@ export function communitySensorPoints(responses: SensorReportingSeries[], siteNa
       name: metricTitle || source.channel_name || 'Energy measurement',
     });
   }
-  if (!eligible.size) return { points: [], hasUnverifiedIntervals: false };
+  const reviewSites = new Set<string>();
+  if (!eligible.size) return { points: [], hasUnverifiedIntervals: false, reviewSites: [] };
   const byTimestamp = new Map<string, Map<string, SensorEvidence | 'complete' | 'missing'>>();
   for (const { points, sources } of responses) {
     const mapped = sources.flatMap(source => source.status === 'linked' && source.channel_id ? [source.channel_id] : []);
@@ -154,8 +156,12 @@ export function communitySensorPoints(responses: SensorReportingSeries[], siteNa
   const points: SensorPoint[] = [...byTimestamp].map(([timestamp, interval]) => {
     const issues = sources.flatMap((source): SensorIssue[] => {
       const entry = interval.get(source.id);
-      if (entry === 'complete' || (entry && entry !== 'missing' && entry.complete_slots === entry.expected_slots)) return [];
-      const evidence = entry && entry !== 'missing' ? entry : undefined;
+      const evidence = typeof entry === 'object' ? entry : undefined;
+      if (evidence?.recovery_status === 'unresolved_energy') {
+        reviewSites.add(source.site);
+        return [{ ...source, status: 'unresolved', evidence }];
+      }
+      if (entry === 'complete' || (evidence && evidence.complete_slots === evidence.expected_slots)) return [];
       const status = !entry ? 'unverified' : evidence?.received ? 'incomplete' : 'missing';
       if (status === 'unverified') hasUnverifiedIntervals = true;
       return [{ ...source, status, evidence }];
@@ -166,14 +172,14 @@ export function communitySensorPoints(responses: SensorReportingSeries[], siteNa
       issues, monitoredChannels: eligible.size,
     };
   });
-  return { points, hasUnverifiedIntervals };
+  return { points, hasUnverifiedIntervals, reviewSites: [...reviewSites].sort() };
 }
 
 function withSensorIncidents(point: SensorPoint): MeasurementPoint[] {
   return [point, ...['incomplete', 'missing'].map(status => ({
     id: status + ':' + point.timestamp, timestamp: point.timestamp, channelId: status,
     value: point.issues.some(issue => issue.status === 'unverified') && !point.issues.some(issue => issue.status === status)
-      ? null : point.issues.filter(issue => issue.status === status).length,
+      ? null : point.issues.filter(issue => issue.status === status || (status === 'incomplete' && issue.status === 'unresolved')).length,
   }))];
 }
 
@@ -213,6 +219,7 @@ function useCommunityMeasurements(communityId: string, sensors: boolean, read: t
       if (!available.length) throw new Error(errors.join(' · '));
       if (errors.length) errors.unshift('Counts cover available sources only.');
       const reporting = communitySensorPoints(available, siteNames);
+      if (reporting.reviewSites.length) errors.push(`Unusual energy readings at ${reporting.reviewSites.join(', ')} could not be recovered automatically. Select an interval for details.`);
       if (reporting.hasUnverifiedIntervals) errors.push('Some channels could not be verified. The line counts only channels with complete readings.');
       points = reporting.points.flatMap(withSensorIncidents);
     } else {
@@ -272,7 +279,9 @@ function renderSensorDetail({ points, bucket_seconds }: MeasurementSeries, times
         <strong data-status={sensor.status}>{sensorStatus[sensor.status]}</strong>
         {sensor.status === 'incomplete' && sensor.evidence && <small>{sensor.evidence.complete_slots} of {sensor.evidence.expected_slots} complete readings</small>}
         {sensor.status === 'missing' && <small>No measured readings</small>}
-        {sensor.evidence?.filled && <small>Values filled by Percepta</small>}
+        {sensor.status === 'unresolved' && <small>Energy spike excluded from datasets pending review</small>}
+        {sensor.evidence?.recovery_status === 'redistributed_energy' && <small>Energy estimated across a gap in readings</small>}
+        {sensor.evidence?.filled && !sensor.evidence.recovery_status && <small>Values filled by Percepta</small>}
       </div>
     </li>)}</ul>}
   </section>;

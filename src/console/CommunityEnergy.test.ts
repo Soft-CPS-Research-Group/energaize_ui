@@ -59,6 +59,24 @@ describe('Community energy', () => {
     });
   });
 
+  it('flags only unsolved spikes, once per site even when all readings arrived', () => {
+    const result = communitySensorPoints([{
+      sources: [
+        { site_id: 'a', channel_id: 'grid', status: 'linked', site_name: 'RH01' },
+        { site_id: 'b', channel_id: 'solar', status: 'linked', site_name: 'RH31' },
+      ],
+      points: ['10:15', '10:30'].map(time => ({
+        timestamp: '2026-12-13T' + time + ':00Z',
+        sensor_issues: [
+          { channel_id: 'grid', complete_slots: 15, expected_slots: 15, received: true, filled: false, recovery_status: 'unresolved_energy' as const },
+          { channel_id: 'solar', complete_slots: 0, expected_slots: 15, received: false, filled: true, recovery_status: 'redistributed_energy' as const },
+        ],
+      })),
+    }]);
+    expect(result.reviewSites).toEqual(['RH01']);
+    expect(result.points[0].issues.find(issue => issue.id === 'grid')?.status).toBe('unresolved');
+  });
+
   it('shows unverified for older responses when the API cannot classify an issue', () => {
     const result = communitySensorPoints([{
       sources: [{ site_id: 'a', asset_id: 'a-meter', channel_id: 'meter', status: 'linked' }],
