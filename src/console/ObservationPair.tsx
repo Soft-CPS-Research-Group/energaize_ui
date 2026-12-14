@@ -15,6 +15,7 @@ type Response = Pair | { available: false };
 const names: Record<string, string> = {
   without_flex: "Boavista · without flexibility",
   with_flex: "Boavista · with flexibility",
+  connected_minimum_v1: "Boavista · connected vehicles",
   without_virtual_battery: "São Mamede · without virtual battery",
   breaker_only: "São Mamede · breaker only",
   self_consumption: "Self-consumption",
@@ -202,7 +203,7 @@ export function ObservationSettings({
         >
           {role === "shadow" && <option value="">Off</option>}
           {pair.choices
-            .filter((name) => role === "primary" || name !== pair.primary)
+            .filter((name) => role === "primary" ? name !== "connected_minimum_v1" : name !== pair.primary)
             .map((name) => (
               <option key={name} value={name}>
                 {label(name)}

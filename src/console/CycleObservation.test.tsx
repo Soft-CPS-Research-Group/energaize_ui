@@ -13,6 +13,20 @@ const route: ObservationRoute = {
 };
 const base = {physical_ready: false, sent: false};
 
+it("separates standby limits from occupied demand and warns on arrivals", () => {
+  const budget = {connected_kw: 18.3, standby_kw: 30.4, phase_kw: {L1: 18.3, L2: 0, L3: 0}, starts_over_limit: 4};
+  const observation = {...route,
+    shadow: {state: "proposed", instance: "connected_minimum_v1", occupied_budget: budget},
+    charger_comparison: {state: "snapshot", primary_budget: {...budget, connected_kw: 9.2}},
+  };
+  const view = render(<CycleObservation timestamp={timestamp} route={observation}/>);
+  expect(screen.getByText("18.3 kW connected")).toBeVisible();
+  expect(screen.getByText("9.2 kW connected")).toBeVisible();
+  expect(screen.getByText("Arrival risk")).toBeVisible();
+  view.rerender(<CycleObservation timestamp={timestamp} route={{...observation, input_quality: {hold: true, codes:["simultaneous_session_loss"]}}}/>);
+  expect(screen.queryByText("18.3 kW connected")).toBeNull();
+});
+
 it("keeps a passed allocation separate from its unsafe transition", () => {
   const handoff = {...base, state: "hold_transition", transition: {
     state: "needs_reduction_confirmation", upper_total_kw: 56.5, upper_phase_kw: {L1: 20.067, L2: 17}

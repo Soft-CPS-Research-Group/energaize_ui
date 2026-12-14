@@ -1,5 +1,7 @@
 type Limit = { equipment_id: string; channel_id?: string; unit: string; value: number };
-type Lane = { state: string; instance?: string; allocation_kw?: number; proposal?: Limit[] };
+type Budget = { connected_kw: number; standby_kw: number; phase_kw: Record<string, number>; starts_over_limit: number };
+type NextReading = { draw_above_offer_kw: number; previous_over_limit: boolean; increases_first_over_limit: boolean };
+type Lane = { state: string; instance?: string; allocation_kw?: number; proposal?: Limit[]; occupied_budget?: Budget };
 export type ObservationRoute = {
   timestamp: string;
   mode: string;
@@ -9,6 +11,7 @@ export type ObservationRoute = {
   physical_validation?: boolean;
   actions?: unknown[];
   input_issue?: string;
+  charger_comparison?: { state: string; primary_budget?: Budget; primary?: NextReading; shadow?: NextReading };
   projection?: { basis?: string; soc: number } | null;
   forecast?: { published: string; target: string; net_kw: number } | null;
   native_minute?: { measured_kw: number; outlets: number; occupied: number; solar_kw: number; observed_at?: string } | null;
@@ -32,6 +35,7 @@ const models: Record<string, string> = {
   peak_shaving: "Peak shaving at 80%",
   icharging_boavista_without_flex_60s: "Boavista · without flexibility",
   icharging_boavista_with_flex_60s: "Boavista · with flexibility",
+  connected_minimum_v1: "Boavista · connected vehicles",
   icharging_sao_mamede_without_virtual_battery_60s: "São Mamede · without virtual battery",
   icharging_sao_mamede_breaker_only_60s: "São Mamede · breaker only",
 };
@@ -177,6 +181,10 @@ export function CycleObservation({route, timestamp, inspect}: {
   const elapsed = route.timing?.elapsed_ms;
   const budget = route.review_window?.budget_ms;
   const observed = clockTime(sample?.observed_at);
+  const comparison = route.charger_comparison;
+  const connected = shadow.instance === "connected_minimum_v1" && shadow.occupied_budget;
+  const comparable = connected && !route.input_quality?.hold && comparison?.primary_budget;
+  const risk = comparable && connected ? connected.starts_over_limit : 0;
   if (inspect) return <div className="charging-observation-strip">
     <strong>Charger observation</strong>
     <time dateTime={timestamp}>{new Date(timestamp).toLocaleTimeString("en-GB")}</time>
@@ -192,9 +200,11 @@ export function CycleObservation({route, timestamp, inspect}: {
     <p>{measured}{sample && <> across {sample.outlets} outlets · {sample.occupied} in use · {power(sample.solar_kw)} solar</>}</p>
     {observed && <p>Source reading at {observed}</p>}
     <dl>
-      {([["Primary",primary],["Shadow",shadow]] as const).map(([label,lane]) =>
+      {([["Primary",primary,comparison?.primary_budget],["Shadow",shadow,shadow.occupied_budget]] as const).map(([label,lane,budget]) =>
         <div key={label}><dt>{label}{lane.instance && <small>{models[lane.instance] ?? lane.instance}</small>}</dt>
-          <dd>{allocation(lane)}</dd></div>)}
+          <dd>{comparable && budget ? <>{power(budget.connected_kw)} connected
+            <small>{power(budget.standby_kw)} standby</small></> :
+            connected ? "Comparison unavailable" : allocation(lane)}</dd></div>)}
       <div><dt>Fail-safe<small>{route.selected === "primary" ? "Primary proposal only" : "No proposal selected"}</small></dt>
         <dd>{result}</dd></div>
       {rehearsal && <div><dt>Simulated return
@@ -205,7 +215,16 @@ export function CycleObservation({route, timestamp, inspect}: {
       Applying increases first could allocate {power(change.upper_total_kw)} in total
       and up to {power(Math.max(...Object.values(change.upper_phase_kw)))} on one phase.
     </p>}
-    <p>Proposals include standby limits. The check covers charger allocations only. Building protection remains unverified.</p>
+    {comparable && connected && <>
+      <p>Shadow by phase · {Object.entries(connected.phase_kw).map(([phase,value]) => phase + " " + power(value)).join(" · ")}</p>
+      {risk > 0 && <p><strong>Arrival risk</strong> · A car starting on {risk === 1 ? "one idle outlet" : "any of " + risk + " idle outlets"} could exceed a limit before the next cycle.</p>}
+      {comparison?.state === "compared" && comparison.primary && comparison.shadow && <>
+        <p>Measured draw above previous offers · Primary {power(comparison.primary.draw_above_offer_kw)} · Shadow {power(comparison.shadow.draw_above_offer_kw)}</p>
+        {comparison.shadow.previous_over_limit && <p>Previous shadow limits exceed the budget for the current connections.</p>}
+        {comparison.shadow.increases_first_over_limit && <p>Applying shadow increases first could exceed a limit.</p>}
+      </>}
+    </>}
+    <p>{connected ? "Only the primary reserves standby power. The shadow keeps idle outlets at minimum." : "Proposals include standby limits."} The check covers charger allocations only. Building protection remains unverified.</p>
     {ids.length > 0 && <details>
       <summary>Limits by outlet ({ids.length})</summary>
       <div className="charging-limit-table"><table aria-label="Limits by outlet">

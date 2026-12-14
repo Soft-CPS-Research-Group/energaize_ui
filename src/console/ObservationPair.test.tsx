@@ -15,6 +15,17 @@ const pair = {
   restrictions: [],
 };
 afterEach(() => vi.resetAllMocks());
+
+it("offers the connected-only candidate on the shadow lane only", async () => {
+  const candidate = "connected_minimum_v1";
+  call.mockResolvedValue({...pair, choices: [...pair.choices, candidate], shadow: candidate});
+  const view = render(<Editor kind="controller" />);
+  expect(await screen.findByLabelText("Algorithm")).toHaveValue("without_flex");
+  expect(screen.queryByRole("option", {name: /connected vehicles/})).toBeNull();
+  view.rerender(<Editor kind="controller_secondary" />);
+  expect(await screen.findByLabelText("Shadow algorithm")).toHaveValue(candidate);
+  expect(screen.getByRole("option", {name: /connected vehicles/})).toBeInTheDocument();
+});
 const saved = vi.fn();
 function Editor({ kind }: { kind: "controller" | "controller_secondary" }) {
   const observation = useObservationPair("hq");
