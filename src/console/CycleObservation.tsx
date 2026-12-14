@@ -11,7 +11,13 @@ export type ObservationRoute = {
   input_issue?: string;
   projection?: { basis?: string; soc: number } | null;
   forecast?: { published: string; target: string; net_kw: number } | null;
-  native_minute?: { measured_kw: number; outlets: number; occupied: number; solar_kw: number } | null;
+  native_minute?: { measured_kw: number; outlets: number; occupied: number; solar_kw: number; observed_at?: string } | null;
+  input_quality?: { hold: boolean; codes: string[]; lost?: number; matched_minute?: string };
+  review_window?: { state: string; budget_ms?: number };
+  handoff_rehearsal?: {
+    state: string; physical_ready: boolean; sent: boolean;
+    transition?: { state: string; upper_total_kw: number; upper_phase_kw: Record<string, number> };
+  };
   timing?: { source: string; elapsed_ms: number };
   primary: Lane;
   shadow: Lane;
@@ -55,13 +61,41 @@ function limit(rows: Limit[] | undefined, id: string) {
   return power(rows?.find(row => row.equipment_id === id && row.unit === 'kW')?.value);
 }
 
+const clockTime = (at?: string) => at && Number.isFinite(Date.parse(at))
+  ? new Date(at).toLocaleTimeString("en-GB") : undefined;
+
+function rehearsalStatus(route: ObservationRoute) {
+  const handoff = route.handoff_rehearsal;
+  const quality = route.input_quality;
+  if (!handoff || handoff.sent !== false || handoff.physical_ready !== false) return;
+  if (quality?.codes.includes("simultaneous_session_loss")) {
+    return `All sessions disappeared${quality.lost ? " (" + quality.lost + ")" : ""}`;
+  }
+  if (quality?.codes.includes("possible_repeated_sample")) {
+    const time = clockTime(quality.matched_minute);
+    return "Possible repeated reading" + (time ? " from " + time : "");
+  }
+  if (handoff.state === "expired") return "Decision arrived too late";
+  if (handoff.state === "hold_transition") return "Confirm reductions before increases";
+  if (handoff.state === "missing_previous_limits") return "Previous limits unavailable";
+  if (handoff.state === "invalid_binding") return "Response could not be verified";
+  if (handoff.state === "archive_only") return "Archive only";
+  if (handoff.state === "no_reviewed_proposal") return "No reviewed proposal";
+  if (quality?.hold || handoff.state === "hold_inputs") return "Check input readings";
+  if (handoff.state === "simulated" && route.review_window?.state === "within_window" &&
+      route.fail_safe.verified && route.selected === "primary") return "Response simulated";
+  return "Unverified";
+}
+
 export function isCycleObservation(route: ObservationRoute | undefined, timestamp: string): route is ObservationRoute {
   return !!route && (route.allocation_only === true || route.projection !== undefined) &&
     !!route.primary && !!route.shadow && !!route.fail_safe && route.mode === "observe" &&
     (route.actions === undefined || (Array.isArray(route.actions) && !route.actions.length)) &&
     route.fail_safe.dispatch_authorized !== true &&
     route.dispatched === false && route.dispatch_authorized === false &&
-    route.physical_validation === false && Date.parse(route.timestamp) === Date.parse(timestamp);
+    route.physical_validation === false && (!route.handoff_rehearsal ||
+      (route.handoff_rehearsal.sent === false && route.handoff_rehearsal.physical_ready === false)) &&
+    Date.parse(route.timestamp) === Date.parse(timestamp);
 }
 
 function batteryIssue(code?: string) {
@@ -138,10 +172,16 @@ export function CycleObservation({route, timestamp, inspect}: {
   const ids = [...new Set([...(primary.proposal ?? []), ...(shadow.proposal ?? [])].map(row => row.equipment_id))].sort();
   const measured = sample ? power(sample.measured_kw) + " measured" : "No complete readings at decision time";
   const result = evaluation(route);
+  const rehearsal = rehearsalStatus(route);
+  const change = route.handoff_rehearsal?.transition;
+  const elapsed = route.timing?.elapsed_ms;
+  const budget = route.review_window?.budget_ms;
+  const observed = clockTime(sample?.observed_at);
   if (inspect) return <div className="charging-observation-strip">
     <strong>Charger observation</strong>
     <time dateTime={timestamp}>{new Date(timestamp).toLocaleTimeString("en-GB")}</time>
     <span>{measured}</span><span>Fail-safe · {result}</span><span>No dispatch</span>
+    {rehearsal && route.handoff_rehearsal?.state !== "simulated" && sample && <strong>{rehearsal}</strong>}
     <button className="btn text" onClick={inspect}>Compare proposals</button>
   </div>;
 
@@ -150,13 +190,21 @@ export function CycleObservation({route, timestamp, inspect}: {
   return <section className="charging-comparison" aria-label="Charger observation">
     <h4>Charger allocation <span>Observation only · No dispatch</span></h4>
     <p>{measured}{sample && <> across {sample.outlets} outlets · {sample.occupied} in use · {power(sample.solar_kw)} solar</>}</p>
+    {observed && <p>Source reading at {observed}</p>}
     <dl>
       {([["Primary",primary],["Shadow",shadow]] as const).map(([label,lane]) =>
         <div key={label}><dt>{label}{lane.instance && <small>{models[lane.instance] ?? lane.instance}</small>}</dt>
           <dd>{allocation(lane)}</dd></div>)}
       <div><dt>Fail-safe<small>{route.selected === "primary" ? "Primary proposal only" : "No proposal selected"}</small></dt>
         <dd>{result}</dd></div>
+      {rehearsal && <div><dt>Simulated return
+        {elapsed != null && budget != null && <small>{(elapsed / 1000).toFixed(1)} s elapsed · {budget / 1000} s window</small>}
+      </dt><dd>{rehearsal}</dd></div>}
     </dl>
+    {change?.state === "needs_reduction_confirmation" && <p>
+      Applying increases first could allocate {power(change.upper_total_kw)} in total
+      and up to {power(Math.max(...Object.values(change.upper_phase_kw)))} on one phase.
+    </p>}
     <p>Proposals include standby limits. The check covers charger allocations only. Building protection remains unverified.</p>
     {ids.length > 0 && <details>
       <summary>Limits by outlet ({ids.length})</summary>
