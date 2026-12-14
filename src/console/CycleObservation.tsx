@@ -4,7 +4,8 @@ type NextReading = { draw_above_offer_kw: number; previous_over_limit: boolean; 
 type Lane = { state: string; instance?: string; allocation_kw?: number; proposal?: Limit[]; occupied_budget?: Budget };
 type FactoryReading = {
   state: string;
-  plugs?: Record<string, {state: string; power_kw?: number}>;
+  plugs?: Record<string, {state: string; power_kw?: number; reported_limit_kw?: number}>;
+  checks?: {primary_above_reported_kw?: number; shadow_above_reported_kw?: number; simultaneous_draw?: boolean};
   confirmed?: Record<string, {observed_at: string; scope: string}>;
   meter?: {l1: number; l2: number; l3: number; l123: number; phase_sum_kw: number; delta_kw: number; mismatch: boolean} | null;
 };
@@ -178,10 +179,16 @@ const sessionState: Record<string, string> = {
 };
 
 function FactoryReadings({reading}: {reading: FactoryReading}) {
-  const {meter, plugs, confirmed} = reading;
+  const {meter, plugs, confirmed, checks} = reading;
   if (reading.state !== "observed" || !plugs) return <p>No matching factory snapshot.</p>;
   return <>
     <p><strong>BB000SMI_2</strong> · {power(plugs.BB000SMI_2?.power_kw)} · Measurement only</p>
+    {checks?.simultaneous_draw && <p>Both BB000SMI outlets report power. Shared capacity is unverified.</p>}
+    {(checks?.primary_above_reported_kw || checks?.shadow_above_reported_kw) ? <p>
+      <strong>Above the reported BB000SMI_1 setting</strong>
+      {checks.primary_above_reported_kw != null && <> · Primary +{power(checks.primary_above_reported_kw)}</>}
+      {checks.shadow_above_reported_kw != null && <> · Shadow +{power(checks.shadow_above_reported_kw)}</>}
+    </p> : null}
     {meter ? <>
       <p><strong>PT</strong> · L1 {power(meter.l1)} · L2 {power(meter.l2)} · L3 {power(meter.l3)}</p>
       <p>Phase sum {power(meter.phase_sum_kw)} · Reported total {power(meter.l123)} · Difference {power(meter.delta_kw)}</p>
@@ -191,11 +198,12 @@ function FactoryReadings({reading}: {reading: FactoryReading}) {
     <details>
       <summary>Charging sessions ({Object.keys(plugs).length} outlets)</summary>
       <div className="charging-limit-table"><table aria-label="Factory charging sessions">
-        <thead><tr><th>Outlet</th><th>Measured</th><th>Session</th><th>Last confirmed</th></tr></thead>
+        <thead><tr><th>Outlet</th><th>Measured</th><th>Reported setting</th><th>Session</th><th>Last confirmed</th></tr></thead>
         <tbody>{Object.entries(plugs).map(([name, plug]) => {
           const at = confirmed?.[name]?.observed_at;
           return <tr key={name}><th scope="row">{name}</th>
-            <td>{power(plug.power_kw)}</td><td>{sessionState[plug.state] ?? "Unavailable"}</td>
+            <td>{power(plug.power_kw)}</td><td>{power(plug.reported_limit_kw)}</td>
+            <td>{sessionState[plug.state] ?? "Unavailable"}</td>
             <td>{at && clockTime(at) ? <time dateTime={at}>{new Date(at).toLocaleString("en-GB")}</time> : "Pending"}</td>
           </tr>;
         })}</tbody>
