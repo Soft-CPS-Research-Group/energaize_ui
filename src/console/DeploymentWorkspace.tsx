@@ -1,5 +1,5 @@
 import { ObservationSettings, observationNode, useObservationPair } from "./ObservationPair";
-import { ChargingObservation, isChargerObservation } from "./ChargingObservation";
+import { CycleObservation, isCycleObservation } from "./CycleObservation";
 import {
   useCallback,
   useEffect,
@@ -761,9 +761,9 @@ function SiteDeployment({
   const secondaryFlow = flow && isSecondaryInferenceEdge(flow);
   const observed = flow?.id === "decision" && !linkedCycle && !output?.error
     ? output?.value?.messages.find(m =>
-        recent(m, period) && isChargerObservation(m.calculations?.observation_route, m.timestamp))
+        recent(m, period) && isCycleObservation(m.calculations?.observation_route, m.timestamp))
     : undefined;
-  const chargerComparisonOnly = observed && !output?.value?.messages.some(m => m.inference_decision);
+  const comparisonOnly = observed && !output?.value?.messages.some(m => m.inference_decision);
   const graphNodes = layout ? [...layout.nodes, ...layout.terminals] : [];
   function edgeName(e: NonNullable<typeof layout>["edges"][number]) {
     return (
@@ -1104,7 +1104,7 @@ function SiteDeployment({
         >
           {busy && <p role="status">{busy}</p>}
           {error && <p role="alert">{error}</p>}
-          {observed && <ChargingObservation
+          {observed && <CycleObservation
             route={observed.calculations?.observation_route} timestamp={observed.timestamp} inspect={()=>inspectCycle(observed.timestamp)}/>}
           {!linkedCycle && !secondaryFlow && !observed && (flow || (selected === "supervisor" && !hasPolicy)) && <ControlPreview key={flow?.id || selected} stage={flow?.id || "safety"}/>}
           {secondaryFlow && hasPolicy ? (
@@ -1312,7 +1312,7 @@ function SiteDeployment({
                 <p>No readings in this time window.</p>
               )}
             </>
-          ) : chargerComparisonOnly ? null : selected === "mongo" || flow ? (
+          ) : comparisonOnly ? null : selected === "mongo" || flow ? (
             <>
               {selected === "mongo" && (
                 <p>{sharedServices.mongo.description}</p>

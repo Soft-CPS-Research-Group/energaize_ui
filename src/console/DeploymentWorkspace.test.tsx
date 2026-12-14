@@ -643,6 +643,25 @@ it("opens the last observed allocation while the next minute is still settling",
   expect(await screen.findByText("House messages")).toBeInTheDocument();
 });
 
+it("shows the missing battery input on the matching proposal cycle", async () => {
+  const timestamp = new Date(Date.now() - 70_000).toISOString();
+  const route = {
+    timestamp, mode: "observe", physical_validation:false, dispatched:false,
+    dispatch_authorized:false, actions:[], selected:null, projection:null,
+    input_issue:"missing_battery_state_of_charge",
+    primary:{state:"invalid_or_stale_inputs"}, shadow:{state:"invalid_or_stale_inputs"},
+    fail_safe:{state:"no_proposal",preview:[]},
+  };
+  setup(data, initial, false, [
+    {timestamp,id:"battery",payload:{},truncated:false,calculations:{observation_route:route}},
+  ]);
+  fireEvent.click(await screen.findByRole("button",{name:/^Inference → Percepta · 3 · Proposal/}));
+  expect(await screen.findByText("Battery state of charge missing")).toBeVisible();
+  expect(screen.queryByText("No recorded inference response in the latest cycles.")).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"View cycle"}));
+  expect(await screen.findByText("House messages")).toBeVisible();
+});
+
 it("keeps the two algorithm selectors separate from the single fail-safe mode", async () => {
   const draft:Draft={...initial,revision:"saved",fail_safe_mode:"observe",fail_safe_enforce_allowed:false,
     services:{...initial.services,controller_secondary:"cloud",fail_safe:"cloud"},

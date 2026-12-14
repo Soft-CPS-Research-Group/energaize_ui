@@ -13,7 +13,7 @@ import {
 } from "./CycleReadings";
 import { ProposalReceipt } from "./DeploymentEvidence";
 import { ArchivedForecast } from "./ArchivedForecast";
-import type { ChargingRoute } from "./ChargingObservation";
+import type { ObservationRoute } from "./CycleObservation";
 import { DeploymentSeries } from "./DeploymentSeries";
 import { stamp } from "./deploymentModel";
 
@@ -188,7 +188,7 @@ export function recent(
 
 // A 15-minute publication only appears in one of the minute cycles.
 // Match Runtime's 17-minute archive window, including the quarter boundary.
-export function forecastPublication(receipt?: ChargingRoute, now = Date.now()) {
+export function forecastPublication(receipt?: ObservationRoute, now = Date.now()) {
   const forecast = receipt?.forecast;
   if (!receipt || !forecast || !Number.isFinite(forecast.net_kw)) return;
   const target = Date.parse(forecast.target), issued = Date.parse(forecast.published);

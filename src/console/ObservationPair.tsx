@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { runtimeRequest } from "../api/runtimeApi";
-import type { ChargingRoute } from "./ChargingObservation";
+import type { ObservationRoute } from "./CycleObservation";
 import type { GraphNode, InferenceService } from "./deploymentModel";
 
 type Role = "primary" | "shadow";
@@ -8,7 +8,7 @@ type Selection = { primary: string; shadow: string | null; revision: string };
 type Pair = Selection & {
   available: true;
   choices: string[];
-  last?: ChargingRoute | null;
+  last?: ObservationRoute | null;
 };
 type Response = Pair | { available: false };
 

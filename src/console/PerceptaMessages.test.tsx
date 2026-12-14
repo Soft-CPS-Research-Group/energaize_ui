@@ -149,6 +149,47 @@ it('separates measured draw, primary and shadow limits, and the allocation revie
   expect(table).toHaveTextContent('AC14.6 kW3.2 kW4.2 kW');
 });
 
+function batteryBatch(extra: Record<string,unknown>) {
+  const data = batch();
+  const first = data.messages[0];
+  const proposed = (value: number) => ({state:"proposed", proposal:[
+    {channel_id:"storage.power",equipment_id:"storage",unit:"kW",value},
+  ]});
+  const observation_route = {
+    timestamp:first.timestamp,mode:"observe",dispatched:false,dispatch_authorized:false,
+    actions:[],physical_validation:false,selected:"primary",projection:{basis:"meter_only",soc:0.65},
+    primary:proposed(-0.4),shadow:proposed(1.6),fail_safe:{state:"passed"},...extra,
+  };
+  return {...data,messages:[{...first,calculations:{observation_route}}]};
+}
+
+it.each([
+  ["missing_phase_data","phase readings unavailable"],
+  ["unverified_battery_flows","battery flows unverified"],
+])("distinguishes a limited battery assessment from a pass for %s", async (reason, explanation) => {
+  api.mockResolvedValue(batteryBatch({
+    fail_safe:{state:"withheld",assessment:"passed",reasons:[reason],preview:[]},
+  }));
+  render(<PerceptaMessages siteId="house" siteName="RH18" onBack={()=>{}}/>);
+  const panel = await screen.findByRole("region",{name:"Battery simulation"});
+  expect(panel).toHaveTextContent("Discharge 0.4 kW");
+  expect(panel).toHaveTextContent("Charge 1.6 kW");
+  expect(panel).toHaveTextContent("Withheld · "+explanation);
+  expect(panel).not.toHaveTextContent("Within simulated limits");
+  expect(panel).toHaveTextContent("No dispatch");
+});
+
+it.each([
+  {timestamp:"2024-01-01T00:00:00Z"}, {actions:[{}]}, {dispatch_authorized:true},
+  {physical_validation:true}, {dispatched:true}, {mode:"enforce"},
+  {fail_safe:{state:"passed",dispatch_authorized:true}},
+])("excludes mismatched or active receipts from simulations (%o)", async extra => {
+  api.mockResolvedValue(batteryBatch(extra));
+  render(<PerceptaMessages siteId="house" siteName="RH25" onBack={()=>{}}/>);
+  await screen.findByText("Receiving recent messages");
+  expect(screen.queryByRole("region",{name:"Battery simulation"})).toBeNull();
+});
+
 it('does not present a missing minute as zero power or a passed evaluation', async () => {
   const data=batch();
   const first=data.messages[0];

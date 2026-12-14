@@ -90,8 +90,11 @@ after a placement move. Preserve this distinction in compatibility changes.
 For a site with a reviewed simulation, open **Primary inference** to choose
 the algorithm or **Secondary inference** to choose the shadow or turn it off.
 **Save** updates the comparison on the next cycle. Selecting the current
-shadow as primary swaps the roles. For chargers, open **3 · Proposal** and
-select **Compare proposals** to inspect the last comparison in house messages.
+shadow as primary swaps the roles. For batteries and chargers, open **3 · Proposal**
+and select **Compare proposals** to inspect the same cycle in house messages.
+For a skipped battery proposal, **View cycle** shows the missing or invalid input.
+A withheld battery assessment displays the limiting condition. These simulations
+never authorize dispatch.
 
 **Fail-safe supervisor** has one mode selector. **Off**, **Observe** and
 **Enforce** save directly to the house draft. **Enforce** is only available
