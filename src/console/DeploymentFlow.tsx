@@ -3,7 +3,7 @@ export { readJson } from './readJson';
 import { useEffect, useRef, useState } from "react";
 import {Radio} from "lucide-react";
 import { runtimeRequest } from "../api/runtimeApi";
-import { MessageEquipment, type MeasurementNames } from "./PerceptaMessages";
+import { MessageEquipment, type MeasurementNames, type PerceptaMessage } from "./PerceptaMessages";
 import {
   clockTime,
   cyclePeriod,
@@ -24,6 +24,7 @@ export interface Cycle {
   payload: ObjectData;
   truncated: boolean;
   inference_decision?: ObjectData;
+  calculations?: PerceptaMessage["calculations"];
   writer?: string;
 }
 export interface Feed {
@@ -98,7 +99,8 @@ export async function feed(
   signal: AbortSignal,
   cycle?: string,
 ) {
-  const count = summary || cycle ? 1 : 8;
+  // The previous completed receipt can arrive after the newest output is captured.
+  const count = cycle ? 1 : summary ? (archive ? 1 : 2) : 8;
   const query = new URLSearchParams({limit: String(count)});
   if (cycle) query.set("cycle", cycle);
   const batch = archive

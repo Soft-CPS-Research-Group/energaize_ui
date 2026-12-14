@@ -42,3 +42,25 @@
 .percepta-message-equipment h4, .percepta-message-equipment dl { margin: 4px 0; }
 .percepta-message-equipment dl > div { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; }
 .percepta-message-equipment dd { margin: 0; text-align: end; color: var(--muted); }
+
+.charging-observation-strip, .charging-comparison {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  border-block: 1px solid var(--line);
+  padding-block: 12px;
+}
+.charging-observation-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-bottom: 12px; }
+.charging-observation-strip time, .charging-comparison p, .charging-comparison small { color: var(--muted); }
+.charging-observation-strip button { margin-left: auto; }
+.charging-comparison h4 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin: 0; font-size: 14px; }
+.charging-comparison h4 span { font-size: 12px; color: var(--brand); }
+.charging-comparison p { line-height: 1.55; margin: 6px 0; }
+.charging-comparison dl { padding: 0; margin: 10px 0; }
+.charging-comparison dl > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.charging-comparison dt, .charging-comparison dd { font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+.charging-comparison dd { text-align: right; }
+.charging-comparison small { display: block; font-size: 11px; font-weight: 400; margin-top: 3px; }
+.charging-limit-table { overflow-x: auto; }
+.charging-limit-table table { width: 100%; border-collapse: collapse; text-align: right; white-space: nowrap; }
+.charging-limit-table :is(th,td) { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.charging-limit-table th:first-child { text-align: left; }

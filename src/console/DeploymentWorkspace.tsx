@@ -1,3 +1,4 @@
+import { ChargingObservation } from "./ChargingObservation";
 import {
   useCallback,
   useEffect,
@@ -323,13 +324,13 @@ function SiteDeployment({
   );
   const [receipt, setReceipt] = useState<{batch?: Feed; error?: string}>();
   useEffect(() => {
-    if (!linkedCycle || initialMessages) return;
+    if (!linkedCycle || initialMessages || selected === "messages") return;
     const abort = new AbortController();
     void feed(siteId, false, false, abort.signal, linkedCycle).then(batch => {
       if (!abort.signal.aborted) setReceipt({batch: {...batch, messages: batch.messages.filter(m => Date.parse(m.timestamp) === Date.parse(linkedCycle))}});
     }).catch(e => { if (!abort.signal.aborted) setReceipt({error: e.message}); });
     return () => abort.abort();
-  }, [siteId, linkedCycle, initialMessages]);
+  }, [siteId, linkedCycle, initialMessages, selected]);
   const history = useObservation(
     siteId + "/energy",
     useCallback(
@@ -370,6 +371,8 @@ function SiteDeployment({
       s.intervals.some((i) => Date.parse(String(i.period_end)) > Date.now()),
     );
   const lastOutput=output?.value?.messages[0],lastArchive=archive?.value?.messages[0];
+  const observed = output?.value?.messages.find(m =>
+    m.calculations?.observation_route?.allocation_only && recent(m, period));
   const evidence=[lastOutput?.timestamp,lastArchive?.timestamp,lastOutput?.inference_decision ? lastOutput.timestamp : undefined];
   const previousEvidence=useRef<(string|undefined)[]>([]);
   const [arrivals,setArrivals]=useState<string[]>([]);
@@ -850,6 +853,10 @@ function SiteDeployment({
           </button>
         </div>
       )}
+      {map && draft && !error && !output?.error && observed && <ChargingObservation
+        route={observed.calculations?.observation_route} timestamp={observed.timestamp}
+        inspect={() => {setLinkedCycle(observed.timestamp); open("messages");}}
+      />}
       {map && draft && !error && (housePlan
         ? <p className="deployment-start">Open Percepta on the map to review the house deployment.</p>
         : !collector && <p className="deployment-start">Open Percepta on the map to configure inputs and start collection.</p>)}

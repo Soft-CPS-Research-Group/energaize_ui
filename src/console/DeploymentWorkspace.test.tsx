@@ -107,7 +107,7 @@ const initial: Draft = {
   blockers: ["Final service contracts are pending."],
 };
 
-function setup(map = data, draft = initial, fail = false) {
+function setup(map = data, draft = initial, fail = false, messages: unknown[] = []) {
   const calls = vi.fn(async (url: string, init?: RequestInit) => {
     const path = new URL(url, "http://localhost").pathname;
     const empty = {
@@ -121,6 +121,7 @@ function setup(map = data, draft = initial, fail = false) {
     };
     if (path === "/access-api/api/health" || path === "/ai-training-api/health")
       return Response.json({ status: "ok" });
+    if (path.endsWith("/messages")) return Response.json({...empty, available:true, messages});
     if (path.endsWith("/model-catalog")) return Response.json([]);
     if (path.endsWith("/deployment-draft") && init?.method === "PUT") {
       if (fail)
@@ -613,4 +614,24 @@ it("shows the reserve's planned cycle and proposal alongside the infrastructure 
   expect(within(mapView).getByRole("button", { name: /RabbitMQ → Percepta/ })).toBeVisible();
   expect(mapView.querySelector('svg path[data-route="delivery"]')).toBeInTheDocument();
   expect(mapView.querySelector('svg path[data-route="archive"]')).toBeInTheDocument();
+});
+
+it("opens the last observed allocation while the next minute is still settling", async () => {
+  const timestamp = new Date(Date.now() - 92_000).toISOString();
+  const route = {
+    timestamp, mode: "observe", allocation_only:true, physical_validation:false,
+    dispatch_authorized:false, dispatched:false, selected:"primary",
+    native_minute:{outlets:19, occupied:0, measured_kw:0, solar_kw:0},
+    primary:{state:"proposed", allocation_kw:36.8}, shadow:{state:"disabled"},
+    fail_safe:{state:"evaluated", verified:true, outcome:"passed"},
+  };
+  const old = {timestamp, id:"prior", payload:{},truncated:false};
+  setup(data, initial, false, [
+    {...old, id:"current", timestamp:new Date(Date.now()-32_000).toISOString()},
+    {...old, calculations:{observation_route:route}},
+  ]);
+  const compare = await screen.findByRole("button",{name:"Compare proposals"});
+  expect(screen.getByText("No dispatch")).toBeInTheDocument();
+  fireEvent.click(compare);
+  expect(await screen.findByText("House messages")).toBeInTheDocument();
 });

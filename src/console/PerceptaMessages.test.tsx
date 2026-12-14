@@ -125,3 +125,41 @@ it('separates the page check from the published house cycle',async()=>{
   render(<PerceptaMessages siteId="house" siteName="RH25" periodSeconds={900} onBack={()=>{}}/>);
   expect(await screen.findByText(/Page checks every 900 seconds.*900 seconds/)).toBeVisible();
 });
+
+it('separates measured draw, primary and shadow limits, and the allocation review', async () => {
+  const data = batch();
+  const first = data.messages[0];
+  const proposed = (value: number) => ({
+    state:'proposed', allocation_kw: value, proposal:[{equipment_id:'AC1',unit:'kW',value}]
+  });
+  const observation_route = {
+    timestamp:first.timestamp, mode:'observe', dispatched:false, dispatch_authorized:false,
+    allocation_only:true, physical_validation:false, selected:'primary',
+    primary:proposed(4.6), shadow:proposed(3.2),
+    native_minute:{outlets:1,occupied:0,measured_kw:0,solar_kw:1},
+    fail_safe:{state:'evaluated', outcome:'would_correct', verified:true, preview:proposed(4.2).proposal}
+  };
+  api.mockResolvedValue({...data,messages:[{...first,calculations:{observation_route}}]});
+  render(<PerceptaMessages siteId="house" siteName="RH42" onBack={()=>{}}/>);
+  expect(await screen.findByText('Observation only · No dispatch')).toBeInTheDocument();
+  expect(screen.getByText(/0 kW measured/)).toBeInTheDocument();
+  expect(screen.getByText('Would adjust limits')).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Limits by outlet (1)'));
+  const table = screen.getByRole('table',{name:'Limits by outlet'});
+  expect(table).toHaveTextContent('AC14.6 kW3.2 kW4.2 kW');
+});
+
+it('does not present a missing minute as zero power or a passed evaluation', async () => {
+  const data=batch();
+  const first=data.messages[0];
+  const observation_route = {
+    timestamp:first.timestamp, mode:'observe', dispatched:false, dispatch_authorized:false,
+    allocation_only:true, physical_validation:false, selected:null, native_minute:null,
+    primary:{state:'missing_native_minute'}, shadow:{state:'disabled'}, fail_safe:{state:'no_proposal'}
+  };
+  api.mockResolvedValue({...data,messages:[{...first,calculations:{observation_route}}]});
+  render(<PerceptaMessages siteId="house" siteName="RH42" onBack={()=>{}}/>);
+  expect(await screen.findByText('No complete readings at decision time')).toBeInTheDocument();
+  expect(screen.getByText('No primary proposal')).toBeInTheDocument();
+  expect(screen.queryByText('Within allocation limits')).toBeNull();
+});
