@@ -16,27 +16,24 @@ const pair = {
 };
 afterEach(() => vi.resetAllMocks());
 const saved = vi.fn();
-function Editor({ kind }: { kind: string }) {
+function Editor({ kind }: { kind: "controller" | "controller_secondary" }) {
   const observation = useObservationPair("hq");
   return (
     <ObservationSettings
       kind={kind}
       observation={observation}
       onSaved={saved}
-      inspect={() => {}}
     />
   );
 }
 
 it("swaps reviewed roles in one observation-only request", async () => {
-  call
-    .mockResolvedValueOnce(pair)
-    .mockResolvedValue({
-      ...pair,
-      primary: "with_flex",
-      shadow: "without_flex",
-      revision: "b".repeat(64),
-    });
+  call.mockResolvedValueOnce(pair).mockResolvedValue({
+    ...pair,
+    primary: "with_flex",
+    shadow: "without_flex",
+    revision: "b".repeat(64),
+  });
   render(<Editor kind="controller" />);
   const primary = await screen.findByLabelText("Algorithm");
   fireEvent.change(primary, { target: { value: "with_flex" } });
@@ -45,7 +42,7 @@ it("swaps reviewed roles in one observation-only request", async () => {
       /Saving will move Boavista · without flexibility to secondary inference/,
     ),
   ).toBeVisible();
-  fireEvent.click(screen.getByText("Save algorithm"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() =>
     expect(call).toHaveBeenCalledWith(
       "/api/runtime/sites/hq/observation-policy?placement=cloud&role=pair",
@@ -70,23 +67,27 @@ it("can turn off the shadow and never automatically retries a conflict", async (
   fireEvent.change(await screen.findByLabelText("Shadow algorithm"), {
     target: { value: "" },
   });
-  fireEvent.click(screen.getByText("Save algorithm"));
+  fireEvent.click(screen.getByText("Save"));
   await screen.findByText(/Selection changed/);
   const writes = call.mock.calls.filter(([, init]) => init?.method === "PUT");
   expect(writes.length).toBe(1);
   expect(JSON.parse(String(writes[0][1]?.body)).shadow).toBe(null);
-  expect(
-    (screen.getByText("Save algorithm") as HTMLButtonElement).disabled,
-  ).toBe(true);
+  expect((screen.getByText("Save") as HTMLButtonElement).disabled).toBe(true);
 });
-it("labels withheld previews and hides stale evidence", async () => {
+it("keeps the charger selector independent of the last simulation", async () => {
   call.mockResolvedValue({
     ...pair,
-    scope: "battery",
     restrictions: ["missing_phase_data"],
     last: { timestamp: new Date(Date.now() - 240000).toISOString() },
   });
-  render(<Editor kind="fail_safe" />);
-  await screen.findByText("Phase readings missing");
-  expect(screen.getByText("Waiting for a recent cycle")).toBeTruthy();
+  render(<Editor kind="controller" />);
+  expect(await screen.findByLabelText("Algorithm")).toHaveValue("without_flex");
+  expect(screen.getAllByRole("combobox")).toHaveLength(1);
+  expect(screen.getAllByRole("option")).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  expect(
+    screen.queryByText(
+      /simulation|proposal|house deployment plan|phase readings|recent cycle/i,
+    ),
+  ).toBeNull();
 });

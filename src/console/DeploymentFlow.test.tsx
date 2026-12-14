@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { expect, it } from "vitest";
-import { CycleFlow, type Feed } from "./DeploymentFlow";
+import { expect, it, vi, afterEach } from "vitest";
+import { CycleFlow, forecastPublication, type Feed } from "./DeploymentFlow";
 import { FlexibilityForecasts } from "./DeploymentFlexibility";
 
 const cycle = (second: number) => {
@@ -112,4 +112,42 @@ it("keeps a linked receipt separate from live polling and shows its proposed val
   expect(screen.getByText("Returned to Percepta")).toBeVisible();
   expect(screen.getByText("2.2404 kW")).toBeVisible();
   expect(screen.queryByText("Follow latest")).toBeNull();
+});
+
+afterEach(()=>vi.unstubAllGlobals());
+it("expires publications even when the horizon extends into tomorrow",()=>{
+  const target="2026-12-14T03:15:00Z", published="2026-12-14T03:16:00Z";
+  const receipt={mode:"observe",timestamp:"2026-12-14T03:30:00Z",dispatched:false,dispatch_authorized:false,
+    primary:{state:"proposed"},shadow:{state:"proposed"},selected:"primary",fail_safe:{state:"passed"},
+    forecast:{target,published,net_kw:0}};
+  const now=Date.parse(receipt.timestamp);
+  expect(forecastPublication(receipt,now)).toBe(published);
+  expect(forecastPublication(receipt,now+4*60000)).toBeUndefined();
+  expect(forecastPublication({...receipt,forecast:{target,published:"2026-12-14T03:31:00Z",net_kw:1}},now)).toBeUndefined();
+  expect(forecastPublication({...receipt,forecast:{target:published,published,net_kw:1}},now)).toBeUndefined();
+});
+
+it("loads only the confirmed forecast from Telemetry and rejects generated or unrelated series",async()=>{
+  const published="2026-12-14T03:16:00Z", timestamp="2026-12-14T03:30:00Z";
+  const parameters=Object.fromEntries(["power","other","wrong","generated"].map(name=>[name,{
+    measurement_unit:"kW",parameter_type_id:name,generated:true,final_values:[],
+  }]));
+  const batch:Feed={site_id:"house",available:true,checked_at:timestamp,messages:[
+    {timestamp,id:timestamp,truncated:false,payload:{entities:{PR01:{entity_type_id:"forecast_service",parameters}}}},
+  ]};
+  const call=vi.fn(async(url:string)=>Response.json({
+    site_id:url.includes("/other/")?"other-site":"house",source_status:"linked",
+    vintages:[{issued_at:url.includes("/wrong/")?timestamp:published,unit:"kW",generated:url.includes("/generated/"),
+      quality:"available",intervals:[{period_start:"2026-12-14T03:15:00Z",period_end:"2026-12-14T03:30:00Z",value:0}]}],
+  }));
+  vi.stubGlobal("fetch",call);
+  render(<CycleFlow kind="delivery" batch={batch} publication={published}/>);
+  expect(await screen.findByText(/0 – 0 kW/)).toBeVisible();
+  expect(screen.getAllByRole("img")).toHaveLength(1);
+  expect(screen.getByRole("alert")).toBeVisible();
+  expect(call).toHaveBeenCalledTimes(4);
+  const query=new URL(call.mock.calls[0][0],"http://localhost");
+  expect(query.pathname).toBe("/telemetry-api/api/measurements/sites/house/forecasts/PR01/power/series");
+  expect(query.searchParams.get("from_ts")).toBe(published);
+  expect(query.searchParams.get("limit")).toBe("1");
 });

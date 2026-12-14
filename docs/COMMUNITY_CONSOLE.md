@@ -79,24 +79,28 @@ associations have explicit UI states.
 Open a house's **Deployment** tab to inspect the service plan and runtime state.
 Drafts and review describe proposed placements. Observed instances describe
 runtime state. A reviewed launch can apply Percepta and the selected Inference
-and Fail-safe roles according to backend capabilities. Forecasting links shown
-in the plan describe proposed connections. Saving a current house plan records
+and Fail-safe roles according to backend capabilities. A shared cloud Predictor runs
+independently of the house plan. **Forecasts received** requires recent house
+cycles and a native publication or a current receipt for that publication.
+**Received forecasts** can read that exact publication from Telemetry when
+it has left the recent messages. Saving a current house plan records
 the plan. The legacy draft workflow can bind a model and apply the collector
 after a placement move. Preserve this distinction in compatibility changes.
 
 For a site with a reviewed simulation, open **Primary inference** to choose
 the algorithm or **Secondary inference** to choose the shadow or turn it off.
-**Save algorithm** updates the comparison on the next cycle. Selecting the
-current shadow as primary swaps the roles. **Fail-safe supervisor** shows the
-site's fixed check and the latest result for the primary. A simulated result
-does not authorize dispatch. For charger comparisons use **Compare proposals**
-in one of these dialogs. To move a service, drag the node or use Shift+F10.
-The **House deployment plan** controls remain separate from this comparison.
+**Save** updates the comparison on the next cycle. Selecting the current
+shadow as primary swaps the roles. For chargers, open **3 · Proposal** and
+select **Compare proposals** to inspect the last comparison in house messages.
 
-1. In REC Manager, open the community, house and **Deployment**. Select Primary
-   inference, Secondary inference or Fail-safe on the map. Set **Include in house
-   deployment** and **Machine**, then **Save to plan**. For Inference, review
-   **Algorithm** and **Execution** where the destination offers an execution choice.
+**Fail-safe supervisor** has one mode selector. **Off**, **Observe** and
+**Enforce** save directly to the house draft. **Enforce** is only available
+when Runtime authorizes that mode. Editing the draft does not launch a service,
+dispatch a command or change the separate simulation.
+
+1. In REC Manager, open the house's **Deployment** map. Drag a service or use
+   Shift+F10 to change placement. Sites without a reviewed simulation retain
+   the inference plan editor for machine, model and execution settings.
 2. Open Percepta on the map. Follow **Next: house data**, **Next: review** and
    **Generate configuration**. Generation saves collection settings and the
    plan revision, then requests a preview. Review the channels, services,

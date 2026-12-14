@@ -7,6 +7,7 @@ export type ChargingRoute = {
   dispatch_authorized: boolean;
   allocation_only?: boolean;
   physical_validation?: boolean;
+  forecast?: { published: string; target: string; net_kw: number } | null;
   native_minute?: { measured_kw: number; outlets: number; occupied: number; solar_kw: number } | null;
   timing?: { source: string; elapsed_ms: number };
   primary: Lane;
