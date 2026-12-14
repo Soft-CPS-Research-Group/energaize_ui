@@ -1,11 +1,13 @@
 type Limit = { equipment_id: string; channel_id?: string; unit: string; value: number };
 type Budget = { connected_kw: number; standby_kw: number; phase_kw: Record<string, number>; starts_over_limit: number };
 type NextReading = { draw_above_offer_kw: number; previous_over_limit: boolean; increases_first_over_limit: boolean };
-type Lane = { state: string; instance?: string; allocation_kw?: number; proposal?: Limit[]; occupied_budget?: Budget };
+type Lane = { state: string; instance?: string; allocation_kw?: number; proposal?: Limit[]; occupied_budget?: Budget;
+  offer_cap_kw?: number; model_output_kw?: number };
 type FactoryReading = {
   state: string;
   plugs?: Record<string, {state: string; power_kw?: number; reported_limit_kw?: number}>;
-  checks?: {primary_above_reported_kw?: number; shadow_above_reported_kw?: number; simultaneous_draw?: boolean};
+  checks?: {primary_above_reported_kw?: number; shadow_above_reported_kw?: number; simultaneous_draw?: boolean;
+    solar_residual_kw?: number; consistent_with_solar?: boolean};
   confirmed?: Record<string, {observed_at: string; scope: string}>;
   meter?: {l1: number; l2: number; l3: number; l123: number; phase_sum_kw: number; delta_kw: number; mismatch: boolean} | null;
 };
@@ -193,6 +195,10 @@ function FactoryReadings({reading}: {reading: FactoryReading}) {
       <p><strong>PT</strong> · L1 {power(meter.l1)} · L2 {power(meter.l2)} · L3 {power(meter.l3)}</p>
       <p>Phase sum {power(meter.phase_sum_kw)} · Reported total {power(meter.l123)} · Difference {power(meter.delta_kw)}</p>
       {meter.mismatch && <p><strong>Phase sum differs from the reported total.</strong></p>}
+      {meter.mismatch && checks?.solar_residual_kw != null && <small>
+        Phase sum minus reported total and solar · {power(checks.solar_residual_kw)}.
+        {checks.consistent_with_solar ? " The difference is consistent with solar output." : " Solar output does not explain the difference."}
+      </small>}
       <small>PT readings are excluded from consumption and allocation.</small>
     </> : <p>PT reading unavailable.</p>}
     <details>
@@ -252,7 +258,11 @@ export function CycleObservation({route, timestamp, inspect}: {
         <div key={label}><dt>{label}{lane.instance && <small>{models[lane.instance] ?? lane.instance}</small>}</dt>
           <dd>{comparable && budget ? <>{power(budget.connected_kw)} connected
             <small>{power(budget.standby_kw)} standby</small></> :
-            connected ? "Comparison unavailable" : allocation(lane)}</dd></div>)}
+            connected ? "Comparison unavailable" : allocation(lane)}
+            {lane.offer_cap_kw != null && <small>Cap {power(lane.offer_cap_kw)}
+              {lane.model_output_kw != null && lane.model_output_kw > lane.offer_cap_kw && <> · Model {power(lane.model_output_kw)}</>}
+            </small>}
+          </dd></div>)}
       <div><dt>Fail-safe<small>{route.selected === "primary" ? "Primary proposal only" : "No proposal selected"}</small></dt>
         <dd>{result}</dd></div>
       {rehearsal && <div><dt>Simulated return

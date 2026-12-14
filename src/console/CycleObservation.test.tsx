@@ -16,12 +16,13 @@ const base = {physical_ready: false, sent: false};
 it("keeps the factory meter and the second outlet out of the allocation", () => {
   const reading = {
     state: "observed", plugs: {BB000SMI_2: {state: "draw_without_id", power_kw: 5, reported_limit_kw: 25}},
-    checks: {simultaneous_draw: true, primary_above_reported_kw: 25},
+    checks: {simultaneous_draw: true, primary_above_reported_kw: 25, solar_residual_kw: 1.6, consistent_with_solar: false},
     meter: {l1: 3.1, l2: 1.6, l3: 1.6, l123: 4.7, phase_sum_kw: 6.3, delta_kw: 1.6, mismatch: true},
   };
   const view = render(<CycleObservation timestamp={timestamp} route={{...route, factory_observation: reading}}/>);
   expect(screen.getByText(/Phase sum 6.3 kW.*Reported total 4.7 kW.*Difference 1.6 kW/)).toBeVisible();
   expect(screen.getByText(/Phase sum differs/)).toBeVisible();
+  expect(screen.getByText(/Solar output does not explain/)).toBeVisible();
   expect(screen.getByText(/5 kW.*Measurement only/)).toBeVisible();
   expect(screen.getByText("Draw without ID")).toBeInTheDocument();
   expect(screen.getByText(/Primary \+25 kW/)).toBeVisible();
@@ -30,6 +31,13 @@ it("keeps the factory meter and the second outlet out of the allocation", () => 
   view.rerender(<CycleObservation timestamp={timestamp} route={{...route, factory_observation: {...reading, meter: null}}}/>);
   expect(screen.getByText("PT reading unavailable.")).toBeVisible();
   expect(screen.queryByText(/Phase sum/)).toBeNull();
+});
+
+it("shows the reviewed offer separately from the uncapped factory model output", () => {
+  const primary = {state: "proposed", allocation_kw: 25, model_output_kw: 50, offer_cap_kw: 25};
+  render(<CycleObservation timestamp={timestamp} route={{...route, primary}}/>);
+  expect(screen.getByText("25 kW")).toBeVisible();
+  expect(screen.getByText(/Cap 25 kW.*Model 50 kW/)).toBeVisible();
 });
 
 it("separates standby limits from occupied demand and warns on arrivals", () => {
