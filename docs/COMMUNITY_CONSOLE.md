@@ -84,6 +84,15 @@ in the plan describe proposed connections. Saving a current house plan records
 the plan. The legacy draft workflow can bind a model and apply the collector
 after a placement move. Preserve this distinction in compatibility changes.
 
+For a site with a reviewed simulation, open **Primary inference** to choose
+the algorithm or **Secondary inference** to choose the shadow or turn it off.
+**Save algorithm** updates the comparison on the next cycle. Selecting the
+current shadow as primary swaps the roles. **Fail-safe supervisor** shows the
+site's fixed check and the latest result for the primary. A simulated result
+does not authorize dispatch. For charger comparisons use **Compare proposals**
+in one of these dialogs. To move a service, drag the node or use Shift+F10.
+The **House deployment plan** controls remain separate from this comparison.
+
 1. In REC Manager, open the community, house and **Deployment**. Select Primary
    inference, Secondary inference or Fail-safe on the map. Set **Include in house
    deployment** and **Machine**, then **Save to plan**. For Inference, review

@@ -1,4 +1,4 @@
-import { ObservationPair } from "./ObservationPair";
+import { ObservationSettings, observationNode, useObservationPair } from "./ObservationPair";
 import { ChargingObservation } from "./ChargingObservation";
 import {
   useCallback,
@@ -194,6 +194,7 @@ function SiteDeployment({
   onCollectionChange,
 }: Props) {
   const base = "/api/runtime/sites/" + siteId;
+  const observation = useObservationPair(siteId);
   const [draft, setDraft] = useState<Draft>(),
     [map, setMap] = useState<DeploymentMap>();
   const [selected, select] = useState<string | null>(initialCycle ? (initialMessages ? "messages" : "flow:decision") : initialAction==="issues"||initialAction==="sensors"?initialAction:null),
@@ -690,7 +691,9 @@ function SiteDeployment({
 
   function nodeButton(n: GraphNode, x: number, y: number) {
     const movable = movableServices.includes(n.kind as Service);
-    const lit = activity(n);
+    const policy = observationNode(n, observation);
+    const state = policy?.state ?? n.state;
+    const lit = policy?.active ?? activity(n);
     const supporting = supportingKinds.includes(n.kind);
     const signalLabel = supporting
       ? lit
@@ -707,9 +710,9 @@ function SiteDeployment({
         data-supporting={supporting || undefined}
         {...(supporting ? { title: signalLabel } : {})}
         data-active={lit}
-        data-service-tone={n.tone}
+        data-service-tone={policy ? policy.tone : n.tone}
         data-arrived={arrivals.includes(n.kind) || undefined}
-        aria-label={n.name + " · " + n.state}
+        aria-label={n.name + " · " + state}
         className={
           "deployment-node" +
           (movable ? " movable" : "") +
@@ -729,12 +732,12 @@ function SiteDeployment({
           {icon(n.kind)}
           <i
             className={"deployment-signal" + (lit ? " active" : "")}
-            aria-label={signalLabel}
+            aria-label={policy?.signal ?? signalLabel}
           />
         </span>
         <span className="deployment-service-name">
           <strong>{n.name}</strong>
-          {!supporting && <small>{n.state}</small>}
+          {!supporting && <small>{state}</small>}
         </span>
         {movable && <GripVertical className="deployment-grip" size={12} />}
       </button>
@@ -794,6 +797,19 @@ function SiteDeployment({
   },[catalogKey]);
   const inputs=useModelInputs(siteId, inferencePlacement, selectedInference ? model : "", catalogDevice);
   const selectedNode = layout?.nodes.find(node => node.kind === selected);
+  const hasPolicy = !!observation.pair;
+  function inspectCycle(timestamp: string) {
+    setLinkedCycle(timestamp);
+    open("messages");
+  }
+  function planSettings(form: ReactNode) {
+    return hasPolicy ? (
+      <details className="deployment-plan-settings">
+        <summary>House deployment plan</summary>
+        {form}
+      </details>
+    ) : form;
+  }
   const placementOptions = map?.destinations
     .filter(host => host.placement === "cloud" || host.placement === "local")
     .map(host => <option key={host.id} value={host.placement} disabled={!host.registered}>{host.name}</option>);
@@ -811,7 +827,7 @@ function SiteDeployment({
     });
   }
   const close = () => {
-    if (!busy) {
+    if (!busy && !observation.busy) {
       select(null);
       if (linkedCycle || initialAction) {
         setLinkedCycle(undefined);
@@ -854,11 +870,6 @@ function SiteDeployment({
           </button>
         </div>
       )}
-      {map && draft && !error && <ObservationPair key={siteId} siteId={siteId} />}
-      {map && draft && !error && !output?.error && observed && <ChargingObservation
-        route={observed.calculations?.observation_route} timestamp={observed.timestamp}
-        inspect={() => {setLinkedCycle(observed.timestamp); open("messages");}}
-      />}
       {map && draft && !error && (housePlan
         ? <p className="deployment-start">Open Percepta on the map to review the house deployment.</p>
         : !collector && <p className="deployment-start">Open Percepta on the map to configure inputs and start collection.</p>)}
@@ -1074,8 +1085,16 @@ function SiteDeployment({
         >
           {busy && <p role="status">{busy}</p>}
           {error && <p role="alert">{error}</p>}
-          {!linkedCycle && !secondaryFlow && (flow || selected === "supervisor") && <ControlPreview key={flow?.id || selected} stage={flow?.id || "safety"}/>}
-          {secondaryFlow ? (
+          {(selectedInference || selected==="fail_safe" || selected==="supervisor") && <>
+            <ObservationSettings key={selected} kind={selected} observation={observation}
+              onSaved={() => select(null)} inspect={inspectCycle}/>
+            {!hasPolicy && !output?.error && observed && <ChargingObservation
+              route={observed.calculations?.observation_route} timestamp={observed.timestamp} inspect={()=>inspectCycle(observed.timestamp)}/>}
+          </>}
+          {!linkedCycle && !secondaryFlow && (flow || (selected === "supervisor" && !hasPolicy)) && <ControlPreview key={flow?.id || selected} stage={flow?.id || "safety"}/>}
+          {secondaryFlow && hasPolicy ? (
+            <p>The simulation compares a copy of the cycle in Runtime. The direct connection to secondary inference is planned.</p>
+          ) : secondaryFlow ? (
             <p>Planned connection. This house plan prepares the secondary inference instance. Percepta will send cycles and receive its proposals when the fallback integration is enabled.</p>
           ) : selected === "issues" ? <><HouseAttention siteId={siteId} details/><button className="btn" onClick={()=>open("percepta")}>Review Percepta inputs</button></> : selected === "sensors" ? <EquipmentSources siteId={siteId}/> : selected === "messages" ? (
             <PerceptaMessages
@@ -1122,7 +1141,7 @@ function SiteDeployment({
                 Received forecasts
               </button>
             </>
-          ) : selectedInference ? (
+          ) : selectedInference ? planSettings(
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1145,14 +1164,14 @@ function SiteDeployment({
                 </p>}
                 <label className="deployment-plan-inclusion"><input type="checkbox" checked={includeInPlan}
                   onChange={event => setIncludeInPlan(event.target.checked)} />Include in house deployment</label>
-                <label className="deployment-field">Machine <select value={planTarget}
-                  onChange={event => setPlanTarget(event.target.value as Placement)}>{placementOptions}</select></label>
+                {!hasPolicy && <label className="deployment-field">Machine <select value={planTarget}
+                  onChange={event => setPlanTarget(event.target.value as Placement)}>{placementOptions}</select></label>}
               </> : <p>
                   {selectedHost?.name} ·{" "}
                   {assigned?.percepta === assigned?.controller ? "Private Docker network" : "Private HTTPS route"}
                 </p>}
               <label className="deployment-field">
-                Algorithm
+                {hasPolicy ? "Deployment model ID" : "Algorithm"}
                 <input
                   required={!housePlan}
                   placeholder={housePlan ? "Destination default" : undefined}
@@ -1235,15 +1254,18 @@ function SiteDeployment({
             </p>
           ) : selected === "fail_safe" ? (
             <form onSubmit={event => { event.preventDefault(); saveServiceSettings("fail_safe"); }}>
+              {hasPolicy && <h4>House deployment plan</h4>}
               {selectedNode && <p className="deployment-service-status" data-service-tone={selectedNode.tone}>
                 <strong>{selectedNode.state}</strong>
                 {selectedNode.component?.status_message && <span>{selectedNode.component.status_message}</span>}
               </p>}
               <label className="deployment-plan-inclusion"><input type="checkbox" checked={includeInPlan}
                 onChange={event => setIncludeInPlan(event.target.checked)} />Include in house deployment</label>
+              {hasPolicy ? <p>Saving the plan leaves the simulation unchanged.</p> : (
               <label className="deployment-field">Machine <select value={planTarget}
                 onChange={event => setPlanTarget(event.target.value as Placement)}>{placementOptions}</select></label>
-              <button className="btn primary" disabled={!!busy}>Save to plan</button>
+              )}
+              <button className="btn primary" disabled={!!busy || (hasPolicy && !!draft && includeInPlan===includedServices(draft).includes("fail_safe"))}>Save to plan</button>
             </form>
           ) : selected === "supervisor" ||
             flow?.id === "safety" ||

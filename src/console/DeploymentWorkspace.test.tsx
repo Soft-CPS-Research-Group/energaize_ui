@@ -107,7 +107,7 @@ const initial: Draft = {
   blockers: ["Final service contracts are pending."],
 };
 
-function setup(map = data, draft = initial, fail = false, messages: unknown[] = []) {
+function setup(map = data, draft = initial, fail = false, messages: unknown[] = [], policy:unknown={available:false}) {
   const calls = vi.fn(async (url: string, init?: RequestInit) => {
     const path = new URL(url, "http://localhost").pathname;
     const empty = {
@@ -122,6 +122,7 @@ function setup(map = data, draft = initial, fail = false, messages: unknown[] = 
     if (path === "/access-api/api/health" || path === "/ai-training-api/health")
       return Response.json({ status: "ok" });
     if (path.endsWith("/messages")) return Response.json({...empty, available:true, messages});
+    if (path.endsWith("/observation-policy")) return Response.json(policy);
     if (path.endsWith("/model-catalog")) return Response.json([]);
     if (path.endsWith("/deployment-draft") && init?.method === "PUT") {
       if (fail)
@@ -630,8 +631,48 @@ it("opens the last observed allocation while the next minute is still settling",
     {...old, id:"current", timestamp:new Date(Date.now()-32_000).toISOString()},
     {...old, calculations:{observation_route:route}},
   ]);
+  fireEvent.click(await screen.findByRole("button", {name:/^Inference ·/}));
   const compare = await screen.findByRole("button",{name:"Compare proposals"});
   expect(screen.getByText("No dispatch")).toBeInTheDocument();
   fireEvent.click(compare);
   expect(await screen.findByText("House messages")).toBeInTheDocument();
+});
+
+it("keeps live algorithms and the simulation review inside the existing map nodes", async () => {
+  const draft:Draft={...initial,revision:"saved",
+    services:{...initial.services,controller_secondary:"cloud",fail_safe:"cloud"},
+    included_services:["percepta","controller","controller_secondary","fail_safe"]};
+  const policy={available:true,scope:"battery",primary:"self_consumption",shadow:"forecast_balance",
+    revision:"a".repeat(64),choices:["self_consumption","forecast_balance","peak_shaving"],restrictions:[],
+    last:{timestamp:new Date().toISOString(),mode:"observe",physical_validation:false,dispatched:false,
+      dispatch_authorized:false,selected:"primary",primary:{state:"proposed",proposal:[{value:-1.1}]},
+      shadow:{state:"proposed",proposal:[{value:-0.8}]},fail_safe:{state:"passed",preview:[{value:-1.1}]}}};
+  const calls=setup(data,draft,false,[],policy);
+  const primary=await screen.findByRole("button",{name:"Primary inference · Self-consumption"});
+  expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Observation only|Save comparison/)).not.toBeInTheDocument();
+  fireEvent.click(primary);
+  const dialog=screen.getByRole("dialog",{name:"Primary inference"});
+  expect(within(dialog).getByRole("combobox",{name:"Algorithm"})).toHaveValue("self_consumption");
+  expect(within(dialog).queryByRole("combobox",{name:"Machine"})).toBeNull();
+  expect(within(dialog).getByText("-1.1 kW")).toBeVisible();
+  fireEvent.change(within(dialog).getByLabelText("Algorithm"),{target:{value:"peak_shaving"}});
+  fireEvent.click(screen.getByRole("button",{name:"Close"}));
+  fireEvent.click(screen.getByRole("button",{name:"Secondary inference · Forecast balance"}));
+  expect(screen.getByRole("combobox",{name:"Shadow algorithm"})).toHaveValue("forecast_balance");
+  expect(screen.getByText("-0.8 kW")).toBeVisible();
+  fireEvent.click(screen.getByRole("button",{name:"Close"}));
+  fireEvent.click(screen.getByRole("button",{name:"Fail-safe supervisor · Simulation · Passed"}));
+  expect(screen.getByText("Battery power limits")).toBeVisible();
+  expect(screen.getByLabelText("Include in house deployment")).toBeChecked();
+  expect(screen.getByText("Passed · -1.1 kW")).toBeVisible();
+  expect(calls.mock.calls.every(([,init])=>!init?.method)).toBe(true);
+  fireEvent.click(screen.getByLabelText("Include in house deployment"));
+  fireEvent.click(screen.getByRole("button",{name:"Save to plan"}));
+  await waitFor(()=>expect(screen.queryByRole("dialog")).toBeNull());
+  const writes=calls.mock.calls.filter(([,init])=>init?.method==="PUT");
+  expect(writes).toHaveLength(1);
+  expect(writes[0][0]).toMatch(/deployment-draft$/);
+  expect(JSON.parse(String(writes[0][1]?.body)).included_services).not.toContain("fail_safe");
+  expect(screen.getByRole("button",{name:"Fail-safe supervisor · Simulation · Passed"})).toBeVisible();
 });

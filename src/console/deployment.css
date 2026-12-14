@@ -833,22 +833,19 @@ span.deployment-edge-label, span.deployment-edge-label:hover { cursor: default; 
   .house-energy .virtual-balance dl {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); flex-basis:100%}
 }
 
-.observation-pair {
-  border-block: 1px solid var(--line);
-  padding: 14px 0;
-  display: grid;
-  gap: 12px;
-  margin-bottom: 16px;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
+.deployment-policy {font-size:13px;font-variant-numeric:tabular-nums}
+.deployment-policy .deployment-field {margin:0 0 12px}
+.deployment-policy-result {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:baseline;
+  gap:6px 12px;
+  padding-block:14px;
+  margin-top:14px;
+  border-top:1px solid var(--line);
 }
-.observation-pair header, .pair-controls, .pair-cycle {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 18px;
-}
-.observation-pair header span, .pair-cycle time { color: var(--muted); }
-.pair-controls {align-items: end;}
-.pair-controls label {display:grid; gap:5px; min-width:0; font-size:12px;}
-.pair-controls select {max-width:100%; min-width:0; min-height:36px; font-size:13px;}
+.deployment-policy-result time, .deployment-policy-result span {color:var(--muted);font-size:12px}
+.deployment-policy-result span, .deployment-policy-result button {grid-column:1/-1;justify-self:start}
+.deployment-plan-settings {border-top:1px solid var(--line);font-size:13px}
+.deployment-plan-settings summary {cursor:pointer;padding-block:14px 2px;font-weight:600}
+.deployment-plan-settings[open] summary {padding-bottom:10px}
