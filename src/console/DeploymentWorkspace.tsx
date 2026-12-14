@@ -1,5 +1,5 @@
 import { ObservationSettings, observationNode, useObservationPair } from "./ObservationPair";
-import { ChargingObservation } from "./ChargingObservation";
+import { ChargingObservation, isChargerObservation } from "./ChargingObservation";
 import {
   useCallback,
   useEffect,
@@ -379,8 +379,6 @@ function SiteDeployment({
     ),
   ));
   const lastOutput=output?.value?.messages[0],lastArchive=archive?.value?.messages[0];
-  const observed = output?.value?.messages.find(m =>
-    m.calculations?.observation_route?.allocation_only && recent(m, period));
   const evidence=[lastOutput?.timestamp,lastArchive?.timestamp,lastOutput?.inference_decision ? lastOutput.timestamp : undefined];
   const previousEvidence=useRef<(string|undefined)[]>([]);
   const [arrivals,setArrivals]=useState<string[]>([]);
@@ -761,6 +759,11 @@ function SiteDeployment({
   const compact = !!layout && layout.width > width + 2;
   const edges = layout?.edges || [];
   const secondaryFlow = flow && isSecondaryInferenceEdge(flow);
+  const observed = flow?.id === "decision" && !linkedCycle && !output?.error
+    ? output?.value?.messages.find(m =>
+        recent(m, period) && isChargerObservation(m.calculations?.observation_route, m.timestamp))
+    : undefined;
+  const chargerComparisonOnly = observed && !output?.value?.messages.some(m => m.inference_decision);
   const graphNodes = layout ? [...layout.nodes, ...layout.terminals] : [];
   function edgeName(e: NonNullable<typeof layout>["edges"][number]) {
     return (
@@ -1101,9 +1104,9 @@ function SiteDeployment({
         >
           {busy && <p role="status">{busy}</p>}
           {error && <p role="alert">{error}</p>}
-          {flow?.id==="decision" && !linkedCycle && !output?.error && observed && <ChargingObservation
+          {observed && <ChargingObservation
             route={observed.calculations?.observation_route} timestamp={observed.timestamp} inspect={()=>inspectCycle(observed.timestamp)}/>}
-          {!linkedCycle && !secondaryFlow && (flow || (selected === "supervisor" && !hasPolicy)) && <ControlPreview key={flow?.id || selected} stage={flow?.id || "safety"}/>}
+          {!linkedCycle && !secondaryFlow && !observed && (flow || (selected === "supervisor" && !hasPolicy)) && <ControlPreview key={flow?.id || selected} stage={flow?.id || "safety"}/>}
           {secondaryFlow && hasPolicy ? (
             <p>The simulation compares a copy of the cycle in Runtime. The direct connection to secondary inference is planned.</p>
           ) : secondaryFlow ? (
@@ -1309,7 +1312,7 @@ function SiteDeployment({
                 <p>No readings in this time window.</p>
               )}
             </>
-          ) : selected === "mongo" || flow ? (
+          ) : chargerComparisonOnly ? null : selected === "mongo" || flow ? (
             <>
               {selected === "mongo" && (
                 <p>{sharedServices.mongo.description}</p>

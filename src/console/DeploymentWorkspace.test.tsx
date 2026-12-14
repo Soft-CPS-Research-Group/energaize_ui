@@ -637,6 +637,8 @@ it("opens the last observed allocation while the next minute is still settling",
   fireEvent.click(await screen.findByRole("button", {name:/^Inference → Percepta · 3 · Proposal/}));
   const compare = await screen.findByRole("button",{name:"Compare proposals"});
   expect(screen.getByText("No dispatch")).toBeInTheDocument();
+  expect(screen.queryByText("No recorded inference response in the latest cycles.")).toBeNull();
+  expect(screen.queryByText("Preview example")).toBeNull();
   fireEvent.click(compare);
   expect(await screen.findByText("House messages")).toBeInTheDocument();
 });

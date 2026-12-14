@@ -48,12 +48,16 @@ function limit(rows: Limit[] | undefined, id: string) {
   return power(rows?.find(row => row.equipment_id === id && row.unit === 'kW')?.value);
 }
 
+export function isChargerObservation(route: ChargingRoute | undefined, timestamp: string): route is ChargingRoute {
+  return route?.allocation_only === true && route.mode === "observe" &&
+    route.dispatched === false && route.dispatch_authorized === false &&
+    route.physical_validation === false && Date.parse(route.timestamp) === Date.parse(timestamp);
+}
+
 export function ChargingObservation({route, timestamp, inspect}: {
   route?: ChargingRoute; timestamp: string; inspect?: () => void;
 }) {
-  if (route?.allocation_only !== true || route.mode !== "observe" ||
-      route.dispatched !== false || route.dispatch_authorized !== false ||
-      route.physical_validation !== false || Date.parse(route.timestamp) !== Date.parse(timestamp)) return null;
+  if (!isChargerObservation(route, timestamp)) return null;
 
   const { primary, shadow, native_minute: sample, fail_safe: guard } = route;
   const ids = [...new Set([...(primary.proposal ?? []), ...(shadow.proposal ?? [])].map(row => row.equipment_id))].sort();
