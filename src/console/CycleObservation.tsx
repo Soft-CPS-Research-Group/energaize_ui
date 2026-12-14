@@ -2,6 +2,12 @@ type Limit = { equipment_id: string; channel_id?: string; unit: string; value: n
 type Budget = { connected_kw: number; standby_kw: number; phase_kw: Record<string, number>; starts_over_limit: number };
 type NextReading = { draw_above_offer_kw: number; previous_over_limit: boolean; increases_first_over_limit: boolean };
 type Lane = { state: string; instance?: string; allocation_kw?: number; proposal?: Limit[]; occupied_budget?: Budget };
+type FactoryReading = {
+  state: string;
+  plugs?: Record<string, {state: string; power_kw?: number}>;
+  confirmed?: Record<string, {observed_at: string; scope: string}>;
+  meter?: {l1: number; l2: number; l3: number; l123: number; phase_sum_kw: number; delta_kw: number; mismatch: boolean} | null;
+};
 export type ObservationRoute = {
   timestamp: string;
   mode: string;
@@ -12,6 +18,7 @@ export type ObservationRoute = {
   actions?: unknown[];
   input_issue?: string;
   charger_comparison?: { state: string; primary_budget?: Budget; primary?: NextReading; shadow?: NextReading };
+  factory_observation?: FactoryReading;
   projection?: { basis?: string; soc: number } | null;
   forecast?: { published: string; target: string; net_kw: number } | null;
   native_minute?: { measured_kw: number; outlets: number; occupied: number; solar_kw: number; observed_at?: string } | null;
@@ -166,6 +173,39 @@ function BatteryObservation({route, inspect}: {route: ObservationRoute; inspect?
   </section>;
 }
 
+const sessionState: Record<string, string> = {
+  idle: "Idle", connected: "Connected", charging: "Charging", draw_without_id: "Draw without ID",
+};
+
+function FactoryReadings({reading}: {reading: FactoryReading}) {
+  const {meter, plugs, confirmed} = reading;
+  if (reading.state !== "observed" || !plugs) return <p>No matching factory snapshot.</p>;
+  return <>
+    <p><strong>BB000SMI_2</strong> · {power(plugs.BB000SMI_2?.power_kw)} · Measurement only</p>
+    {meter ? <>
+      <p><strong>PT</strong> · L1 {power(meter.l1)} · L2 {power(meter.l2)} · L3 {power(meter.l3)}</p>
+      <p>Phase sum {power(meter.phase_sum_kw)} · Reported total {power(meter.l123)} · Difference {power(meter.delta_kw)}</p>
+      {meter.mismatch && <p><strong>Phase sum differs from the reported total.</strong></p>}
+      <small>PT readings are excluded from consumption and allocation.</small>
+    </> : <p>PT reading unavailable.</p>}
+    <details>
+      <summary>Charging sessions ({Object.keys(plugs).length} outlets)</summary>
+      <div className="charging-limit-table"><table aria-label="Factory charging sessions">
+        <thead><tr><th>Outlet</th><th>Measured</th><th>Session</th><th>Last confirmed</th></tr></thead>
+        <tbody>{Object.entries(plugs).map(([name, plug]) => {
+          const at = confirmed?.[name]?.observed_at;
+          return <tr key={name}><th scope="row">{name}</th>
+            <td>{power(plug.power_kw)}</td><td>{sessionState[plug.state] ?? "Unavailable"}</td>
+            <td>{at && clockTime(at) ? <time dateTime={at}>{new Date(at).toLocaleString("en-GB")}</time> : "Pending"}</td>
+          </tr>;
+        })}</tbody>
+      </table></div>
+      <small>Confirmation requires two consecutive readings with a session ID and positive power.
+        For the three model inputs, both simulated cycles must also pass the allocation check.</small>
+    </details>
+  </>;
+}
+
 export function CycleObservation({route, timestamp, inspect}: {
   route?: ObservationRoute; timestamp: string; inspect?: () => void;
 }) {
@@ -225,6 +265,7 @@ export function CycleObservation({route, timestamp, inspect}: {
       </>}
     </>}
     <p>{connected ? "Only the primary reserves standby power. The shadow keeps idle outlets at minimum." : "Proposals include standby limits."} The check covers charger allocations only. Building protection remains unverified.</p>
+    {route.factory_observation && <FactoryReadings reading={route.factory_observation}/>}
     {ids.length > 0 && <details>
       <summary>Limits by outlet ({ids.length})</summary>
       <div className="charging-limit-table"><table aria-label="Limits by outlet">

@@ -13,6 +13,22 @@ const route: ObservationRoute = {
 };
 const base = {physical_ready: false, sent: false};
 
+it("keeps the factory meter and the second outlet out of the allocation", () => {
+  const reading = {
+    state: "observed", plugs: {BB000SMI_2: {state: "draw_without_id", power_kw: 5}},
+    meter: {l1: 3.1, l2: 1.6, l3: 1.6, l123: 4.7, phase_sum_kw: 6.3, delta_kw: 1.6, mismatch: true},
+  };
+  const view = render(<CycleObservation timestamp={timestamp} route={{...route, factory_observation: reading}}/>);
+  expect(screen.getByText(/Phase sum 6.3 kW.*Reported total 4.7 kW.*Difference 1.6 kW/)).toBeVisible();
+  expect(screen.getByText(/Phase sum differs/)).toBeVisible();
+  expect(screen.getByText(/5 kW.*Measurement only/)).toBeVisible();
+  expect(screen.getByText("Draw without ID")).toBeInTheDocument();
+  expect(screen.queryByText(/Limits by outlet/)).toBeNull();
+  view.rerender(<CycleObservation timestamp={timestamp} route={{...route, factory_observation: {...reading, meter: null}}}/>);
+  expect(screen.getByText("PT reading unavailable.")).toBeVisible();
+  expect(screen.queryByText(/Phase sum/)).toBeNull();
+});
+
 it("separates standby limits from occupied demand and warns on arrivals", () => {
   const budget = {connected_kw: 18.3, standby_kw: 30.4, phase_kw: {L1: 18.3, L2: 0, L3: 0}, starts_over_limit: 4};
   const observation = {...route,
