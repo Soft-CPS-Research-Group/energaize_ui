@@ -150,11 +150,14 @@ export function observationNode(
   { pair, cycle, error }: Observation,
 ) {
   const role = roleOf(node.kind);
+  // A physical guard awaiting its own configuration can coexist with a
+  // completed simulation. Keep the warning and show both in the inspector.
+  const pendingGuard = role === "guard" && node.component?.state === "awaiting_configuration";
   if (
     !role ||
     !pair ||
     node.tone === "error" ||
-    node.component?.health === "unhealthy" ||
+    (node.component?.health === "unhealthy" && !(pendingGuard && cycle)) ||
     node.state === "Move pending"
   )
     return;
@@ -182,7 +185,7 @@ export function observationNode(
           .replace(/^.* · /, "")
           .replace(/^./, (c) => c.toUpperCase());
   const warning =
-    !!error ||
+    pendingGuard || !!error ||
     (!off &&
       !!cycle &&
       (!active || (role === "guard" && verdict(cycle) !== "Passed")));

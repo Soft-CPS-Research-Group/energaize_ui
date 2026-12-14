@@ -647,7 +647,11 @@ it("keeps live algorithms and the simulation review inside the existing map node
     last:{timestamp:new Date().toISOString(),mode:"observe",physical_validation:false,dispatched:false,
       dispatch_authorized:false,selected:"primary",primary:{state:"proposed",proposal:[{value:-1.1}]},
       shadow:{state:"proposed",proposal:[{value:-0.8}]},fail_safe:{state:"passed",preview:[{value:-1.1}]}}};
-  const calls=setup(data,draft,false,[],policy);
+  const map={...data,components:[...data.components,{
+    ...data.components[1],id:"guard",kind:"fail_safe",planned:false,
+    state:"awaiting_configuration",health:"unhealthy",
+  }]};
+  const calls=setup(map,draft,false,[],policy);
   const primary=await screen.findByRole("button",{name:"Primary inference · Self-consumption"});
   expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
   expect(screen.queryByText(/Observation only|Save comparison/)).not.toBeInTheDocument();
@@ -664,6 +668,8 @@ it("keeps live algorithms and the simulation review inside the existing map node
   fireEvent.click(screen.getByRole("button",{name:"Close"}));
   fireEvent.click(screen.getByRole("button",{name:"Fail-safe supervisor · Simulation · Passed"}));
   expect(screen.getByText("Battery power limits")).toBeVisible();
+  expect(screen.getByText("Awaiting configuration")).toBeVisible();
+  expect(screen.getByRole("button",{name:"Fail-safe supervisor · Simulation · Passed"})).toHaveAttribute("data-service-tone","warning");
   expect(screen.getByLabelText("Include in house deployment")).toBeChecked();
   expect(screen.getByText("Passed · -1.1 kW")).toBeVisible();
   expect(calls.mock.calls.every(([,init])=>!init?.method)).toBe(true);
