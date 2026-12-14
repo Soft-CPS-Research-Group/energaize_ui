@@ -1,3 +1,4 @@
+import { ObservationPair } from "./ObservationPair";
 import { ChargingObservation } from "./ChargingObservation";
 import {
   useCallback,
@@ -853,6 +854,7 @@ function SiteDeployment({
           </button>
         </div>
       )}
+      {map && draft && !error && <ObservationPair key={siteId} siteId={siteId} />}
       {map && draft && !error && !output?.error && observed && <ChargingObservation
         route={observed.calculations?.observation_route} timestamp={observed.timestamp}
         inspect={() => {setLinkedCycle(observed.timestamp); open("messages");}}
