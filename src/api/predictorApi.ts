@@ -18,6 +18,9 @@ export interface PredictorHistoryDataPoint {
 export interface PredictorHistoryResponse {
   consumption: PredictorHistoryDataPoint[];
   production: PredictorHistoryDataPoint[];
+  /** Simulated values (no physical meter) the forecast uses where there is no reading; never training data. */
+  simulatedConsumption?: PredictorHistoryDataPoint[];
+  simulatedProduction?: PredictorHistoryDataPoint[];
 }
 
 /** The latest published forecast; every field is null until the house gets its first one. */
@@ -158,14 +161,17 @@ export async function getHouses(): Promise<string[]> {
 }
 
 export async function getHistory(houseId: string, days: number = 3): Promise<PredictorHistoryResponse> {
+  type LaneHistory = { data: PredictorHistoryDataPoint[]; simulated?: PredictorHistoryDataPoint[] };
   const [consumption, production] = await Promise.all([
-    predictorHttp<{data: PredictorHistoryDataPoint[]}>(`/api/houses/${houseId}/history?days=${days}&lane=consumption`),
-    predictorHttp<{data: PredictorHistoryDataPoint[]}>(`/api/houses/${houseId}/history?days=${days}&lane=production`)
+    predictorHttp<LaneHistory>(`/api/houses/${houseId}/history?days=${days}&lane=consumption`),
+    predictorHttp<LaneHistory>(`/api/houses/${houseId}/history?days=${days}&lane=production`)
   ]);
-  
+
   return {
     consumption: consumption.data || [],
-    production: production.data || []
+    production: production.data || [],
+    simulatedConsumption: consumption.simulated || [],
+    simulatedProduction: production.simulated || [],
   };
 }
 

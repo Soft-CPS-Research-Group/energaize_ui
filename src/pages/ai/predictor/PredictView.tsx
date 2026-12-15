@@ -185,6 +185,8 @@ export function PredictView({ selectedHouseId, timezone }: PredictViewProps) {
   );
   const quarterHour = Math.floor(Date.now() / SLOT_MS) * SLOT_MS;
   const accuracy = useMemo(() => forecastAccuracy(history, predHistory, quarterHour), [history, predHistory, quarterHour]);
+  const hasSimulatedConsumption = !!history?.simulatedConsumption?.length;
+  const hasSimulatedProduction = !!history?.simulatedProduction?.length;
   const isConsumption = activeLane === "consumption" || activeLane === "both";
   const isProduction  = activeLane === "production"  || activeLane === "both";
 
@@ -195,6 +197,8 @@ export function PredictView({ selectedHouseId, timezone }: PredictViewProps) {
     const actualCandidates: (number | null)[] = [
       isConsumption ? pt.actualConsumption : null,
       isProduction ? pt.actualProduction : null,
+      isConsumption ? pt.simulatedConsumption : null,
+      isProduction ? pt.simulatedProduction : null,
     ];
     const predCandidates: (number | null)[] = [
       isConsumption ? pt.predictedConsumption : null,
@@ -529,6 +533,21 @@ export function PredictView({ selectedHouseId, timezone }: PredictViewProps) {
                 connectNulls={false}
               />
             )}
+            {isConsumption && !bandsOnly && hasSimulatedConsumption && (
+              <Line
+                yAxisId="left"
+                type="monotone"
+                dataKey="simulatedConsumption"
+                stroke={LANE_COLORS.consumption.actual}
+                strokeWidth={2}
+                strokeDasharray="1 3"
+                strokeLinecap="round"
+                name="Simulated consumption"
+                dot={false}
+                isAnimationActive={false}
+                connectNulls={false}
+              />
+            )}
             {isConsumption && (
               <Line
                 yAxisId="left"
@@ -552,6 +571,21 @@ export function PredictView({ selectedHouseId, timezone }: PredictViewProps) {
                 stroke={LANE_COLORS.production.actual}
                 strokeWidth={2}
                 name="Measured production"
+                dot={false}
+                isAnimationActive={false}
+                connectNulls={false}
+              />
+            )}
+            {isProduction && !bandsOnly && hasSimulatedProduction && (
+              <Line
+                yAxisId="left"
+                type="monotone"
+                dataKey="simulatedProduction"
+                stroke={LANE_COLORS.production.actual}
+                strokeWidth={2}
+                strokeDasharray="1 3"
+                strokeLinecap="round"
+                name="Simulated production"
                 dot={false}
                 isAnimationActive={false}
                 connectNulls={false}
