@@ -40,6 +40,9 @@ export interface ChartDataPoint {
   label: string;
   actualConsumption: number | null;
   actualProduction: number | null;
+  // Simulated values (no physical meter) used by the forecast where there is no reading
+  simulatedConsumption: number | null;
+  simulatedProduction: number | null;
   predictedConsumption: number | null;
   predictedProduction: number | null;
   // Confidence bands stored as (base, height) pairs for Recharts stacked <Area>
@@ -74,6 +77,8 @@ function makePoint(timeIso: string): ChartDataPoint {
     label: dayjs(timeIso).format("HH:mm DD/MM"),
     actualConsumption: null,
     actualProduction: null,
+    simulatedConsumption: null,
+    simulatedProduction: null,
     predictedConsumption: null,
     predictedProduction: null,
     cBandLo: null, cBandHi: null, cBandQ1Lo: null, cBandQ1Hi: null,
@@ -195,6 +200,12 @@ export function buildPredictorTimeline(
     history.production?.forEach((pt) => {
       getOrCreate(pt.timestamp).actualProduction = pt.value ?? null;
     });
+    history.simulatedConsumption?.forEach((pt) => {
+      getOrCreate(pt.timestamp).simulatedConsumption = pt.value ?? null;
+    });
+    history.simulatedProduction?.forEach((pt) => {
+      getOrCreate(pt.timestamp).simulatedProduction = pt.value ?? null;
+    });
   }
 
   // Add latest predictions anchored at the snapped target_time
@@ -237,6 +248,8 @@ export function buildPredictorTimeline(
       (pt) =>
         pt.actualConsumption    != null ||
         pt.actualProduction     != null ||
+        pt.simulatedConsumption != null ||
+        pt.simulatedProduction  != null ||
         pt.predictedConsumption != null ||
         pt.predictedProduction  != null ||
         pt.cBandLo              != null ||
