@@ -42,3 +42,16 @@ it('reports only fresh confirmed collector gaps, scoped by site', () => {
   }, {a:'RH42', b:'RH43', c:'RH01'}, Date.parse('2026-12-16T08:19:00Z'));
   expect(list).toEqual(['Collector check at 08:18 Lisbon time','Simultaneous input loss at RH42','No recent input at RH43','Archive unverified at RH01']);
 });
+
+
+it('labels the BAU input window separately from the available EV minutes', () => {
+  const measured = { net_kwh:439.574, peak_import_kw:72.754 };
+  const lower = { net_kwh:438.749, peak_import_kw:72.754 };
+  const site_balance = { quarters:81, reference:measured, reserve_one:lower, occupied_only:lower };
+  render(<DailyChargingReplay report={{ ...report, site_balance }}/>);
+  fireEvent.click(screen.getByText(/Daily EV replay/));
+  expect(screen.getByText(/81 complete quarters/)).toBeVisible();
+  expect(screen.getByText(/439.57 kWh net/)).toBeVisible();
+  expect(screen.getAllByText(/438.75 kWh net/)).toHaveLength(2);
+  expect(screen.getByText(/does not count as savings/)).toBeVisible();
+});
