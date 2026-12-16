@@ -1134,6 +1134,7 @@ function SiteDeployment({
             <p>Planned connection. This house plan prepares the secondary inference instance. Percepta will send cycles and receive its proposals when the fallback integration is enabled.</p>
           ) : selected === "issues" ? <><HouseAttention siteId={siteId} details/><button className="btn" onClick={()=>open("percepta")}>Review Percepta inputs</button></> : selected === "sensors" ? <EquipmentSources siteId={siteId}/> : selected === "messages" ? (
             <PerceptaMessages
+              dailyReplay={observation.error ? undefined : observation.pair?.daily_replay}
               initialCycle={linkedCycle}
               siteId={siteId}
               siteName={siteName}

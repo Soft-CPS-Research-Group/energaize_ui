@@ -64,3 +64,11 @@
 .charging-limit-table table { width: 100%; border-collapse: collapse; text-align: right; white-space: nowrap; }
 .charging-limit-table :is(th,td) { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .charging-limit-table th:first-child { text-align: left; }
+
+.charging-day { margin-block: 12px; }
+.charging-day summary { cursor: pointer; font-weight: 600; line-height: 1.6; }
+.charging-day summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+@media (max-width: 580px) {
+  .charging-day dl > div { align-items: flex-start; flex-direction: column; gap: 6px; }
+  .charging-day dd { text-align: left; }
+}

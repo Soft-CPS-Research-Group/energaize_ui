@@ -15,6 +15,9 @@ type FactoryReading = {
   confirmed?: Record<string, {observed_at: string; scope: string}>;
   meter?: {l1: number; l2: number; l3: number; l123: number; phase_sum_kw: number; delta_kw: number; mismatch: boolean} | null;
 };
+type BatteryTrial = { scope: string; sent: boolean; proposed_kw: number };
+type ImportEstimate = { proposed_upper_kw: number; within_import_limit: boolean };
+
 export type ObservationRoute = {
   timestamp: string;
   mode: string;
@@ -27,7 +30,8 @@ export type ObservationRoute = {
   charger_comparison?: { state: string; primary_budget?: Budget; primary?: NextReading; shadow?: NextReading };
   factory_observation?: FactoryReading;
   battery_window?: {state: string; primary?: StorageResult; shadow?: StorageResult};
-  virtual_battery?: {state: string; timestamp: string; soc_pct?: number; applied_kw?: number};
+  virtual_battery?: {state: string; timestamp: string; soc_pct?: number; applied_kw?: number; tariff_shadow?: BatteryTrial; peak_trial?: BatteryTrial};
+  cabinet_taper_trial?: {state: string; shifted_kw?: number; sent: boolean; scope: string};
   projection?: { basis?: string; soc: number } | null;
   forecast?: { published: string; target: string; net_kw: number } | null;
   native_minute?: { measured_kw: number; outlets: number; occupied: number; solar_kw: number; observed_at?: string } | null;
@@ -46,7 +50,7 @@ export type ObservationRoute = {
   selected: string | null;
   fail_safe: { state: string; outcome?: string; verified?: boolean; preview?: Limit[]; phase_limit_exceeded?: boolean;
     reasons?: string[]; assessment?: string; dispatch_authorized?: boolean;
-    aggregate_projection?: {limit_kw: number; proposed_upper_kw: number} };
+    aggregate_projection?: {limit_kw: number; proposed_upper_kw: number; comparison?: {shadow?: ImportEstimate}} };
 };
 
 const models: Record<string, string> = {
@@ -175,12 +179,15 @@ function AggregateReview({route}: {route: ObservationRoute}) {
   if (route.selected !== "primary" || route.primary.state !== "proposed" ||
       guard.state !== "withheld" || guard.dispatch_authorized !== false ||
       !guard.aggregate_projection || !route.projection || route.input_issue) return null;
-  const {limit_kw, proposed_upper_kw} = guard.aggregate_projection;
+  const {limit_kw, proposed_upper_kw, comparison} = guard.aggregate_projection;
+  const shadow = comparison?.shadow;
   if (!Number.isFinite(limit_kw) || limit_kw <= 0 || !Number.isFinite(proposed_upper_kw)) return null;
   const checked = (window?.state === "bounded_import" || window?.state === "simulated") &&
     window.primary?.aggregate_check;
   return <>
     <p>Primary proposal · Upper import estimate {power(proposed_upper_kw)} · Connection limit {power(limit_kw)}</p>
+    {route.shadow.state === "proposed" && shadow && Number.isFinite(shadow.proposed_upper_kw) &&
+      <p>Shadow proposal · Upper import estimate {power(shadow.proposed_upper_kw)} · {shadow.within_import_limit && shadow.proposed_upper_kw <= limit_kw ? "Within total limit only" : "Total limit exceeded"}</p>}
     {checked && checked.limit_kw === limit_kw && Number.isFinite(checked.upper_kw) && <>
       <p>After battery limits · {power(checked.upper_kw)} upper import estimate · <strong>
         {checked.within_limit && checked.upper_kw <= limit_kw ? "Within total limit only" : "Total limit exceeded"}
@@ -277,6 +284,7 @@ export function CycleObservation({route, timestamp, inspect}: {
   const paired = primary.instance === "shared_bb_v2" && primary.state === "proposed" &&
     ["BB000SMI_1", "BB000SMI_2"].every(id => primary.proposal?.some(p => p.equipment_id === id));
   const battery = route.virtual_battery;
+  const taper = route.cabinet_taper_trial;
   const comparable = connected && !route.input_quality?.hold && comparison?.primary_budget;
   const risk = comparable && connected ? connected.starts_over_limit : 0;
   if (inspect) return <div className="charging-observation-strip">
@@ -327,7 +335,14 @@ export function CycleObservation({route, timestamp, inspect}: {
     {route.factory_observation && <FactoryReadings reading={route.factory_observation} paired={paired}/>}
     {route.factory_observation && battery?.state === "simulated" && Date.parse(battery.timestamp) === Date.parse(timestamp) &&
       Number.isFinite(battery.soc_pct) && Number.isFinite(battery.applied_kw) &&
-      <p>Virtual battery B01 · {battery.soc_pct?.toFixed(1)}% · {power(battery.applied_kw)} simulated</p>}
+      <>
+        <p>Virtual battery B01 · {battery.soc_pct?.toFixed(1)}% · {power(battery.applied_kw)} simulated</p>
+        {([["OMIE", battery.tariff_shadow], ["Peak shaving", battery.peak_trial]] as const).map(([label, trial]) =>
+          trial?.scope === "comparison_only" && trial.sent === false && Number.isFinite(trial.proposed_kw) &&
+          <small key={label}>{label} comparison · {power(trial.proposed_kw)} proposed</small>)}
+      </>}
+    {paired && !route.input_quality?.hold && taper?.state === "compared" && taper.scope === "comparison_only" &&
+      taper.sent === false && Number.isFinite(taper.shifted_kw) && <p>Two-car simulation · {power(taper.shifted_kw)} reassigned within the 25 kW limit</p>}
     {ids.length > 0 && <details>
       <summary>Limits by outlet ({ids.length})</summary>
       <div className="charging-limit-table"><table aria-label="Limits by outlet">

@@ -57,7 +57,35 @@ export interface CommunityEnergySeries {
   })[];
 }
 
+type CollectorState = {
+  state: 'missing' | 'unverified' | 'receiving' | 'pending';
+  checked_until: string;
+  shared_since?: string | null;
+};
+
+export function collectorNotices(health: Record<string, CollectorState> | undefined, names: Record<string,string> = {}, now = Date.now()) {
+  const groups = { shared: [] as string[], missing: [] as string[], unverified: [] as string[] };
+  let at = 0;
+  for (const [site, item] of Object.entries(health || {})) {
+    const checked = Date.parse(item.checked_until);
+    if (!Number.isFinite(checked) || checked > now || now - checked > 300000) continue;
+    if (item.state !== 'unverified' && item.state !== 'missing') continue;
+    const group = item.state === 'missing' && item.shared_since ? 'shared' : item.state;
+    groups[group].push(names[site] || site);
+    at = Math.max(at, checked);
+  }
+  if (!at) return [];
+  const time = new Date(at).toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit',timeZone:'Europe/Lisbon'});
+  return [
+    'Collector check at ' + time + ' Lisbon time',
+    groups.shared.length ? 'Simultaneous input loss at ' + groups.shared.sort().join(', ') : '',
+    groups.missing.length ? 'No recent input at ' + groups.missing.sort().join(', ') : '',
+    groups.unverified.length ? 'Archive unverified at ' + groups.unverified.sort().join(', ') : '',
+  ].filter(Boolean);
+}
+
 type SensorReportingSeries = Pick<CommunityEnergySeries, 'metric' | 'sources'> & {
+  input_health?: Record<string, CollectorState>;
   points: {
     timestamp: string;
     sensor_issues?: SensorEvidence[];
@@ -219,6 +247,11 @@ function useCommunityMeasurements(communityId: string, sensors: boolean, read: t
       if (!available.length) throw new Error(errors.join(' · '));
       if (errors.length) errors.unshift('Counts cover available sources only.');
       const reporting = communitySensorPoints(available, siteNames);
+      if (Math.abs(Date.now() - end) <= 300000) {
+        const grid: SensorReportingSeries | undefined = available.find(item => item.metric === 'grid-import');
+        const names = Object.fromEntries((grid?.sources ?? []).flatMap(row => row.site_name ? [[row.site_id, row.site_name]] : []));
+        errors.push(...collectorNotices(grid?.input_health, {...names, ...siteNames}));
+      }
       if (reporting.reviewSites.length) errors.push(`Unusual energy readings at ${reporting.reviewSites.join(', ')} could not be recovered automatically. Select an interval for details.`);
       if (reporting.hasUnverifiedIntervals) errors.push('Some channels could not be verified. The line counts only channels with complete readings.');
       points = reporting.points.flatMap(withSensorIncidents);

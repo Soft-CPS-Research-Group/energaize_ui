@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { runtimeRequest } from "../api/runtimeApi";
+import type { ChargingReplay } from "./DailyChargingReplay";
 import type { ObservationRoute } from "./CycleObservation";
 import type { GraphNode, InferenceService } from "./deploymentModel";
 
@@ -10,6 +11,7 @@ type Pair = Selection & {
   scope?: string;
   choices: string[];
   last?: ObservationRoute | null;
+  daily_replay?: ChargingReplay | null;
 };
 type Response = Pair | { available: false };
 

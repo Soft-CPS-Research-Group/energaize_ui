@@ -1,3 +1,4 @@
+import { DailyChargingReplay, type ChargingReplay } from "./DailyChargingReplay";
 import { CycleObservation, type ObservationRoute } from "./CycleObservation";
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Copy, Download, Pause, Play, Radio, RefreshCw, Search } from 'lucide-react';
@@ -65,7 +66,7 @@ export function MessageEquipment({ entities, names }: { entities: unknown; names
 }
 
 /** Inspect persisted output, independently of inference and without consuming broker messages. */
-export function PerceptaMessages({ siteId, siteName, onBack, periodSeconds, initialCycle }: { initialCycle?: string; siteId: string; siteName: string; periodSeconds?: number; onBack: () => void }) {
+export function PerceptaMessages({ siteId, siteName, onBack, periodSeconds, initialCycle, dailyReplay }: { dailyReplay?: ChargingReplay | null; initialCycle?: string; siteId: string; siteName: string; periodSeconds?: number; onBack: () => void }) {
   const [batch, setBatch] = useState<MessageBatch | null>(null);
   const [selected, setSelected] = useState<PerceptaMessage | null>(null);
   const [paused, setPaused] = useState(false), [follow, setFollow] = useState(!initialCycle);
@@ -143,6 +144,7 @@ export function PerceptaMessages({ siteId, siteName, onBack, periodSeconds, init
     <header className="percepta-messages-heading"><div><span className="eyebrow">{siteName} · Percepta</span><h2>Messages</h2><p>Page checks every {intervalSeconds} seconds.{period && ` Each cycle covers ${period} seconds.`}</p></div>
       <div className="actions"><button className="btn" onClick={() => { setPaused(!paused); if(paused) void load(); else request.current?.abort(); }}><>{paused ? <Play size={15}/> : <Pause size={15}/>}</>{paused ? 'Resume' : 'Pause'}</button><button className="btn" disabled={busy} onClick={() => void load()}><RefreshCw size={15}/>{busy ? 'Updating…' : 'Refresh'}</button></div>
     </header>
+    <DailyChargingReplay report={dailyReplay}/>
     <div className="percepta-messages-status"><span role="status"><Radio size={15}/>{status}</span><span>{latest ? `Last message ${time(latest.timestamp)}` : 'No message received yet'}</span><small>{batch ? `Checked ${time(batch.checked_at)}` : 'Checking source…'}</small></div>
     {error && <p role="alert" className="notice">{error}{batch ? ' Previously loaded messages remain visible.' : ''}</p>}
     {batch?.notice && <p className="notice">{batch.notice}</p>}
