@@ -107,7 +107,7 @@ const initial: Draft = {
   blockers: ["Final service contracts are pending."],
 };
 
-function setup(map = data, draft = initial, fail = false, messages: unknown[] = [], policy:unknown={available:false}) {
+function setup(map = data, draft = initial, fail = false, messages: unknown[] = [], policy:unknown={available:false}, forecasts?:unknown) {
   const calls = vi.fn(async (url: string, init?: RequestInit) => {
     const path = new URL(url, "http://localhost").pathname;
     const empty = {
@@ -123,6 +123,7 @@ function setup(map = data, draft = initial, fail = false, messages: unknown[] = 
       return Response.json({ status: "ok" });
     if (path.endsWith("/messages")) return Response.json({...empty, available:true, messages});
     if (path.endsWith("/observation-policy")) return Response.json(policy);
+    if (forecasts && path.endsWith("/forecasts/PR01/demand_power/series")) return Response.json(forecasts);
     if (path.endsWith("/model-catalog")) return Response.json([]);
     if (path.endsWith("/deployment-draft") && init?.method === "PUT") {
       if (fail)
@@ -754,5 +755,31 @@ it("keeps a shared forecast inactive when there is no receipt or real prediction
   expect(await screen.findByRole("button",{name:"Forecasting · No recent forecast"})).toHaveAttribute("data-active","false");
   fireEvent.click(screen.getByRole("button",{name:"Fail-safe supervisor · Off"}));
   expect(screen.getByRole("combobox",{name:"Mode"})).toHaveValue("off");
+  expect(calls.mock.calls.every(([,init])=>!init?.method)).toBe(true);
+});
+
+it.each(["hq", "sm"])("uses archived forecasts between publications and distinguishes the isolated supervisor at %s", async scope => {
+  const draft: Draft={...initial,revision:"saved",fail_safe_mode:"off",
+    services:{...initial.services,controller_secondary:"cloud",fail_safe:"cloud"},
+    included_services:["percepta","controller"]};
+  const now=Date.now(), timestamp=new Date(now).toISOString();
+  const policy={available:true,scope,primary:"without_flex",shadow:"with_flex",revision:"a".repeat(64),
+    choices:["without_flex","with_flex"],last:{
+      timestamp,mode:"observe",dispatched:false,dispatch_authorized:false,physical_validation:false,
+      primary:{state:"proposed"},shadow:{state:"proposed"},
+      enforce_rehearsal:{state:"validated",mode:"enforce",sent:false,physical_ready:false,dispatch_authorized:false},
+    }};
+  const issued_at=new Date(now-13*60000).toISOString();
+  const entities={PR01:{entity_type_id:"forecast_service",parameters:{
+    demand_power:{parameter_type_id:"power_consumption_prediction",measurement_unit:"kW",generated:true,final_values:[]},
+  }}};
+  const vintages=[{issued_at,unit:"kW",quality:"available",generated:false,
+    intervals:[{period_start:issued_at,period_end:new Date(now+120000).toISOString(),value:0}]}];
+  const calls=setup(data,draft,false,[{timestamp,id:"live",truncated:false,payload:{entities}}],policy,
+    {site_id:"house",source_status:"linked",vintages});
+  expect(await screen.findByRole("button",{name:"Forecasting · Forecasts received"})).toHaveAttribute("data-active","true");
+  fireEvent.click(screen.getByRole("button",{name:"Fail-safe supervisor · Enforce (simulation) · Off (physical)"}));
+  expect(screen.getByRole("combobox",{name:"Physical mode"})).toHaveValue("off");
+  expect(screen.getByRole("option",{name:"Enforce"})).toBeDisabled();
   expect(calls.mock.calls.every(([,init])=>!init?.method)).toBe(true);
 });

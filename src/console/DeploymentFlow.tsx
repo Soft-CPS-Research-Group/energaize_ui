@@ -44,6 +44,7 @@ export function useObservation<T>(
   key: string,
   load: (signal: AbortSignal) => Promise<T>,
   delay: number | ((value?: T) => number),
+  enabled = true,
 ) {
   const [state, setState] = useState<{
     key: string;
@@ -54,6 +55,7 @@ export function useObservation<T>(
   interval.current = delay;
   const fixedDelay = typeof delay === "number" ? delay : undefined;
   useEffect(() => {
+    if (!enabled) return;
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let busy = false;
@@ -90,8 +92,8 @@ export function useObservation<T>(
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, [key, load, fixedDelay]);
-  return state?.key === key ? state : undefined;
+  }, [key, load, fixedDelay, enabled]);
+  return enabled && state?.key === key ? state : undefined;
 }
 
 export async function feed(

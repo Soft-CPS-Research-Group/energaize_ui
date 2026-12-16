@@ -33,6 +33,9 @@ export type ObservationRoute = {
   native_minute?: { measured_kw: number; outlets: number; occupied: number; solar_kw: number; observed_at?: string } | null;
   input_quality?: { hold: boolean; codes: string[]; lost?: number; matched_minute?: string };
   review_window?: { state: string; budget_ms?: number };
+  enforce_rehearsal?: {
+    state: string; mode: string; sent: boolean; physical_ready: boolean; dispatch_authorized: boolean;
+  };
   handoff_rehearsal?: {
     state: string; physical_ready: boolean; sent: boolean;
     transition?: { state: string; upper_total_kw: number; upper_phase_kw: Record<string, number> };

@@ -7,6 +7,7 @@ type Role = "primary" | "shadow";
 type Selection = { primary: string; shadow: string | null; revision: string };
 type Pair = Selection & {
   available: true;
+  scope?: string;
   choices: string[];
   last?: ObservationRoute | null;
 };

@@ -15,8 +15,43 @@ type Vintage = {
 type Response = { site_id: string; source_status: string; vintages: Vintage[] };
 type Chart = { id: string; name: string; series: Vintage };
 
-// The Runtime buffer covers fewer than 15 minutes. Only request the precise
-// publication confirmed by the decision receipt, using this site's channel IDs.
+function seriesUrl(site: string, entity: string, id: string, query: URLSearchParams) {
+  return "/telemetry-api/api/measurements/sites/" + site + "/forecasts/" +
+    encodeURIComponent(entity) + "/" + encodeURIComponent(id) + "/series?" + query;
+}
+
+// Charging algorithms do not use a forecast in their decision receipt. Look
+// for a real publication on the active collector's consumption channel.
+export function consumptionChannel(entities: unknown) {
+  for (const [entity, data] of Object.entries((entities || {}) as Record<string, Entity>)) {
+    if (data?.entity_type_id !== "forecast_service") continue;
+    for (const [id, p] of Object.entries(data.parameters || {})) {
+      if (p?.parameter_type_id === "power_consumption_prediction" && p.measurement_unit === "kW")
+        return { entity, id };
+    }
+  }
+}
+
+export async function latestPublication(
+  site: string, entity: string, id: string, signal: AbortSignal, now = Date.now(),
+) {
+  const start = now - 17 * 60000;
+  const query = new URLSearchParams({
+    from_ts: new Date(start).toISOString(),
+    until_ts: new Date(now).toISOString(),
+    limit: "18",
+  });
+  const data = await readJson<Response>(seriesUrl(site, entity, id, query), signal);
+  if (data.site_id !== site || data.source_status !== "linked") return;
+  return data.vintages.filter(v => {
+    const time = Date.parse(v.issued_at);
+    return time >= start && time <= now && v.generated === false &&
+      v.quality === "available" && v.unit === "kW" && v.intervals.some(i =>
+        Number.isFinite(i.value) && Date.parse(i.period_start) <= now && now < Date.parse(i.period_end));
+  }).sort((a,b) => Date.parse(b.issued_at) - Date.parse(a.issued_at))[0]?.issued_at;
+}
+
+// Load the other channels only when inspecting a specific publication.
 export function ArchivedForecast({
   site,
   issued,
@@ -48,15 +83,7 @@ export function ArchivedForecast({
       limit: "1",
     });
     async function read({ entity, id, name, unit }: (typeof sources)[number]) {
-      const url =
-        "/telemetry-api/api/measurements/sites/" +
-        site +
-        "/forecasts/" +
-        encodeURIComponent(entity) +
-        "/" +
-        encodeURIComponent(id) +
-        "/series?" +
-        query;
+      const url = seriesUrl(site, entity, id, query);
       const response = await readJson<Response>(url, abort.signal);
       if (response.site_id !== site || response.source_status !== "linked")
         return;

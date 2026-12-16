@@ -1,5 +1,6 @@
 import { ObservationSettings, observationNode, useObservationPair } from "./ObservationPair";
 import { CycleObservation, isCycleObservation } from "./CycleObservation";
+import { consumptionChannel, latestPublication } from "./ArchivedForecast";
 import {
   useCallback,
   useEffect,
@@ -371,8 +372,25 @@ function SiteDeployment({
   );
   const confirmedArchive = recent(archive?.value?.messages[0], period);
   const confirmedCycle = recent(output?.value?.messages[0], period);
-  const publication = forecastPublication(observation.cycle);
+  const charging = observation.pair?.scope === "hq" || observation.pair?.scope === "sm";
+  const channel = charging && confirmedCycle && assigned?.forecasting === "cloud"
+    ? consumptionChannel(output?.value?.messages[0]?.payload.entities) : undefined;
+  const entity = channel?.entity, parameter = channel?.id;
+  const archiveForecast = useObservation(
+    JSON.stringify([siteId, entity, parameter]),
+    useCallback(async (signal) => entity && parameter
+      ? latestPublication(siteId, entity, parameter, signal) : undefined, [siteId, entity, parameter]),
+    60000,
+    !!channel,
+  );
   const now = Date.now();
+  const archived = archiveForecast?.value;
+  const publication = forecastPublication(observation.cycle, now) ??
+    (archived && now - Date.parse(archived) <= 17 * 60000 ? archived : undefined);
+  const rehearsal = observation.cycle?.enforce_rehearsal;
+  const simulatedEnforce = charging && rehearsal?.mode === "enforce" &&
+    rehearsal.state === "validated" && rehearsal.sent === false &&
+    rehearsal.physical_ready === false && rehearsal.dispatch_authorized === false;
   const activeForecast = confirmedCycle && (!!publication || !!output?.value?.messages.some(m =>
     recent(m, period, now) && receivedForecasts(m).some(series =>
       series.intervals.some(i => Date.parse(String(i.period_start)) <= now && now < Date.parse(String(i.period_end))),
@@ -704,7 +722,10 @@ function SiteDeployment({
     const lit = policy?.active ?? activity(n);
     const sharedForecast = n.kind==="forecasting" && !n.component && assigned?.forecasting==="cloud";
     const state = sharedForecast && lit ? "Forecasts received" :
+      sharedForecast && channel && archiveForecast?.error ? "Forecast check unavailable" :
+      sharedForecast && channel && !archiveForecast ? "Checking forecasts…" :
       sharedForecast && observation.pair && output?.value ? "No recent forecast" :
+      simulatedEnforce && plannedMode === failSafeLabels.off ? "Enforce (simulation) · Off (physical)" :
       plannedMode ?? policy?.state ?? n.state;
     const supporting = supportingKinds.includes(n.kind);
     const signalLabel = supporting
@@ -1272,7 +1293,7 @@ function SiteDeployment({
               confirmed for this house.
             </p>
           ) : selected === "fail_safe" ? (
-            <label className="deployment-field">Mode
+            <label className="deployment-field">{charging ? "Physical mode" : "Mode"}
               <select value={draft ? failSafeMode(draft) : "off"}
                 disabled={!!busy || !draft?.fail_safe_mode || !assigned}
                 onChange={event => setFailSafeMode(event.target.value as FailSafeMode)}>
