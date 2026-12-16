@@ -3,6 +3,10 @@ type Budget = { connected_kw: number; standby_kw: number; phase_kw: Record<strin
 type NextReading = { draw_above_offer_kw: number; previous_over_limit: boolean; increases_first_over_limit: boolean };
 type Lane = { state: string; instance?: string; allocation_kw?: number; proposal?: Limit[]; occupied_budget?: Budget;
   offer_cap_kw?: number; model_output_kw?: number };
+type StorageResult = {
+  simulated_kw: number;
+  aggregate_check?: {upper_kw: number; limit_kw: number; within_limit: boolean};
+};
 type FactoryReading = {
   state: string;
   plugs?: Record<string, {state: string; power_kw?: number; reported_limit_kw?: number}>;
@@ -22,6 +26,8 @@ export type ObservationRoute = {
   input_issue?: string;
   charger_comparison?: { state: string; primary_budget?: Budget; primary?: NextReading; shadow?: NextReading };
   factory_observation?: FactoryReading;
+  battery_window?: {state: string; primary?: StorageResult; shadow?: StorageResult};
+  virtual_battery?: {state: string; timestamp: string; soc_pct?: number; applied_kw?: number};
   projection?: { basis?: string; soc: number } | null;
   forecast?: { published: string; target: string; net_kw: number } | null;
   native_minute?: { measured_kw: number; outlets: number; occupied: number; solar_kw: number; observed_at?: string } | null;
@@ -36,7 +42,8 @@ export type ObservationRoute = {
   shadow: Lane;
   selected: string | null;
   fail_safe: { state: string; outcome?: string; verified?: boolean; preview?: Limit[]; phase_limit_exceeded?: boolean;
-    reasons?: string[]; assessment?: string; dispatch_authorized?: boolean };
+    reasons?: string[]; assessment?: string; dispatch_authorized?: boolean;
+    aggregate_projection?: {limit_kw: number; proposed_upper_kw: number} };
 };
 
 const models: Record<string, string> = {
@@ -46,6 +53,9 @@ const models: Record<string, string> = {
   icharging_boavista_without_flex_60s: "Boavista · without flexibility",
   icharging_boavista_with_flex_60s: "Boavista · with flexibility",
   connected_minimum_v1: "Boavista · connected vehicles",
+  connected_reserve_one_v1: "Boavista · reserve for one arrival",
+  connected_reserve_two_v2: "Boavista · reserve for two arrivals",
+  shared_bb_v2: "São Mamede · shared 25 kW",
   icharging_sao_mamede_without_virtual_battery_60s: "São Mamede · without virtual battery",
   icharging_sao_mamede_breaker_only_60s: "São Mamede · breaker only",
 };
@@ -156,6 +166,27 @@ function batteryResult({fail_safe: guard, selected, primary, input_issue}: Obser
   return guard.state === "passed" ? "Within simulated limits" : "No evaluation";
 }
 
+function AggregateReview({route}: {route: ObservationRoute}) {
+  const guard = route.fail_safe;
+  const window = route.battery_window;
+  if (route.selected !== "primary" || route.primary.state !== "proposed" ||
+      guard.state !== "withheld" || guard.dispatch_authorized !== false ||
+      !guard.aggregate_projection || !route.projection || route.input_issue) return null;
+  const {limit_kw, proposed_upper_kw} = guard.aggregate_projection;
+  if (!Number.isFinite(limit_kw) || limit_kw <= 0 || !Number.isFinite(proposed_upper_kw)) return null;
+  const checked = (window?.state === "bounded_import" || window?.state === "simulated") &&
+    window.primary?.aggregate_check;
+  return <>
+    <p>Primary proposal · Upper import estimate {power(proposed_upper_kw)} · Connection limit {power(limit_kw)}</p>
+    {checked && checked.limit_kw === limit_kw && Number.isFinite(checked.upper_kw) && <>
+      <p>After battery limits · {power(checked.upper_kw)} upper import estimate · <strong>
+        {checked.within_limit && checked.upper_kw <= limit_kw ? "Within total limit only" : "Total limit exceeded"}
+      </strong></p>
+      {window?.state === "bounded_import" && <small>The estimate allows for unknown battery flow. No solar surplus is assumed.</small>}
+    </>}
+  </>;
+}
+
 function BatteryObservation({route, inspect}: {route: ObservationRoute; inspect?: () => void}) {
   const result = batteryResult(route);
   if (inspect) return <div className="charging-observation-strip">
@@ -173,6 +204,7 @@ function BatteryObservation({route, inspect}: {route: ObservationRoute; inspect?
           <dd>{batteryLane(lane)}</dd></div>)}
       <div><dt>{route.selected === "primary" ? "Fail-safe" : "Input check"}</dt><dd>{result}</dd></div>
     </dl>
+    <AggregateReview route={route}/>
   </section>;
 }
 
@@ -180,12 +212,13 @@ const sessionState: Record<string, string> = {
   idle: "Idle", connected: "Connected", charging: "Charging", draw_without_id: "Draw without ID",
 };
 
-function FactoryReadings({reading}: {reading: FactoryReading}) {
+function FactoryReadings({reading, paired}: {reading: FactoryReading; paired: boolean}) {
   const {meter, plugs, confirmed, checks} = reading;
   if (reading.state !== "observed" || !plugs) return <p>No matching factory snapshot.</p>;
   return <>
-    <p><strong>BB000SMI_2</strong> · {power(plugs.BB000SMI_2?.power_kw)} · Measurement only</p>
-    {checks?.simultaneous_draw && <p>Both BB000SMI outlets report power. Shared capacity is unverified.</p>}
+    <p><strong>BB000SMI_2</strong> · {power(plugs.BB000SMI_2?.power_kw)} · {paired ? "Simulated allocation" : "Measurement only"}</p>
+    {paired && <p>Shared cabinet · 25 kW total · 8 kW minimum per outlet</p>}
+    {checks?.simultaneous_draw && <p>Both BB000SMI outlets report power.</p>}
     {(checks?.primary_above_reported_kw || checks?.shadow_above_reported_kw) ? <p>
       <strong>Above the reported BB000SMI_1 setting</strong>
       {checks.primary_above_reported_kw != null && <> · Primary +{power(checks.primary_above_reported_kw)}</>}
@@ -236,7 +269,11 @@ export function CycleObservation({route, timestamp, inspect}: {
   const budget = route.review_window?.budget_ms;
   const observed = clockTime(sample?.observed_at);
   const comparison = route.charger_comparison;
-  const connected = shadow.instance === "connected_minimum_v1" && shadow.occupied_budget;
+  const connected = shadow.occupied_budget;
+  const primaryBudget = !route.input_quality?.hold && primary.state === "proposed" ? primary.occupied_budget : undefined;
+  const paired = primary.instance === "shared_bb_v2" && primary.state === "proposed" &&
+    ["BB000SMI_1", "BB000SMI_2"].every(id => primary.proposal?.some(p => p.equipment_id === id));
+  const battery = route.virtual_battery;
   const comparable = connected && !route.input_quality?.hold && comparison?.primary_budget;
   const risk = comparable && connected ? connected.starts_over_limit : 0;
   if (inspect) return <div className="charging-observation-strip">
@@ -254,9 +291,10 @@ export function CycleObservation({route, timestamp, inspect}: {
     <p>{measured}{sample && <> across {sample.outlets} outlets · {sample.occupied} in use · {power(sample.solar_kw)} solar</>}</p>
     {observed && <p>Source reading at {observed}</p>}
     <dl>
-      {([["Primary",primary,comparison?.primary_budget],["Shadow",shadow,shadow.occupied_budget]] as const).map(([label,lane,budget]) =>
+      {([["Primary",primary,primaryBudget ?? (comparable ? comparison?.primary_budget : undefined)],
+        ["Shadow",shadow,comparable ? connected : undefined]] as const).map(([label,lane,budget]) =>
         <div key={label}><dt>{label}{lane.instance && <small>{models[lane.instance] ?? lane.instance}</small>}</dt>
-          <dd>{comparable && budget ? <>{power(budget.connected_kw)} connected
+          <dd>{budget ? <>{power(budget.connected_kw)} connected
             <small>{power(budget.standby_kw)} standby</small></> :
             connected ? "Comparison unavailable" : allocation(lane)}
             {lane.offer_cap_kw != null && <small>Cap {power(lane.offer_cap_kw)}
@@ -282,8 +320,11 @@ export function CycleObservation({route, timestamp, inspect}: {
         {comparison.shadow.increases_first_over_limit && <p>Applying shadow increases first could exceed a limit.</p>}
       </>}
     </>}
-    <p>{connected ? "Only the primary reserves standby power. The shadow keeps idle outlets at minimum." : "Proposals include standby limits."} The check covers charger allocations only. Building protection remains unverified.</p>
-    {route.factory_observation && <FactoryReadings reading={route.factory_observation}/>}
+    <p>{primaryBudget ? "Standby offers are separate from connected demand." : "Proposals include standby limits."} The check covers charger allocations only. Building protection remains unverified.</p>
+    {route.factory_observation && <FactoryReadings reading={route.factory_observation} paired={paired}/>}
+    {route.factory_observation && battery?.state === "simulated" && Date.parse(battery.timestamp) === Date.parse(timestamp) &&
+      Number.isFinite(battery.soc_pct) && Number.isFinite(battery.applied_kw) &&
+      <p>Virtual battery B01 · {battery.soc_pct?.toFixed(1)}% · {power(battery.applied_kw)} simulated</p>}
     {ids.length > 0 && <details>
       <summary>Limits by outlet ({ids.length})</summary>
       <div className="charging-limit-table"><table aria-label="Limits by outlet">

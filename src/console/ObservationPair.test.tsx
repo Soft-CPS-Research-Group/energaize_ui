@@ -27,6 +27,16 @@ it("offers the connected-only candidate on the shadow lane only", async () => {
   expect(screen.getByRole("option", {name: /connected vehicles/})).toBeInTheDocument();
 });
 const saved = vi.fn();
+it("keeps the two-arrival variant on the shadow lane and recognises the one-arrival primary", async () => {
+  const one = "connected_reserve_one_v1";
+  const two = "connected_reserve_two_v2";
+  call.mockResolvedValue({...pair, choices: [...pair.choices, one, two], primary: one});
+  const view = render(<Editor kind="controller"/>);
+  expect(await screen.findByLabelText("Algorithm")).toHaveValue(one);
+  expect(screen.queryByRole("option", {name: /two arrivals/})).toBeNull();
+  view.rerender(<Editor kind="controller_secondary"/>);
+  expect(screen.getByRole("option", {name: /two arrivals/})).toHaveValue(two);
+});
 function Editor({ kind }: { kind: "controller" | "controller_secondary" }) {
   const observation = useObservationPair("hq");
   return (

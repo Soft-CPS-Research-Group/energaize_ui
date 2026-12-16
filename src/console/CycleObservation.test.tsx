@@ -13,6 +13,43 @@ const route: ObservationRoute = {
 };
 const base = {physical_ready: false, sent: false};
 
+it("distinguishes confirmed standby offers from active power on the one-arrival primary", () => {
+  const occupied_budget = {connected_kw: 0, standby_kw: 36.8, phase_kw: {}, starts_over_limit: 0};
+  const primary = {state: "proposed", instance:"connected_reserve_one_v1", allocation_kw: 36.8, occupied_budget};
+  render(<CycleObservation timestamp={timestamp} route={{...route, primary}}/>);
+  expect(screen.getByText("0 kW connected")).toBeVisible();
+  expect(screen.getByText("36.8 kW standby")).toBeVisible();
+});
+
+it("uses the paired cabinet proposal and the simulated battery from the same cycle only", () => {
+  const primary = {state: "proposed", instance:"shared_bb_v2", allocation_kw:16,
+    proposal: ["BB000SMI_1","BB000SMI_2"].map(equipment_id=>({equipment_id,value:8,unit:"kW"}))};
+  const factory_observation = {state:"observed",plugs:{BB000SMI_2:{state:"idle",power_kw:0}}};
+  const virtual_battery = {state:"simulated",timestamp,soc_pct:51.6,applied_kw:15.3};
+  const data = {...route, primary, factory_observation, virtual_battery};
+  const view = render(<CycleObservation timestamp={timestamp} route={data}/>);
+  expect(screen.getByText(/25 kW total · 8 kW minimum/)).toBeVisible();
+  expect(screen.queryByText(/Measurement only/)).toBeNull();
+  expect(screen.getByText(/Virtual battery B01 · 51.6% · 15.3 kW simulated/)).toBeVisible();
+  view.rerender(<CycleObservation timestamp={timestamp} route={{...data,virtual_battery:{...virtual_battery,timestamp:"2026-12-14T16:05:00Z"}}}/>);
+  expect(screen.queryByText(/Virtual battery/)).toBeNull();
+});
+
+it("shows the total check after battery limits without granting a phase pass", () => {
+  const data = {...route, allocation_only:false, projection:{soc:0.36},
+    fail_safe:{state:"withheld",assessment:"passed",dispatch_authorized:false,reasons:["missing_phase_data"],
+      aggregate_projection:{limit_kw:6.9,proposed_upper_kw:5}}};
+  const cycle=(upper_kw:number)=>({...data,battery_window:{state:"simulated",primary:{simulated_kw:0,
+    aggregate_check:{limit_kw:6.9,upper_kw,within_limit:upper_kw<=6.9}}}});
+  const view = render(<CycleObservation timestamp={timestamp} route={cycle(6)}/>);
+  expect(screen.getByText("Within total limit only")).toBeVisible();
+  expect(screen.getByText("Withheld · phase readings unavailable")).toBeVisible();
+  view.rerender(<CycleObservation timestamp={timestamp} route={cycle(7)}/>);
+  expect(screen.getByText("Total limit exceeded")).toBeVisible();
+  view.rerender(<CycleObservation timestamp={timestamp} route={data}/>);
+  expect(screen.queryByText(/After battery limits/)).toBeNull();
+});
+
 it("keeps the factory meter and the second outlet out of the allocation", () => {
   const reading = {
     state: "observed", plugs: {BB000SMI_2: {state: "draw_without_id", power_kw: 5, reported_limit_kw: 25}},
