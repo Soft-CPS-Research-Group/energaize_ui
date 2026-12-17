@@ -35,6 +35,8 @@ export interface BauRun {
     buildings?: string[];
     coverage?: Record<string, number>;
     unmapped_sites?: string[];
+    // Houses compared against a virtual meter (e.g. RH42): building -> quarter-hours
+    virtual_reference_quarters?: Record<string, number>;
     charging_requests?: number;
     windows?: number;
     comparison?: Record<string, Record<string, BauComparisonValue>>;
@@ -181,6 +183,18 @@ export function duration(start?: string, end?: string): string {
 }
 
 /** A building id as people read it: "building_demflex-rh27" → "demflex-rh27". */
+/**
+ * Houses compared against a virtual meter rather than a physical one, with their compared
+ * quarter-hours: all of them for the community, only the house itself for a house.
+ */
+export function virtualReferences(bau: BauRun, scope: string): Array<[string, number]> {
+  const counts = isObject(bau.report?.virtual_reference_quarters) ? bau.report!.virtual_reference_quarters! : {};
+  return Object.entries(counts)
+    .filter(([building, n]) => num(n) !== null && (scope === "community" || building === scope))
+    .map(([building, n]) => [scopeLabel(building), n as number] as [string, number])
+    .sort(([a], [b]) => a.localeCompare(b));
+}
+
 export function scopeLabel(scope: string): string {
   return scope === "community" ? "Community" : scope.replace(/^building_/, "");
 }

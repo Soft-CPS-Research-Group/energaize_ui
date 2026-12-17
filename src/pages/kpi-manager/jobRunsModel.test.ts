@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { comparisonRows, comparisonScopes, duration, houseCoverage, scopeLabel } from "./jobRunsModel";
+import { comparisonRows, comparisonScopes, duration, houseCoverage, scopeLabel, virtualReferences } from "./jobRunsModel";
 
 describe("job runs model", () => {
+  it("lists the houses compared against a virtual meter, all for the community, one for its house", () => {
+    const bau = { report: { virtual_reference_quarters: { "building_demflex-op-rh42": 82, "building_demflex-op-rh43": 1 } } };
+    expect(virtualReferences(bau, "community")).toEqual([["demflex-op-rh42", 82], ["demflex-op-rh43", 1]]);
+    expect(virtualReferences(bau, "building_demflex-op-rh42")).toEqual([["demflex-op-rh42", 82]]);
+    expect(virtualReferences(bau, "building_demflex-op-rh27")).toEqual([]);
+    expect(virtualReferences({}, "community")).toEqual([]);
+  });
+
   it("groups the houses the BAU left out by reason", () => {
     const c = houseCoverage([
       { house: "RH27", site_id: "a", included: 96, expected: 96, reasons: [] },

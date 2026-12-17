@@ -7,7 +7,7 @@ import { communityLabel } from "../../components/kpi/KpiFilters";
 import { KpiError, KpiLoading } from "../../components/kpi/KpiStates";
 import { kpiDisplayName, useKpiMetadata } from "../../hooks/useKpiMetadata";
 import {
-  comparisonRows, duration, houseCoverage, normalizeRun, runScopes, scopeLabel, type BauRun, type CommunityRun, type JobRun,
+  comparisonRows, duration, houseCoverage, normalizeRun, runScopes, scopeLabel, virtualReferences, type BauRun, type CommunityRun, type JobRun,
 } from "./jobRunsModel";
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
@@ -221,6 +221,7 @@ function BauBlock({ bau, scope, kpis, name, running }: {
   const coverage = houseCoverage(bau.houses);
   const outcome = bau.outcome ? BAU_OUTCOME[bau.outcome] : undefined;
   const simulated = coverage.included.length;
+  const virtual = virtualReferences(bau, scope);
 
   return (
     <div className="kpi-run-section kpi-run-bau">
@@ -251,6 +252,14 @@ function BauBlock({ bau, scope, kpis, name, running }: {
             </details>
           )}
         </div>
+      )}
+
+      {virtual.length > 0 && (
+        <p className="kpi-text-soft" data-testid="bau-virtual-reference">
+          Compared against a virtual meter (measured chargers and solar plus the building's estimated consumption):{" "}
+          {virtual.map(([house, n]) => `${house} ${n} quarter-hour${n === 1 ? "" : "s"}`).join(", ")}.
+          Quarter-hours with filled gaps are left out.
+        </p>
       )}
 
       {rows.length > 0 ? (
