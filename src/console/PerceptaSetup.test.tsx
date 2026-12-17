@@ -462,3 +462,22 @@ it('shows only this installation’s locally managed Home Assistant signals as r
  expect(screen.getByText('Stored readings (1)')).toBeVisible();
  expect(fetcher.mock.calls.some(([,init])=>init?.method==='PUT')).toBe(false);
 });
+
+it('includes private meter forecast returns without claiming delivery',async()=>{
+ const fetcher=setup();
+ const fallback=fetcher.getMockImplementation()!;
+ fetcher.mockImplementation(async(url,init)=>{
+   const path=String(url);
+   const reading={enabled:true,capability_type:'sensor',data_type:'float',unit:'kWh'};
+   if(path.endsWith('/assets/asset/signals'))return new Response(JSON.stringify({
+     profile_id:'meter',asset_type:'grid_meter',entity_key:'G',capabilities:[{...reading,capability_id:'m',name:'Import',source:'home_assistant',tag:'sensor.grid',quantity:'energy_in_total',
+     mongo_binding:{field:'payload.entities.G.parameters.G_energy_in_total.final_values.0.value',percepta_site_id:'site',percepta_revision:'v1'}}]}));
+   if(path.endsWith('/sites/site/signals'))return new Response(JSON.stringify({profile_id:'house',capabilities:[
+     {...reading,capability_id:'f',name:'Consumption forecast',collection:{role:'input',parameter_type_id:'energy_consumption_prediction'}}]}));
+   return fallback(url,init);
+ });
+ await openEquipment();
+ fireEvent.click(screen.getByRole('button',{name:'Next: house data'}));
+ expect(await screen.findByText(/Forecast return configured · 96 intervals/)).toBeVisible();
+ expect(screen.queryByText(/only sends measurements/)).not.toBeInTheDocument();
+});

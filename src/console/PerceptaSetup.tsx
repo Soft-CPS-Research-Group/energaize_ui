@@ -173,7 +173,8 @@ function PerceptaWizard({target,equipmentId,siteId,communityId,onChange,onClose,
  const readingChannels=(id:string)=>(profiles[id]?.capabilities||[]).filter(c=>c.enabled&&c.capability_type!=='actuator');
  const privateMeter = owner?.scope==='assets' && readingChannels(owner.id).some(c=>localMeters.has(c));
  const collected=(c:Channel)=>localMeters.has(c)||!!c.collection||!c.mongo_binding;
- const reviewRows=owners.flatMap(o=>(profiles[o.id]?.capabilities||[]).filter(c=>c.enabled&&(privateHouse?localMeters.has(c):collected(c))).map(channel=>({owner:o,channel})));
+ const returnChannel=(c:Channel)=>c.collection?.role==='input'&&['energy_consumption_prediction','solar_energy_prediction'].includes(c.collection.parameter_type_id);
+ const reviewRows=owners.flatMap(o=>(profiles[o.id]?.capabilities||[]).filter(c=>c.enabled&&(privateHouse?localMeters.has(c)||(o.scope==='sites'&&returnChannel(c)):collected(c))).map(channel=>({owner:o,channel})));
  const reviewedChannelCount=snapshot?.channel_count??reviewRows.length;
  const connectionName=(c:Connection)=>sourceLabel(c,connections.filter(v=>v.provider===c.provider).length>1);
  const inEquipmentDetail=tab==='channels'&&owner?.scope==='assets';
@@ -306,7 +307,7 @@ function PerceptaWizard({target,equipmentId,siteId,communityId,onChange,onClose,
              <div><dt>Base household consumption</dt><dd>Set each grid meter’s role in Equipment. Percepta messages shows the house balance using main meters, solar and batteries, with EV charging deducted.</dd></div>
            </dl>:houseChannels.some(c=>!isForecast(c))&&<div className="percepta-measurement-grid">{houseChannels.filter(c=>!isForecast(c)).map(c=>measurementCard(c))}</div>}
          </section>
-         {privateHouse?<section aria-label="Forecasts"><h3>Forecasts</h3><p>The shared Predictor reads consumption and solar generation from Telemetry. This local collector only sends measurements.</p></section>:<section aria-label="Forecasts">
+         {privateHouse?<section aria-label="Forecasts"><h3>Forecasts</h3><p>The shared Predictor reads consumption and solar generation from Telemetry.</p>{houseChannels.some(returnChannel)?<p>Forecast return configured · 96 intervals of 15 minutes. Check Percepta messages for delivery.</p>:<p>No forecast return configured.</p>}</section>:<section aria-label="Forecasts">
            <div className="percepta-section-heading"><h3><Activity size={17}/>Forecasts <span className="percepta-readonly">Optional</span></h3>
              {forecasts.length>0?<button className="btn" onClick={()=>{setMeasurementKind('forecast');setEditing(null);}}><Plus size={16}/>Add forecast</button>:<button className="btn" disabled={!connectors.some(c=>c.id==='predictor'&&c.available)} onClick={()=>setSourceEditor(null)}><Plus size={16}/>Add forecast source</button>}
            </div>
