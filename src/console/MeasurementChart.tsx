@@ -189,7 +189,9 @@ export function MeasurementChart(props: MeasurementChartProps) {
     const limit = displayRange.end + Math.min(duration, 86400000);
     const last = forecast.reduce((end, point) => {
       const time = Date.parse(point.timestamp);
-      return typeof point.value === 'number' && Number.isFinite(point.value) && time <= limit ? Math.max(end, time) : end;
+      if (typeof point.value !== 'number' || !Number.isFinite(point.value) || time > limit) return end;
+      const until = point.period_end && Date.parse(point.period_end);
+      return Math.max(end, until ? Math.min(until - 1, limit) : time);
     }, displayRange.end);
     return last > displayRange.end ? last : null;
   }, [live, showingRetained, displayRange, duration, forecast]);
@@ -202,12 +204,13 @@ export function MeasurementChart(props: MeasurementChartProps) {
         ? props.overlayPoints : props.series ? displayResult.points.filter(p => p.channelId === c.id) : displayResult.points;
       const rows = plotRows({ ...displayResult, points, bucket_seconds: points === props.overlayPoints ? undefined : displayResult.bucket_seconds }, c.expectedSeconds)
         .map(row => ({ ...row, [c.id]: row.value }));
-      const forecastRows = (c.forecastEndpoint && forecastEnd ? forecast : [])
-        .filter(p => displayRange && (!p.channelId || p.channelId === c.id) && Date.parse(p.timestamp) >= displayRange.end - 900000 && Date.parse(p.timestamp) <= forecastEnd!)
-        .map(p => {
-          const value = typeof p.value === 'number' && Number.isFinite(p.value) ? p.value : null;
-          return {epochMs:Math.max(displayRange?.end || 0,Date.parse(p.timestamp)), value, generated:p.generated, source:p.source, [c.id]:value};
-        });
+      const forecastRows = c.forecastEndpoint && forecastEnd && displayRange
+        ? plotRows({points: forecast.filter(p => !p.channelId || p.channelId === c.id)})
+          .filter(row => row.periodStart != null && row.periodEnd != null
+            ? row.periodEnd > displayRange.end && row.periodStart < forecastEnd
+            : row.epochMs >= displayRange.end - 900000 && row.epochMs <= forecastEnd)
+          .map(row => ({ ...row, epochMs: Math.min(forecastEnd, Math.max(displayRange.end, row.epochMs)), [c.id]: row.value }))
+        : [];
       return { ...c, rows, observations: observationTraces(rows, c.id), forecastRows };
     });
   }, [displayResult, props.series, props.title, props.unit, props.expectedSeconds, props.forecastEndpoint, props.overlayPoints, forecast, forecastEnd, displayRange]);
@@ -286,7 +289,9 @@ export function MeasurementChart(props: MeasurementChartProps) {
   const waitingForPlot = awaiting && (!numeric.length && !hasFuture || !live && !matchingWindow);
   const horizonLabel = props.forecastLabel || 'Published prices';
   const horizonExpected = live && !showingRetained && (props.forecastEndpoint || (props.inlineHorizon && props.series?.some(c => c.forecastEndpoint)));
-  const horizonStatus = hasFuture ? horizonLabel + ' available' : forecastPending || (props.inlineHorizon && historyPending) ? 'Checking future data…'
+  const horizonStatus = hasFuture
+    ? (horizonLabel === 'Forecast' ? 'Forecast received by Percepta · average power per interval' : horizonLabel + ' available')
+    : forecastPending || (props.inlineHorizon && historyPending) ? 'Checking future data…'
     : forecastRead?.failed ? 'Future data unavailable' : horizonLabel === 'Forecast' ? 'No forecast in this window' : 'No published prices in this window';
   const sourceMode = props.contractSchedule ? 'Contract schedule' : live ? undefined : 'Historical';
   const sourceDetail = props.contractSchedule ? (awaiting ? 'Calculating tariff…' : 'Calculated from the saved tariff')
@@ -412,17 +417,30 @@ export function MeasurementChart(props: MeasurementChartProps) {
         <Tooltip cursor={props.inspectIntervals ? { stroke: 'var(--muted)', strokeDasharray: '2 3' } : undefined} content={({ active, label }) => {
           if (!active || !Number.isFinite(Number(label))) return null;
           const isFuture = !!forecastEnd && !!displayRange && Number(label) >= displayRange.end;
-          const hits = group.map(c => {
-            if (battery && c.batteryRole !== 'soc') {
+          const hits = group.filter(c => !isFuture || c.forecastEndpoint).map(c => {
+            const pool = isFuture ? c.forecastRows : c.rows;
+            if ((isFuture && pool.some(row => row.periodStart != null)) || (battery && c.batteryRole !== 'soc')) {
               const time = Number(label);
-              return { c, row: c.rows.find(row => row.periodStart !== undefined && row.periodEnd !== undefined && row.periodStart <= time && time < row.periodEnd) ?? null };
+              return { c, row: pool.find(row => row.periodStart != null && row.periodEnd != null &&
+                row.periodStart <= time && time < row.periodEnd) ?? null };
             }
-            const pool=isFuture ? c.forecastRows : c.rows;
             const nearest = pool.reduce<(typeof c.rows)[number] | null>((best, row) => c.curve==='stepAfter' ? (row.epochMs<=Number(label)&&(!best||row.epochMs>best.epochMs)?row:best) : (!best || Math.abs(row.epochMs - Number(label)) < Math.abs(best.epochMs - Number(label)) ? row : best), null);
             const tolerance = Math.max(pool===c.forecastRows ? 900000 : 0, (c.expectedSeconds || 0) * 1500, (displayResult.bucket_seconds || 0) * 2000);
             return { c, row: nearest && Math.abs(nearest.epochMs - Number(label)) <= tolerance ? nearest : null };
           });
-          return <div className="telemetry-tooltip"><small>{date(Number(label))}{isFuture && ' · ' + horizonLabel}</small>{hits.map(({ c, row }) => <div key={c.id}><small style={{ color: c.color }}>{c.title}</small><strong>{row?.value == null ? 'No reading' : row.value.toLocaleString('en-GB', { maximumSignificantDigits: 6 })} <span>{c.unit === 'count' ? '' : c.unit || 'Unit unconfirmed'}</span></strong>{!isFuture && row?.generated && <small>Filled by Percepta</small>}{!isFuture && !row?.generated && row?.source?.status === 'reused' && <small>Delayed source reading{row.source.at ? ' · ' + date(Date.parse(row.source.at)) : ''}</small>}{!isFuture && row?.siteCoverage && <small>{row.siteCoverage.reporting} of {row.siteCoverage.expected} sites reporting{row.siteCoverage.subtotal ? ' · observed subtotal' : ''}</small>}{row?.qualityLabel && !row.siteCoverage && <small>{row.qualityLabel}</small>}</div>)}</div>;
+          return <div className="telemetry-tooltip">
+            <small>{date(Number(label))}{isFuture && ' · ' + horizonLabel}</small>
+            {hits.map(({ c, row }) => <div key={c.id}>
+              <small style={{ color: c.color }}>{c.title}</small>
+              <strong>{row?.value == null ? 'No reading' : row.value.toLocaleString('en-GB', { maximumSignificantDigits: 6 })} <span>{c.unit === 'count' ? '' : c.unit || 'Unit unconfirmed'}</span></strong>
+              {isFuture && c.unit === 'kW' && row?.value != null && row.periodStart != null && row.periodEnd != null &&
+                <small>{clockTime(row.periodStart)}–{clockTime(row.periodEnd)} · {(row.value * (row.periodEnd - row.periodStart) / 3600000).toLocaleString('en-GB', {maximumSignificantDigits: 6})} kWh</small>}
+              {!isFuture && row?.generated && <small>Filled by Percepta</small>}
+              {!isFuture && !row?.generated && row?.source?.status === 'reused' && <small>Delayed source reading{row.source.at ? ' · ' + date(Date.parse(row.source.at)) : ''}</small>}
+              {!isFuture && row?.siteCoverage && <small>{row.siteCoverage.reporting} of {row.siteCoverage.expected} sites reporting{row.siteCoverage.subtotal ? ' · observed subtotal' : ''}</small>}
+              {row?.qualityLabel && !row.siteCoverage && <small>{row.qualityLabel}</small>}
+            </div>)}
+          </div>;
         }} />
         {props.shaded && group.filter(c => c.showArea !== false && (!secondary || c.pairedAxis === 'primary')).flatMap(c => c.observations.filter(trace => !trace.filled).map(trace =>
           <Area key={trace.key + ':shade'} data={trace.data} dataKey="value" type={c.curve || 'linear'}
@@ -451,7 +469,7 @@ export function MeasurementChart(props: MeasurementChartProps) {
                 fill={filled ? 'var(--surface)' : c.color} stroke={c.color} opacity={opacity} strokeDasharray={filled ? '2 1' : undefined} /> : null : false}
             activeDot={props.inspectIntervals ? { r: 4, cursor: 'pointer' } : false} connectNulls={false} isAnimationActive={false} />))}
         {props.inspectIntervals && currentSelection !== null && <ReferenceLine x={currentSelection} stroke="var(--muted)" strokeDasharray="2 3" />}
-        {forecastEnd && group.map(c => c.forecastRows.length ? <Line key={c.id+':forecast'} data={c.forecastRows} name={horizonLabel} type={c.curve || "stepAfter"} dataKey={c.id} stroke={c.color} strokeDasharray="6 5" strokeOpacity={.65} strokeWidth={2} dot={c.forecastRows.filter(row => row.value !== null).length === 1} connectNulls={false} isAnimationActive={false}/> : null)}
+        {forecastEnd && group.map(c => c.forecastRows.length ? <Line key={c.id+':forecast'} data={c.forecastRows} name={horizonLabel} type="stepAfter" dataKey={c.id} stroke={c.color} strokeDasharray="6 5" strokeOpacity={.65} strokeWidth={2} dot={c.forecastRows.filter(row => row.value !== null).length === 1} connectNulls={false} isAnimationActive={false}/> : null)}
         {!props.inspectIntervals && live && !showingRetained && displayRange && (!props.markLastReading || last) && <ReferenceLine x={props.markLastReading ? last?.epochMs : displayRange.end} stroke="var(--muted)" strokeDasharray="3 3"
           label={{ value:props.markLastReading && last ? `Last reading · ${clockTime(last.epochMs)}` : 'Now', position:'insideTopRight', fill:'var(--muted)', fontSize:11 }} />}
         {drag && <ReferenceArea x1={Math.min(drag.start, drag.end)} x2={Math.max(drag.start, drag.end)} fill="var(--brand)" fillOpacity={0.1} strokeOpacity={0} />}

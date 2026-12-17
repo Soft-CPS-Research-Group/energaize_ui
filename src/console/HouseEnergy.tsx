@@ -25,13 +25,19 @@ export function forecastPoints(intervals:Interval[],now:number):MeasurementPoint
   const points:MeasurementPoint[]=[];
   for(const lane of ['price','load','solar'] as const){
     let previousEnd=0;
-    const add=(time:number,value:number|null)=>points.push({channelId:lane,id:lane+'-'+time,timestamp:new Date(time).toISOString(),value});
+    const add=(time:number, row?:Interval)=>points.push({
+      channelId:lane,id:lane+'-'+time,timestamp:new Date(time).toISOString(),value:row?.value ?? null,
+      ...(row && lane !== 'price' ? { period_start: row.start, period_end: row.end } : {}),
+    });
     const rows=intervals.filter(r=>r.lane===lane && Date.parse(r.end)>now).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
-    rows.forEach((row,index)=>{
+    rows.forEach(row=>{
       const start=Math.max(now,Date.parse(row.start)),end=Date.parse(row.end);
-      if(previousEnd && previousEnd<start)add(previousEnd,null);
-      add(start,row.value);
-      if(end>start+1 && (lane==='price' || !rows[index+1] || Date.parse(rows[index+1].start)>end))add(end-1,row.value);
+      if (!Number.isFinite(start) || end <= start) return;
+      if(previousEnd && previousEnd<start)add(previousEnd);
+      // Both edges let the cursor pick the correct slot up to its exclusive end.
+      // The first visible slot still represents the original full interval.
+      add(start,row);
+      if(end>start+1)add(end-1,row);
       previousEnd=end;
     });
   }
