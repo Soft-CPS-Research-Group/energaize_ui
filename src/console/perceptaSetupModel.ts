@@ -47,3 +47,28 @@ export function equipmentSource(owner:Owner,profile:Profile|null|undefined,sourc
  const devices=new Set(bindings.map(b=>b!.fetch_key).filter(Boolean));
  return {asset_id:owner.id,connection_id:[...ids][0],device_id:devices.size===1&&['softcps','cleanwatts_2'].includes(connections.find(c=>c.id===[...ids][0])?.provider||'')?[...devices][0]!:null};
 }
+
+// A private node has no editable server-side connection. Match only channels
+// registered by the collector for this house and the same applied revision.
+export function homeAssistantChannels(profile: Profile | null | undefined, siteId?: string) {
+  const selected = new Set<Channel>();
+  if (!siteId || !profile?.entity_key) return selected;
+  const revision = (channel: Channel) => {
+    const binding = channel.mongo_binding as { percepta_site_id?: string; percepta_revision?: string; field?: string } | null;
+    if (!channel.enabled || channel.capability_type !== 'sensor' || channel.collection ||
+        binding?.percepta_site_id !== siteId || !binding.percepta_revision ||
+        binding.field !== `payload.entities.${profile.entity_key}.parameters.${profile.entity_key}_${channel.quantity}.final_values.0.value`) return;
+    return binding.percepta_revision;
+  };
+  for (const energy of profile.capabilities) {
+    const version = revision(energy);
+    if (!version || energy.source !== 'home_assistant' || !energy.tag?.startsWith('sensor.') ||
+        energy.unit !== 'kWh' || !/^energy_(in|out)_total$/.test(energy.quantity || '')) continue;
+    selected.add(energy);
+    const derived = profile.capabilities.find(c => revision(c) === version && c.source === 'percepta' &&
+      c.tag === `${profile.entity_key}_${energy.quantity}` && c.unit === 'kW' &&
+      c.quantity === energy.quantity?.replace('energy_', 'power_'));
+    if (derived) selected.add(derived);
+  }
+  return selected;
+}

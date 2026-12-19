@@ -107,7 +107,7 @@ const initial: Draft = {
   blockers: ["Final service contracts are pending."],
 };
 
-function setup(map = data, draft = initial, fail = false) {
+function setup(map = data, draft = initial, fail = false, messages: unknown[] = [], policy:unknown={available:false}, forecasts?:unknown) {
   const calls = vi.fn(async (url: string, init?: RequestInit) => {
     const path = new URL(url, "http://localhost").pathname;
     const empty = {
@@ -121,6 +121,9 @@ function setup(map = data, draft = initial, fail = false) {
     };
     if (path === "/access-api/api/health" || path === "/ai-training-api/health")
       return Response.json({ status: "ok" });
+    if (path.endsWith("/messages")) return Response.json({...empty, available:true, messages});
+    if (path.endsWith("/observation-policy")) return Response.json(policy);
+    if (forecasts && path.endsWith("/forecasts/PR01/demand_power/series")) return Response.json(forecasts);
     if (path.endsWith("/model-catalog")) return Response.json([]);
     if (path.endsWith("/deployment-draft") && init?.method === "PUT") {
       if (fail)
@@ -245,6 +248,7 @@ it("edits the reserve and fail-safe independently and saves without launching se
   const draft: Draft = {
     ...initial,
     revision: "plan-revision",
+    fail_safe_mode: "observe",
     services: { ...initial.services, controller_secondary: "local", fail_safe: "cloud" },
     included_services: ["percepta", "controller", "controller_secondary"],
     inference_models: { controller: "primary-model" },
@@ -277,16 +281,18 @@ it("edits the reserve and fail-safe independently and saves without launching se
   fireEvent.click(within(dialog).getByRole("button", { name: "Save to plan" }));
   await waitFor(() => expect(within(central).getByRole("button", { name: /^Secondary inference ·/ })).toBeVisible());
   await waitFor(() => expect(screen.queryByText("Saving house plan…")).not.toBeInTheDocument());
-  fireEvent.click(within(central).getByRole("button", { name: "Fail-safe supervisor · Not included in plan" }));
+  fireEvent.click(within(central).getByRole("button", { name: "Fail-safe supervisor · Off" }));
   dialog = screen.getByRole("dialog", { name: "Fail-safe supervisor" });
-  fireEvent.click(within(dialog).getByLabelText("Include in house deployment"));
-  fireEvent.change(within(dialog).getByLabelText("Machine"), { target: { value: "local" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Save to plan" }));
-  await waitFor(() => expect(within(local).getByRole("button", { name: /^Fail-safe supervisor ·/ })).toBeVisible());
+  expect(within(dialog).queryByLabelText("Machine")).not.toBeInTheDocument();
+  expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(within(dialog).getByRole("option", {name: "Enforce"})).toBeDisabled();
+  fireEvent.change(within(dialog).getByLabelText("Mode"), { target: { value: "observe" } });
+  await waitFor(() => expect(within(dialog).getByLabelText("Mode")).toHaveValue("observe"));
   const writes = calls.mock.calls.filter(([, init]) => init?.method === "PUT");
   expect(writes).toHaveLength(2);
   expect(JSON.parse(String(writes[1][1]?.body))).toMatchObject({
-    services: { percepta: "local", controller: "cloud", controller_secondary: "cloud", fail_safe: "local" },
+    services: { percepta: "local", controller: "cloud", controller_secondary: "cloud", fail_safe: "cloud" },
+    fail_safe_mode: "observe",
     included_services: ["percepta", "controller", "controller_secondary", "fail_safe"],
     inference_models: { controller: "primary-model", controller_secondary: "reserve-model" },
     connections: draft.connections,
@@ -613,4 +619,167 @@ it("shows the reserve's planned cycle and proposal alongside the infrastructure 
   expect(within(mapView).getByRole("button", { name: /RabbitMQ → Percepta/ })).toBeVisible();
   expect(mapView.querySelector('svg path[data-route="delivery"]')).toBeInTheDocument();
   expect(mapView.querySelector('svg path[data-route="archive"]')).toBeInTheDocument();
+});
+
+it("opens the last observed allocation while the next minute is still settling", async () => {
+  const timestamp = new Date(Date.now() - 92_000).toISOString();
+  const route = {
+    timestamp, mode: "observe", allocation_only:true, physical_validation:false,
+    dispatch_authorized:false, dispatched:false, selected:"primary",
+    native_minute:{outlets:19, occupied:0, measured_kw:0, solar_kw:0},
+    primary:{state:"proposed", allocation_kw:36.8}, shadow:{state:"disabled"},
+    fail_safe:{state:"evaluated", verified:true, outcome:"passed"},
+  };
+  const old = {timestamp, id:"prior", payload:{},truncated:false};
+  setup(data, initial, false, [
+    {...old, id:"current", timestamp:new Date(Date.now()-32_000).toISOString()},
+    {...old, calculations:{observation_route:route}},
+  ]);
+  fireEvent.click(await screen.findByRole("button", {name:/^Inference → Percepta · 3 · Proposal/}));
+  const compare = await screen.findByRole("button",{name:"Compare proposals"});
+  expect(screen.getByText("No dispatch")).toBeInTheDocument();
+  expect(screen.queryByText("No recorded inference response in the latest cycles.")).toBeNull();
+  expect(screen.queryByText("Preview example")).toBeNull();
+  fireEvent.click(compare);
+  expect(await screen.findByText("House messages")).toBeInTheDocument();
+});
+
+it("shows the missing battery input on the matching proposal cycle", async () => {
+  const timestamp = new Date(Date.now() - 70_000).toISOString();
+  const route = {
+    timestamp, mode: "observe", physical_validation:false, dispatched:false,
+    dispatch_authorized:false, actions:[], selected:null, projection:null,
+    input_issue:"missing_battery_state_of_charge",
+    primary:{state:"invalid_or_stale_inputs"}, shadow:{state:"invalid_or_stale_inputs"},
+    fail_safe:{state:"no_proposal",preview:[]},
+  };
+  setup(data, initial, false, [
+    {timestamp,id:"battery",payload:{},truncated:false,calculations:{observation_route:route}},
+  ]);
+  fireEvent.click(await screen.findByRole("button",{name:/^Inference → Percepta · 3 · Proposal/}));
+  expect(await screen.findByText("Battery state of charge missing")).toBeVisible();
+  expect(screen.queryByText("No recorded inference response in the latest cycles.")).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"View cycle"}));
+  expect(await screen.findByText("House messages")).toBeVisible();
+});
+
+it("keeps the two algorithm selectors separate from the single fail-safe mode", async () => {
+  const draft:Draft={...initial,revision:"saved",fail_safe_mode:"observe",fail_safe_enforce_allowed:false,
+    services:{...initial.services,controller_secondary:"cloud",fail_safe:"cloud"},
+    included_services:["percepta","controller","controller_secondary","fail_safe"]};
+  const policy={available:true,scope:"battery",primary:"self_consumption",shadow:"forecast_balance",
+    revision:"a".repeat(64),choices:["self_consumption","forecast_balance","peak_shaving"],restrictions:[],
+    last:{timestamp:new Date().toISOString(),mode:"observe",physical_validation:false,dispatched:false,
+      dispatch_authorized:false,selected:"primary",primary:{state:"proposed",proposal:[{value:-1.1}]},
+      shadow:{state:"proposed",proposal:[{value:-0.8}]},fail_safe:{state:"passed",preview:[{value:-1.1}]}}};
+  const map={...data,components:[...data.components,{
+    ...data.components[1],id:"guard",kind:"fail_safe",planned:false,
+    state:"awaiting_configuration",health:"unhealthy",
+  }]};
+  const calls=setup(map,draft,false,[],policy);
+  const primary=await screen.findByRole("button",{name:"Primary inference · Self-consumption"});
+  expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Observation only|Save comparison/)).not.toBeInTheDocument();
+  fireEvent.click(primary);
+  const checkDialog=(name:string)=>{
+    const dialog=screen.getByRole("dialog",{name});
+    expect(within(dialog).getAllByRole("combobox")).toHaveLength(1);
+    expect(within(dialog).queryByRole("checkbox")).toBeNull();
+    expect(dialog).not.toHaveTextContent(/kW|House deployment plan|Only this proposal|Last simulation|Battery power|Awaiting configuration|Machine|Save to plan/i);
+    return within(dialog);
+  };
+  const main=checkDialog("Primary inference");
+  expect(main.getByRole("combobox",{name:"Algorithm"})).toHaveValue("self_consumption");
+  expect(main.getAllByRole("option")).toHaveLength(3);
+  fireEvent.change(main.getByLabelText("Algorithm"),{target:{value:"peak_shaving"}});
+  expect(main.getByRole("button",{name:"Save"})).toBeEnabled();
+  fireEvent.click(main.getByRole("button",{name:"Close"}));
+  fireEvent.click(screen.getByRole("button",{name:"Secondary inference · Forecast balance"}));
+  const secondary=checkDialog("Secondary inference");
+  expect(secondary.getByRole("combobox",{name:"Shadow algorithm"})).toHaveValue("forecast_balance");
+  expect(secondary.getByRole("option",{name:"Off"})).toBeInTheDocument();
+  expect(secondary.queryByRole("option",{name:"Self-consumption"})).toBeNull();
+  expect(secondary.getByRole("button",{name:"Save"})).toBeDisabled();
+  fireEvent.click(secondary.getByRole("button",{name:"Close"}));
+  expect(calls.mock.calls.every(([url,init])=>!url.includes("/model-catalog") && !init?.method)).toBe(true);
+  const guard=screen.getByRole("button",{name:"Fail-safe supervisor · Observe"});
+  expect(guard).toHaveAttribute("data-service-tone","warning");
+  fireEvent.click(guard);
+  const panel=checkDialog("Fail-safe supervisor");
+  const mode=panel.getByRole("combobox",{name:"Mode"});
+  expect(mode).toHaveValue("observe");
+  expect(panel.getAllByRole("option").map(o=>o.textContent)).toEqual(["Off","Observe","Enforce"]);
+  expect(panel.getByRole("option",{name:"Enforce"})).toBeDisabled();
+  expect(panel.getAllByRole("button")).toHaveLength(1);
+  fireEvent.change(mode,{target:{value:"enforce"}});
+  expect(calls.mock.calls.every(([,init])=>!init?.method)).toBe(true);
+  fireEvent.change(mode,{target:{value:"off"}});
+  await waitFor(()=>expect(mode).toHaveValue("off"));
+  const writes=calls.mock.calls.filter(([,init])=>init?.method);
+  expect(writes).toHaveLength(1);
+  expect(writes[0][0]).toMatch(/deployment-draft$/);
+  expect(writes[0][1]?.method).toBe("PUT");
+  expect(JSON.parse(String(writes[0][1]?.body))).toMatchObject({
+    fail_safe_mode:"off",included_services:draft.included_services,services:draft.services,expected_revision:"saved",
+  });
+  expect(screen.getByRole("button",{name:"Fail-safe supervisor · Off"})).toBeVisible();
+});
+
+it("shows a recent shared forecast between publications without including the Predictor in a launch", async () => {
+  const draft:Draft={...initial,revision:"saved",fail_safe_mode:"observe",
+    services:{...initial.services,controller_secondary:"cloud",fail_safe:"cloud"},
+    included_services:["percepta","controller","controller_secondary","fail_safe"]};
+  const now=Date.now(), timestamp=new Date(now).toISOString();
+  const start=Math.floor(now/900000)*900000;
+  const target=new Date(start).toISOString(),published=new Date(Math.min(now,start+60000)).toISOString();
+  const policy={available:true,primary:"self_consumption",shadow:"forecast_balance",
+    revision:"a".repeat(64),choices:["self_consumption","forecast_balance"],last:{
+      timestamp,mode:"observe",dispatched:false,dispatch_authorized:false,physical_validation:false,
+      primary:{state:"proposed"},shadow:{state:"proposed"},forecast:{published,target,net_kw:0},
+    }};
+  const calls=setup(data,draft,false,[{timestamp,id:timestamp,truncated:false,payload:{}}],policy);
+  const card=await screen.findByRole("button",{name:"Forecasting · Forecasts received"});
+  expect(card).toHaveAttribute("data-active","true");
+  for (const name of [/Forecasting → RabbitMQ/, /RabbitMQ → Percepta/])
+    expect(screen.getByRole("button",{name})).toHaveClass("observed");
+  expect(calls.mock.calls.every(([url,init])=>!url.includes("/forecasts/") && !init?.method)).toBe(true);
+});
+
+it("keeps a shared forecast inactive when there is no receipt or real prediction", async()=>{
+  const draft: Draft={...initial,revision:"saved",fail_safe_mode:"off",
+    services:{...initial.services,controller_secondary:"cloud",fail_safe:"cloud"},
+    included_services:["percepta","controller"]};
+  const policy={available:true,primary:"without_flex",shadow:"with_flex",revision:"a".repeat(64),
+    choices:["without_flex","with_flex"]};
+  const calls=setup(data,draft,false,[{timestamp:new Date().toISOString(),id:"live",truncated:false,payload:{}}],policy);
+  expect(await screen.findByRole("button",{name:"Forecasting · No recent forecast"})).toHaveAttribute("data-active","false");
+  fireEvent.click(screen.getByRole("button",{name:"Fail-safe supervisor · Off"}));
+  expect(screen.getByRole("combobox",{name:"Mode"})).toHaveValue("off");
+  expect(calls.mock.calls.every(([,init])=>!init?.method)).toBe(true);
+});
+
+it.each(["hq", "sm"])("uses archived forecasts between publications and distinguishes the isolated supervisor at %s", async scope => {
+  const draft: Draft={...initial,revision:"saved",fail_safe_mode:"off",
+    services:{...initial.services,controller_secondary:"cloud",fail_safe:"cloud"},
+    included_services:["percepta","controller"]};
+  const now=Date.now(), timestamp=new Date(now).toISOString();
+  const policy={available:true,scope,primary:"without_flex",shadow:"with_flex",revision:"a".repeat(64),
+    choices:["without_flex","with_flex"],last:{
+      timestamp,mode:"observe",dispatched:false,dispatch_authorized:false,physical_validation:false,
+      primary:{state:"proposed"},shadow:{state:"proposed"},
+      enforce_rehearsal:{state:"validated",mode:"enforce",sent:false,physical_ready:false,dispatch_authorized:false},
+    }};
+  const issued_at=new Date(now-13*60000).toISOString();
+  const entities={PR01:{entity_type_id:"forecast_service",parameters:{
+    demand_power:{parameter_type_id:"power_consumption_prediction",measurement_unit:"kW",generated:true,final_values:[]},
+  }}};
+  const vintages=[{issued_at,unit:"kW",quality:"available",generated:false,
+    intervals:[{period_start:issued_at,period_end:new Date(now+120000).toISOString(),value:0}]}];
+  const calls=setup(data,draft,false,[{timestamp,id:"live",truncated:false,payload:{entities}}],policy,
+    {site_id:"house",source_status:"linked",vintages});
+  expect(await screen.findByRole("button",{name:"Forecasting · Forecasts received"})).toHaveAttribute("data-active","true");
+  fireEvent.click(screen.getByRole("button",{name:"Fail-safe supervisor · Enforce (simulation) · Off (physical)"}));
+  expect(screen.getByRole("combobox",{name:"Physical mode"})).toHaveValue("off");
+  expect(screen.getByRole("option",{name:"Enforce"})).toBeDisabled();
+  expect(calls.mock.calls.every(([,init])=>!init?.method)).toBe(true);
 });

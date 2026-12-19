@@ -1,3 +1,6 @@
+import { ObservationSettings, observationNode, useObservationPair } from "./ObservationPair";
+import { CycleObservation, isCycleObservation } from "./CycleObservation";
+import { consumptionChannel, latestPublication } from "./ArchivedForecast";
 import {
   useCallback,
   useEffect,
@@ -55,6 +58,9 @@ import {
   supportsHousePlan,
   type DeploymentMap,
   type Draft,
+  type FailSafeMode,
+  failSafeMode,
+  failSafeLabels,
   type GraphNode,
   type InferenceService,
   type Placement,
@@ -66,6 +72,7 @@ import {
   feed,
   readJson,
   receivedForecasts,
+  forecastPublication,
   hasDeviceSamples,
   type Feed,
   recent,
@@ -192,6 +199,7 @@ function SiteDeployment({
   onCollectionChange,
 }: Props) {
   const base = "/api/runtime/sites/" + siteId;
+  const observation = useObservationPair(siteId);
   const [draft, setDraft] = useState<Draft>(),
     [map, setMap] = useState<DeploymentMap>();
   const [selected, select] = useState<string | null>(initialCycle ? (initialMessages ? "messages" : "flow:decision") : initialAction==="issues"||initialAction==="sensors"?initialAction:null),
@@ -323,13 +331,13 @@ function SiteDeployment({
   );
   const [receipt, setReceipt] = useState<{batch?: Feed; error?: string}>();
   useEffect(() => {
-    if (!linkedCycle || initialMessages) return;
+    if (!linkedCycle || initialMessages || selected === "messages") return;
     const abort = new AbortController();
     void feed(siteId, false, false, abort.signal, linkedCycle).then(batch => {
       if (!abort.signal.aborted) setReceipt({batch: {...batch, messages: batch.messages.filter(m => Date.parse(m.timestamp) === Date.parse(linkedCycle))}});
     }).catch(e => { if (!abort.signal.aborted) setReceipt({error: e.message}); });
     return () => abort.abort();
-  }, [siteId, linkedCycle, initialMessages]);
+  }, [siteId, linkedCycle, initialMessages, selected]);
   const history = useObservation(
     siteId + "/energy",
     useCallback(
@@ -364,11 +372,30 @@ function SiteDeployment({
   );
   const confirmedArchive = recent(archive?.value?.messages[0], period);
   const confirmedCycle = recent(output?.value?.messages[0], period);
-  const activeForecast =
-    confirmedCycle &&
-    receivedForecasts(output?.value?.messages[0]).some((s) =>
-      s.intervals.some((i) => Date.parse(String(i.period_end)) > Date.now()),
-    );
+  const charging = observation.pair?.scope === "hq" || observation.pair?.scope === "sm";
+  const channel = charging && confirmedCycle && assigned?.forecasting === "cloud"
+    ? consumptionChannel(output?.value?.messages[0]?.payload.entities) : undefined;
+  const entity = channel?.entity, parameter = channel?.id;
+  const archiveForecast = useObservation(
+    JSON.stringify([siteId, entity, parameter]),
+    useCallback(async (signal) => entity && parameter
+      ? latestPublication(siteId, entity, parameter, signal) : undefined, [siteId, entity, parameter]),
+    60000,
+    !!channel,
+  );
+  const now = Date.now();
+  const archived = archiveForecast?.value;
+  const publication = forecastPublication(observation.cycle, now) ??
+    (archived && now - Date.parse(archived) <= 17 * 60000 ? archived : undefined);
+  const rehearsal = observation.cycle?.enforce_rehearsal;
+  const simulatedEnforce = charging && rehearsal?.mode === "enforce" &&
+    rehearsal.state === "validated" && rehearsal.sent === false &&
+    rehearsal.physical_ready === false && rehearsal.dispatch_authorized === false;
+  const activeForecast = confirmedCycle && (!!publication || !!output?.value?.messages.some(m =>
+    recent(m, period, now) && receivedForecasts(m).some(series =>
+      series.intervals.some(i => Date.parse(String(i.period_start)) <= now && now < Date.parse(String(i.period_end))),
+    ),
+  ));
   const lastOutput=output?.value?.messages[0],lastArchive=archive?.value?.messages[0];
   const evidence=[lastOutput?.timestamp,lastArchive?.timestamp,lastOutput?.inference_decision ? lastOutput.timestamp : undefined];
   const previousEvidence=useRef<(string|undefined)[]>([]);
@@ -461,6 +488,7 @@ function SiteDeployment({
         );
       case "observations":
         return confirmedCycle && hasDeviceSamples(output?.value?.messages[0]);
+      case "publish":
       case "delivery":
         return activeForecast;
       case "request":
@@ -476,6 +504,7 @@ function SiteDeployment({
     next: ServicePlacements,
     options: {
       included?: Service[];
+      failSafeMode?: FailSafeMode;
       inference?: { service: InferenceService; model: string; device: "cpu" | "gpu" };
     } = {},
   ) {
@@ -497,6 +526,7 @@ function SiteDeployment({
       body: JSON.stringify({
         services: next,
         included_services: selectedServices,
+        ...(options.failSafeMode ? { fail_safe_mode: options.failSafeMode } : {}),
         connections: housePlan ? draft.connections : {},
         inference_device: deviceFor("controller", draft.inference_device),
         ...(housePlan ? {
@@ -686,7 +716,17 @@ function SiteDeployment({
 
   function nodeButton(n: GraphNode, x: number, y: number) {
     const movable = movableServices.includes(n.kind as Service);
-    const lit = activity(n);
+    const policy = observationNode(n, observation);
+    const plannedMode = n.kind==="fail_safe" && draft?.fail_safe_mode && n.tone!=="error" && n.state!=="Move pending"
+      ? failSafeLabels[failSafeMode(draft)] : undefined;
+    const lit = policy?.active ?? activity(n);
+    const sharedForecast = n.kind==="forecasting" && !n.component && assigned?.forecasting==="cloud";
+    const state = sharedForecast && lit ? "Forecasts received" :
+      sharedForecast && channel && archiveForecast?.error ? "Forecast check unavailable" :
+      sharedForecast && channel && !archiveForecast ? "Checking forecasts…" :
+      sharedForecast && observation.pair && output?.value ? "No recent forecast" :
+      simulatedEnforce && plannedMode === failSafeLabels.off ? "Enforce (simulation) · Off (physical)" :
+      plannedMode ?? policy?.state ?? n.state;
     const supporting = supportingKinds.includes(n.kind);
     const signalLabel = supporting
       ? lit
@@ -703,9 +743,9 @@ function SiteDeployment({
         data-supporting={supporting || undefined}
         {...(supporting ? { title: signalLabel } : {})}
         data-active={lit}
-        data-service-tone={n.tone}
+        data-service-tone={policy ? policy.tone : n.tone}
         data-arrived={arrivals.includes(n.kind) || undefined}
-        aria-label={n.name + " · " + n.state}
+        aria-label={n.name + " · " + state}
         className={
           "deployment-node" +
           (movable ? " movable" : "") +
@@ -725,12 +765,12 @@ function SiteDeployment({
           {icon(n.kind)}
           <i
             className={"deployment-signal" + (lit ? " active" : "")}
-            aria-label={signalLabel}
+            aria-label={policy?.signal ?? signalLabel}
           />
         </span>
         <span className="deployment-service-name">
           <strong>{n.name}</strong>
-          {!supporting && <small>{n.state}</small>}
+          {!supporting && <small>{state}</small>}
         </span>
         {movable && <GripVertical className="deployment-grip" size={12} />}
       </button>
@@ -740,6 +780,11 @@ function SiteDeployment({
   const compact = !!layout && layout.width > width + 2;
   const edges = layout?.edges || [];
   const secondaryFlow = flow && isSecondaryInferenceEdge(flow);
+  const observed = flow?.id === "decision" && !linkedCycle && !output?.error
+    ? output?.value?.messages.find(m =>
+        recent(m, period) && isCycleObservation(m.calculations?.observation_route, m.timestamp))
+    : undefined;
+  const comparisonOnly = observed && !output?.value?.messages.some(m => m.inference_decision);
   const graphNodes = layout ? [...layout.nodes, ...layout.terminals] : [];
   function edgeName(e: NonNullable<typeof layout>["edges"][number]) {
     return (
@@ -778,7 +823,8 @@ function SiteDeployment({
   );
   const catalogDevice=selectedHost?.selectable_inference_device ? device : undefined;
   const [catalog,setCatalog]=useState<{key:string;models:string[]}>();
-  const inferencePlacement = selectedInference ? housePlan ? planTarget : assigned?.controller : undefined;
+  const inferencePlacement = selectedInference && observation.loaded && !observation.pair
+    ? housePlan ? planTarget : assigned?.controller : undefined;
   const catalogKey=inferencePlacement ? base+"/model-catalog?"+new URLSearchParams({placement:inferencePlacement,...(catalogDevice?{device:catalogDevice}:{})}) : "";
   useEffect(()=>{
     if(!catalogKey)return;
@@ -788,8 +834,22 @@ function SiteDeployment({
     }).catch(()=>{if(!abort.signal.aborted)setCatalog(undefined);});
     return ()=>abort.abort();
   },[catalogKey]);
-  const inputs=useModelInputs(siteId, inferencePlacement, selectedInference ? model : "", catalogDevice);
+  const inputs=useModelInputs(siteId, inferencePlacement, inferencePlacement ? model : "", catalogDevice);
   const selectedNode = layout?.nodes.find(node => node.kind === selected);
+  const hasPolicy = !!observation.pair;
+  function inspectCycle(timestamp: string) {
+    setLinkedCycle(timestamp);
+    open("messages");
+  }
+  function setFailSafeMode(mode: FailSafeMode) {
+    if (!draft?.fail_safe_mode || !assigned || busy || mode===failSafeMode(draft) ||
+        (mode==="enforce" && !draft.fail_safe_enforce_allowed)) return;
+    const included = new Set(includedServices(draft));
+    if (mode!=="off") included.add("fail_safe");
+    void run("Saving fail-safe mode…",async()=>{
+      await persist(assigned,{included:[...included],failSafeMode:mode});
+    });
+  }
   const placementOptions = map?.destinations
     .filter(host => host.placement === "cloud" || host.placement === "local")
     .map(host => <option key={host.id} value={host.placement} disabled={!host.registered}>{host.name}</option>);
@@ -807,7 +867,7 @@ function SiteDeployment({
     });
   }
   const close = () => {
-    if (!busy) {
+    if (!busy && !observation.busy) {
       select(null);
       if (linkedCycle || initialAction) {
         setLinkedCycle(undefined);
@@ -1065,11 +1125,16 @@ function SiteDeployment({
         >
           {busy && <p role="status">{busy}</p>}
           {error && <p role="alert">{error}</p>}
-          {!linkedCycle && !secondaryFlow && (flow || selected === "supervisor") && <ControlPreview key={flow?.id || selected} stage={flow?.id || "safety"}/>}
-          {secondaryFlow ? (
+          {observed && <CycleObservation
+            route={observed.calculations?.observation_route} timestamp={observed.timestamp} inspect={()=>inspectCycle(observed.timestamp)}/>}
+          {!linkedCycle && !secondaryFlow && !observed && (flow || (selected === "supervisor" && !hasPolicy)) && <ControlPreview key={flow?.id || selected} stage={flow?.id || "safety"}/>}
+          {secondaryFlow && hasPolicy ? (
+            <p>The simulation compares a copy of the cycle in Runtime. The direct connection to secondary inference is planned.</p>
+          ) : secondaryFlow ? (
             <p>Planned connection. This house plan prepares the secondary inference instance. Percepta will send cycles and receive its proposals when the fallback integration is enabled.</p>
           ) : selected === "issues" ? <><HouseAttention siteId={siteId} details/><button className="btn" onClick={()=>open("percepta")}>Review Percepta inputs</button></> : selected === "sensors" ? <EquipmentSources siteId={siteId}/> : selected === "messages" ? (
             <PerceptaMessages
+              dailyReplay={observation.error ? undefined : observation.pair?.daily_replay}
               initialCycle={linkedCycle}
               siteId={siteId}
               siteName={siteName}
@@ -1113,6 +1178,10 @@ function SiteDeployment({
                 Received forecasts
               </button>
             </>
+          ) : selectedInference && !observation.loaded ? (
+            observation.error ? <p role="alert">{observation.error}</p> : <p role="status">Loading algorithms…</p>
+          ) : selectedInference && hasPolicy ? (
+            <ObservationSettings key={selectedInference} kind={selectedInference} observation={observation} onSaved={() => select(null)}/>
           ) : selectedInference ? (
             <form
               onSubmit={(e) => {
@@ -1225,17 +1294,15 @@ function SiteDeployment({
               confirmed for this house.
             </p>
           ) : selected === "fail_safe" ? (
-            <form onSubmit={event => { event.preventDefault(); saveServiceSettings("fail_safe"); }}>
-              {selectedNode && <p className="deployment-service-status" data-service-tone={selectedNode.tone}>
-                <strong>{selectedNode.state}</strong>
-                {selectedNode.component?.status_message && <span>{selectedNode.component.status_message}</span>}
-              </p>}
-              <label className="deployment-plan-inclusion"><input type="checkbox" checked={includeInPlan}
-                onChange={event => setIncludeInPlan(event.target.checked)} />Include in house deployment</label>
-              <label className="deployment-field">Machine <select value={planTarget}
-                onChange={event => setPlanTarget(event.target.value as Placement)}>{placementOptions}</select></label>
-              <button className="btn primary" disabled={!!busy}>Save to plan</button>
-            </form>
+            <label className="deployment-field">{charging ? "Physical mode" : "Mode"}
+              <select value={draft ? failSafeMode(draft) : "off"}
+                disabled={!!busy || !draft?.fail_safe_mode || !assigned}
+                onChange={event => setFailSafeMode(event.target.value as FailSafeMode)}>
+                <option value="off">{failSafeLabels.off}</option>
+                <option value="observe">{failSafeLabels.observe}</option>
+                <option value="enforce" disabled={!draft?.fail_safe_enforce_allowed}>{failSafeLabels.enforce}</option>
+              </select>
+            </label>
           ) : selected === "supervisor" ||
             flow?.id === "safety" ||
             flow?.id === "verdict" ? (
@@ -1267,7 +1334,7 @@ function SiteDeployment({
                 <p>No readings in this time window.</p>
               )}
             </>
-          ) : selected === "mongo" || flow ? (
+          ) : comparisonOnly ? null : selected === "mongo" || flow ? (
             <>
               {selected === "mongo" && (
                 <p>{sharedServices.mongo.description}</p>
@@ -1278,6 +1345,7 @@ function SiteDeployment({
                 periodSeconds={period}
                 measurementNames={output?.value?.measurement_names}
                 recordedCycle={linkedCycle}
+                publication={publication}
                 batch={linkedCycle ? receipt?.batch : (archival ? archive : output)?.value}
                 error={linkedCycle ? receipt?.error : (archival ? archive : output)?.error}
               />

@@ -9,7 +9,7 @@ import {PerceptaConnectionEditor} from './PerceptaConnectionEditor';
 import {EquipmentArt} from './EquipmentArt';
 import {PerceptaActuatorEditor} from './PerceptaActuatorEditor';
 import {displayMeasurementName,equipmentMeasurements,PerceptaMeasurementEditor} from './PerceptaMeasurementEditor';
-import {api,equipmentConnector,equipmentSource,forecastRoute,isPriceSource,sourceForHouse,sourceLabel,type Connection,type Connector,type Channel,type Profile,type Owner,type Source} from './perceptaSetupModel';
+import {api,homeAssistantChannels,equipmentConnector,equipmentSource,forecastRoute,isPriceSource,sourceForHouse,sourceLabel,type Connection,type Connector,type Channel,type Profile,type Owner,type Source} from './perceptaSetupModel';
 
 type CollectionTarget = { host_id: string; image: string; recSharing?: boolean };
 type RecPeer = { site_id: string; name: string };
@@ -76,7 +76,9 @@ function PerceptaWizard({target,equipmentId,siteId,communityId,onChange,onClose,
  const selectedTarget = initialSetup && selectedImage
    ? {host_id: destination, image: selectedImage, recSharing: selectedImage === selectedHost?.percepta_collection_image}
    : target;
- const supportsRecSharing = !!selectedTarget?.recSharing && !!rec;
+ const localMeters = new Set(Object.values(profiles).flatMap(p=>[...homeAssistantChannels(p,siteId)]));
+ const privateHouse = !communityMode && localMeters.size > 0;
+ const supportsRecSharing = !privateHouse && !!selectedTarget?.recSharing && !!rec;
  const currentCalculations = selectedTarget?.recSharing ?? (nativeCollection || startOnHouseData);
  const owner=owners.find(o=>o.id===ownerId),profile=profiles[ownerId]||null;
  const source=owner?equipmentSource(owner,profile,sources,connections):null;
@@ -169,13 +171,16 @@ function PerceptaWizard({target,equipmentId,siteId,communityId,onChange,onClose,
  else if (initialSetup) reviewLabel = confirmReplace ? 'Confirm replacement' : 'Replace Percepta';
  const equipment=owners.filter(o=>o.scope==='assets');
  const readingChannels=(id:string)=>(profiles[id]?.capabilities||[]).filter(c=>c.enabled&&c.capability_type!=='actuator');
- const collected=(c:Channel)=>!!c.collection||!c.mongo_binding;
- const reviewRows=owners.flatMap(o=>(profiles[o.id]?.capabilities||[]).filter(c=>c.enabled&&collected(c)).map(channel=>({owner:o,channel})));
+ const privateMeter = owner?.scope==='assets' && readingChannels(owner.id).some(c=>localMeters.has(c));
+ const collected=(c:Channel)=>localMeters.has(c)||!!c.collection||!c.mongo_binding;
+ const returnChannel=(c:Channel)=>c.collection?.role==='input'&&['energy_consumption_prediction','solar_energy_prediction'].includes(c.collection.parameter_type_id);
+ const reviewRows=owners.flatMap(o=>(profiles[o.id]?.capabilities||[]).filter(c=>c.enabled&&(privateHouse?localMeters.has(c)||(o.scope==='sites'&&returnChannel(c)):collected(c))).map(channel=>({owner:o,channel})));
  const reviewedChannelCount=snapshot?.channel_count??reviewRows.length;
  const connectionName=(c:Connection)=>sourceLabel(c,connections.filter(v=>v.provider===c.provider).length>1);
  const inEquipmentDetail=tab==='channels'&&owner?.scope==='assets';
  const backToEquipmentList=inEquipmentDetail&&!equipmentId&&!hasEditor;
  const originName=(o:Owner,c:Channel)=>{
+  if(localMeters.has(c))return c.source==='home_assistant'?'Home Assistant':'Calculated by Percepta';
   if(c.capability_type==='actuator')return 'Actuator definition';
   if(c.collection?.role?.includes('output'))return 'Calculated by Percepta';
   if(!collected(c))return 'Stored readings';
@@ -235,12 +240,12 @@ function PerceptaWizard({target,equipmentId,siteId,communityId,onChange,onClose,
       <strong>{o.name}</strong>
       {o.simulated&&<span className="percepta-simulated">Simulated</span>}
     </span>
-    <small>{assigned?`${channels} ${channels===1?'measurement':'measurements'}`:'No source connected'}</small>
+    <small>{readingChannels(o.id).some(c=>localMeters.has(c))?`Home Assistant · ${channels} measurements`:assigned?`${channels} ${channels===1?'measurement':'measurements'}`:'No source connected'}</small>
     <ChevronRight size={17} aria-hidden="true"/>
   </button>;
  };
  const sharedData=rec&&<section className="percepta-shared-summary" aria-label="From your community"><div className="percepta-section-heading"><h3><Users size={18}/>From your community</h3></div><p>Included automatically. Edit these in community Inventory → Community data.</p>{readingChannels(rec).length?<ul>{readingChannels(rec).map(c=><li key={c.capability_id}><strong>{displayMeasurementName(c.name)}</strong><span>{originName(owners.find(o=>o.id===rec)!,c)}{c.collection?.source_binding?.match_key==='pt_spot_price'?' · Portugal':c.collection?.source_binding?.match_key==='es_spot_price'?' · Spain':''}</span></li>)}</ul>:<p>No shared data configured.</p>}</section>;
- const measurementCard=(c:Channel,stored=false)=><button key={c.capability_id} className="percepta-measurement-card" disabled={equipmentSourceEditing||(stored&&!source)} onClick={()=>{setInitialMeasurement(undefined);setActuatorEditor(false);setMeasurementKind(isForecast(c)?'forecast':'calculated');setEditing(c);}}><Activity size={18}/><strong>{displayMeasurementName(c.name)}{inEquipmentDetail && !stored && <small className="percepta-measurement-origin">{originName(owner!,c)}</small>}</strong><span>{c.unit||'State'}{!c.enabled?' · Pending':''}{stored?' · Stored readings':''}<ChevronRight size={14}/></span></button>;
+ const measurementCard=(c:Channel,stored=false)=><button key={c.capability_id} className="percepta-measurement-card" disabled={privateMeter||equipmentSourceEditing||(stored&&!source)} onClick={()=>{setInitialMeasurement(undefined);setActuatorEditor(false);setMeasurementKind(isForecast(c)?'forecast':'calculated');setEditing(c);}}><Activity size={18}/><strong>{displayMeasurementName(c.name)}{inEquipmentDetail && !stored && <small className="percepta-measurement-origin">{originName(owner!,c)}</small>}</strong><span>{c.unit||'State'}{!c.enabled?' · Pending':''}{stored?' · Stored readings':''}<ChevronRight size={14}/></span></button>;
  return <dialog ref={dialog} className="percepta-dialog runtime-modal" aria-labelledby={titleId} onCancel={e=>{e.preventDefault();if(!busy)onClose();}}>
  <header className="percepta-dialog-header"><div><span className="eyebrow">{equipmentId?'Equipment settings':<>{communityMode?'Community setup':'Collection setup'} · step {step+1} of {steps.length}</>}</span><h2 id={titleId}>{equipmentId?'Equipment collection':communityMode?'Community data':'Configure Percepta'}</h2></div><button className="btn" aria-label="Close configuration" disabled={busy} onClick={onClose}><X size={18}/></button></header>
  {!equipmentId&&<ol className="wizard-steps" aria-label="Collection setup steps">{steps.map(([id,title],i)=><li key={id}><button disabled={busy||!ready||hasEditor||i>step} aria-current={i===step?'step':undefined} onClick={()=>goToStep(id)}><span>{i+1}</span>{title}</button></li>)}</ol>}
@@ -302,17 +307,21 @@ function PerceptaWizard({target,equipmentId,siteId,communityId,onChange,onClose,
              <div><dt>Base household consumption</dt><dd>Set each grid meter’s role in Equipment. Percepta messages shows the house balance using main meters, solar and batteries, with EV charging deducted.</dd></div>
            </dl>:houseChannels.some(c=>!isForecast(c))&&<div className="percepta-measurement-grid">{houseChannels.filter(c=>!isForecast(c)).map(c=>measurementCard(c))}</div>}
          </section>
-         <section aria-label="Forecasts">
+         {privateHouse?<section aria-label="Forecasts"><h3>Forecasts</h3><p>The shared Predictor reads consumption and solar generation from Telemetry.</p>{houseChannels.some(returnChannel)?<p>Forecast return configured · 96 intervals of 15 minutes. Check Percepta messages for delivery.</p>:<p>No forecast return configured.</p>}</section>:<section aria-label="Forecasts">
            <div className="percepta-section-heading"><h3><Activity size={17}/>Forecasts <span className="percepta-readonly">Optional</span></h3>
              {forecasts.length>0?<button className="btn" onClick={()=>{setMeasurementKind('forecast');setEditing(null);}}><Plus size={16}/>Add forecast</button>:<button className="btn" disabled={!connectors.some(c=>c.id==='predictor'&&c.available)} onClick={()=>setSourceEditor(null)}><Plus size={16}/>Add forecast source</button>}
            </div>
            {forecasts.length?forecasts.map(c=><div className="percepta-forecast-feed" key={c.id}><PlugZap size={17}/><span><strong>{c.name}</strong><small>{c.settings?.exchange}</small></span>{!c.managed_forecast_return&&<button className="btn text" aria-label={'Edit '+c.name} onClick={()=>setSourceEditor(c)}><Pencil size={16}/></button>}</div>):<p className="percepta-helper">Connect the Predictor feed to collect solar and consumption forecasts.</p>}
            {houseChannels.some(isForecast)&&<div className="percepta-measurement-grid">{houseChannels.filter(isForecast).map(c=>measurementCard(c))}</div>}
-         </section>
-         {sharedData}
+         </section>}
+         {!privateHouse&&sharedData}
        </div>
      </>:<>
-       {owner.scope==='assets'&&(equipmentSourceEditing?<form className="percepta-equipment-source" onSubmit={e=>{e.preventDefault();if(sourceDirty)saveSource();}}>
+       {owner.scope==='assets'&&(privateMeter?<section className="percepta-source-summary" aria-label="Data source">
+         <div className="percepta-source-copy"><h4>Data source</h4>
+           <strong>Home Assistant</strong><small>Local collection · read only · every minute</small>
+         </div>
+       </section>:equipmentSourceEditing?<form className="percepta-equipment-source" onSubmit={e=>{e.preventDefault();if(sourceDirty)saveSource();}}>
          <h4>Connect equipment</h4>
          <p className="percepta-helper">Choose a saved source or add one. New measurements inherit this source. Each measurement can use its own adapter.</p>
          <div className="percepta-fields">
@@ -344,10 +353,10 @@ function PerceptaWizard({target,equipmentId,siteId,communityId,onChange,onClose,
        {communityMode&&<p className="percepta-step-description">Shared prices and totals are included when houses apply their configuration.</p>}
        <div className="percepta-section-heading">
          <div><h4>Measurements</h4>
-           {inEquipmentDetail&&!selectedSource&&<p>Choose an adapter for each measurement.</p>}
+           {inEquipmentDetail&&!privateMeter&&!selectedSource&&<p>Choose an adapter for each measurement.</p>}
            {inEquipmentDetail&&selectedSource&&!availableMeasurements.length&&<p>All suggested measurements are configured. Select one to edit it.</p>}
          </div>
-         {(!inEquipmentDetail||availableMeasurements.length>0)&&<button className="btn" disabled={inEquipmentDetail&&!equipmentSources.length} onClick={()=>{
+         {!privateMeter&&(!inEquipmentDetail||availableMeasurements.length>0)&&<button className="btn" disabled={inEquipmentDetail&&!equipmentSources.length} onClick={()=>{
            if(inEquipmentDetail)chooseEquipmentMeasurement(availableMeasurements[0]);
            else {setActuatorEditor(false);setInitialMeasurement(undefined);setEditing(null);}
          }}><Plus size={15}/>Add measurement</button>}
@@ -359,7 +368,7 @@ function PerceptaWizard({target,equipmentId,siteId,communityId,onChange,onClose,
          <p className="percepta-helper">Connect a source and open a stored channel to configure live collection for it.</p>
          <div className={inEquipmentDetail?'percepta-equipment-measurements':'percepta-measurement-grid'}>{readingChannels(owner.id).filter(c=>!collected(c)).map(c=>measurementCard(c,true))}</div>
        </details>}
-       {owner.scope==='assets'&&(['battery','ev_charger','pv_panel','solar_pv','solar_panel'].includes(profile?.asset_type||'')||profile?.capabilities.some(c=>c.capability_type==='actuator'))&&
+       {!privateMeter&&owner.scope==='assets'&&(['battery','ev_charger','pv_panel','solar_pv','solar_panel'].includes(profile?.asset_type||'')||profile?.capabilities.some(c=>c.capability_type==='actuator'))&&
          <section className="percepta-actuators"><div className="percepta-section-heading"><h4><SlidersHorizontal size={16}/>Actuators</h4>{['battery','ev_charger','pv_panel','solar_pv','solar_panel'].includes(profile?.asset_type||'')&&<button className="btn" disabled={equipmentSourceEditing} onClick={()=>{setActuatorEditor(true);setEditing(null);}}><Plus size={15}/>Add actuator</button>}</div>
          <div className="percepta-measurement-grid">{profile?.capabilities.filter(c=>c.capability_type==='actuator').map(c=><button key={c.capability_id} className="percepta-measurement-card" disabled={equipmentSourceEditing} onClick={()=>{setActuatorEditor(true);setEditing(c);}}><SlidersHorizontal size={16}/><strong>{displayMeasurementName(c.name)}</strong><span>{c.unit||'Command'}<ChevronRight size={14}/></span></button>)}</div></section>}
        {owner.scope==='assets'&&profile&&<details className="percepta-technical-settings"><summary>Advanced equipment settings</summary><form onSubmit={e=>{e.preventDefault();void run(async()=>{await api('/telemetry-api/api/telemetry-profiles/'+profile.profile_id,{entity_key:profile.entity_key||null},'PUT');changed();setNotice('Technical identifier saved.');});}}><label>Percepta equipment ID<input value={profile.entity_key||''} onChange={e=>setProfiles(previous=>({...previous,[ownerId]:{...profile,entity_key:e.target.value}}))}/><small>Used in Percepta messages. Leave blank for an automatic ID.</small></label><button className="btn">Save technical settings</button></form></details>}
@@ -402,8 +411,8 @@ function PerceptaWizard({target,equipmentId,siteId,communityId,onChange,onClose,
    });
  }}>
    <div className="percepta-fields">
-     <label>Collection interval (seconds)<input type="number" min="5" value={frequency} onChange={event => {setFrequency(Number(event.target.value)); setSnapshot(null);}} /></label>
-     <label>Timezone<input value={timezone} onChange={event => {setTimezone(event.target.value); setSnapshot(null);}} /></label>
+     <label>Collection interval (seconds)<input type="number" min="5" readOnly={privateHouse} value={frequency} onChange={event => {setFrequency(Number(event.target.value)); setSnapshot(null);}} /></label>
+     <label>Timezone<input readOnly={privateHouse} value={timezone} onChange={event => {setTimezone(event.target.value); setSnapshot(null);}} /></label>
    </div>
    {supportsRecSharing && <section aria-label="Community sharing">
      <h4>Community sharing</h4>
@@ -419,8 +428,8 @@ function PerceptaWizard({target,equipmentId,siteId,communityId,onChange,onClose,
    <details>
      <summary>Advanced settings</summary>
      <div className="percepta-fields">
-       <label>Percepta route name<input required value={envKey} onChange={event => {setEnvKey(event.target.value); setSnapshot(null);}} /><small>Unique name used by RabbitMQ and community sharing.</small></label>
-       <label>Grace period (seconds)<input type="number" min="0" max="30" value={grace} onChange={event => {setGrace(Number(event.target.value)); setSnapshot(null);}} /></label>
+       <label>Percepta route name<input required readOnly={privateHouse} value={envKey} onChange={event => {setEnvKey(event.target.value); setSnapshot(null);}} /><small>Unique name used by RabbitMQ and community sharing.</small></label>
+       <label>Grace period (seconds)<input type="number" min="0" max="30" readOnly={privateHouse} value={grace} onChange={event => {setGrace(Number(event.target.value)); setSnapshot(null);}} /></label>
      </div>
    </details>
  </form>
