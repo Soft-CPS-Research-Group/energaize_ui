@@ -738,3 +738,20 @@ test('older channel references remain inspectable without overriding active sens
   assert.equal(run("siteReportingState('home-1').tone"),'missing');
  }finally{dom.window.close();}
 });
+
+test('pending Shelly updates stay distinct from missing readings and internal gaps', () => {
+ const {dom,run}=workspace();try{
+  managementSetup(run);
+  run(`state.page='sites';state.site='home-1';
+   reportingByScope.set('rec-1',{sites:new Map([['home-1',{equipment:[
+    {name:'Meter',state:'unknown',channels:2,awaiting_channels:2}
+   ]}]])});`);
+  assert.equal(run("siteReportingState('home-1').tone"),'unknown');
+  assert.match(run("siteReportingState('home-1').label"),/Waiting.*Shelly Cloud/);
+  assert.match(run("reportingDetails(siteReportingState('home-1'),'home-1')"),/12 minutes/);
+  run("reportingByScope.get('rec-1').sites.get('home-1').equipment.push({name:'PV',state:'gaps',channels:1})");
+  assert.equal(run("siteReportingState('home-1').tone"),'gaps');
+  run("reportingByScope.get('rec-1').sites.get('home-1').equipment[1].state='missing'");
+  assert.equal(run("siteReportingState('home-1').tone"),'missing');
+ }finally{dom.window.close();}
+});
