@@ -723,3 +723,18 @@ test('legacy channel editor forwards each channel version and reports partial co
   assert.equal(run('writes[0].expected_version'),'a'.repeat(64));assert.equal(run('writes[1].expected_version'),'b'.repeat(64));assert.match(form.textContent,/1 of 2 channels saved/);assert.equal(form.querySelector('[type="submit"]').disabled,true);
  }finally{dom.window.close();}
 });
+
+test('older channel references remain inspectable without overriding active sensor status', () => {
+ const {dom,run}=workspace();try{
+  managementSetup(run);
+  run(`state.page='sites';state.site='home-1';
+   reportingByScope.set('rec-1',{sites:new Map([['home-1',{equipment:[
+    {name:'PV',state:'reporting',channels:1,legacy_channels:1},
+    {name:'Old meter',state:'unknown',channels:0,legacy_channels:1}
+   ]}]])});`);
+  assert.equal(run("siteReportingState('home-1').tone"),'reporting');
+  assert.match(run("reportingDetails(siteReportingState('home-1'),'home-1')"),/2 older archive channels.*Old meter/);
+  run("reportingByScope.get('rec-1').sites.get('home-1').equipment[0].state='missing'");
+  assert.equal(run("siteReportingState('home-1').tone"),'missing');
+ }finally{dom.window.close();}
+});

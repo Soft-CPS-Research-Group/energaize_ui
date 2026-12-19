@@ -221,7 +221,9 @@ function reportingScope() {
 function siteReportingState(siteId, showReviews = false) {
   const entry = reportingByScope.get(reportingScope().id);
   const site = entry?.sites?.get(siteId);
-  const equipment = site?.equipment || [];
+  const devices = site?.equipment || [];
+  const legacy = devices.filter(asset => asset.legacy_channels > 0);
+  const equipment = devices.filter(asset => !(asset.channels === 0 && asset.legacy_channels > 0));
   const missing = equipment.filter(asset => asset.state === 'missing');
   const gaps = equipment.filter(asset => asset.state === 'gaps');
   const unknown = equipment.filter(asset => asset.state === 'unknown');
@@ -244,11 +246,12 @@ function siteReportingState(siteId, showReviews = false) {
   }
   const resampled = equipment.reduce((total, asset) => total + (asset.resampled_channels || 0), 0);
   if (resampled) label += ` · ${resampled} channels estimated from physical meter readings`;
+  if (legacy.length) label += ` · ${legacy.reduce((n, item) => n + item.legacy_channels, 0)} older archive channels listed separately`;
   if (pending) {
     if (!missing.length) tone = 'review';
     label += ` · ${pending} inventory ${pending === 1 ? 'change' : 'changes'} awaiting review`;
   }
-  return { tone, label, issues: [...missing, ...gaps, ...unknown] };
+  return { tone, label, legacy, issues: [...missing, ...gaps, ...unknown] };
 }
 function reportingMarker(siteId, reporting = siteReportingState(siteId, true), withLabel = false) {
   return `<span class="site-reporting-marker" data-reporting-marker="${esc(siteId)}" data-tone="${reporting.tone}" title="${esc(reporting.label)}" ${withLabel ? '' : 'aria-hidden="true"'}><i aria-hidden="true"></i>${withLabel ? `<span>${esc(reporting.label)}</span>` : ''}</span>`;
@@ -263,7 +266,8 @@ function reportingDetails(reporting, siteId) {
       ? `<button type="button" class="btn text" data-personal-asset="${esc(item.asset_id)}">View equipment</button>` : '';
     return `<li><strong>${esc(item.name)}</strong><small>${states[item.state]}</small>${link}</li>`;
   }).join('');
-  return `<h3>Equipment reporting</h3><p>${esc(reporting.label)}</p><small>Checked against each sensor’s reporting interval. Readings still due are excluded.</small>${issues ? `<ul class="site-reporting-issues">${issues}</ul>` : ''}${manager ? '<button class="btn text" data-tab="deployment">View deployment</button>' : ''}`;
+  const archived = reporting.legacy?.length ? `<details><summary>Older archive channels</summary><ul class="site-reporting-issues">${reporting.legacy.map(item => `<li><strong>${esc(item.name)}</strong><small>Outside the current collector · ${item.legacy_channels}</small></li>`).join('')}</ul></details>` : '';
+  return `<h3>Equipment reporting</h3><p>${esc(reporting.label)}</p><small>Checked against each sensor’s reporting interval. Readings still due are excluded.</small>${issues ? `<ul class="site-reporting-issues">${issues}</ul>` : ''}${archived}${manager ? '<button class="btn text" data-tab="deployment">View deployment</button>' : ''}`;
 }
 function siteReportingNotice(site) {
   const reporting = siteReportingState(site.id);
