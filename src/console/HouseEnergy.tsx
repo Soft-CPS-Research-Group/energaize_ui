@@ -168,7 +168,7 @@ export function HouseEnergy({archive}:{archive:HouseArchive}){
     <nav className="tabs" aria-label="Energy data view">{['Energy','Electricity price'].map((name,i)=><button key={name} aria-pressed={prices===!!i} className={prices===!!i?'active':''} onClick={()=>setPrices(!!i)}>{name}</button>)}</nav>
     {!prices && <div className="telemetry-series-legend" role="group" aria-label="Visible measurements">{available.filter(s=>s.id!=='price').map(s=><button key={s.id} title={s.note} aria-pressed={selected.includes(s.id)} onClick={()=>setSelected(ids=>ids.includes(s.id)?ids.filter(id=>id!==s.id):[...ids,s.id])}><i style={{background:s.color}}/>{s.title}</button>)}</div>}
     {!prices && zeroExport && <p className="house-chart-context">Grid export assumed zero.</p>}
-    <MeasurementChart title={prices?'Electricity price':'House energy'} series={active} horizonSeries={viewSeries} compactHeader shaded showMissingSeries={!prices} initialDurationMs={day} inlineHorizon
+    <MeasurementChart title={prices?'Electricity price':'House energy'} series={active} horizonSeries={viewSeries} compactHeader shaded showMissingSeries={!prices} initialDurationMs={day} inlineHorizon startLive liveRefreshSeconds={30} refreshOverlapSeconds={45 * 60}
       queryKey={[archive.site,archive.meter,archive.exportMeter,zeroExport].join('/')} request={request} endpoint="/series" latestEndpoint="/latest" expectedSeconds={period} forecastLabel={prices?'Published prices':'Forecast'}/>
   </section>;
 }

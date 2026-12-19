@@ -16,7 +16,7 @@ export interface MeasurementChartProps {
   overlayPoints?: MeasurementSeries['points'];
   markLastReading?: boolean;
   inspectIntervals?: { barSeries?: readonly string[]; renderDetail: (result: MeasurementSeries, timestamp: number) => ReactNode };
-  liveRefreshSeconds?: number;
+  liveRefreshSeconds?: number; refreshOverlapSeconds?: number; liveEndpoint?: string;
   showLatest?: boolean; forecastLabel?: string; forecastEndpoint?: string; forecastRequest?: MeasurementRequest; activityEndpoint?: string; onWindowChange?: (range: TimeWindow | null) => void;
   incremental?: boolean; queryKey?: string; series?: readonly PlotChannel[];
   request: MeasurementRequest; endpoint?: string; latestEndpoint?: string; initialEnd?: number;
@@ -103,6 +103,7 @@ export function MeasurementChart(props: MeasurementChartProps) {
   useEffect(() => () => latestRequest.current?.abort(), []);
   const requestRef = useRef(props.request); requestRef.current = props.request;
   const refreshSeconds = props.liveRefreshSeconds ?? 15;
+  const requestEndpoint = live && props.liveEndpoint ? props.liveEndpoint : props.endpoint;
   const durationRef = useRef(duration); durationRef.current = duration;
   // Initialise at the latest stored window, explicitly labelled Historical. Live always uses wall time.
   useEffect(() => {
@@ -127,11 +128,11 @@ export function MeasurementChart(props: MeasurementChartProps) {
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
   }, [live, duration, refreshSeconds]);
   useEffect(() => {
-    if (!range || !props.endpoint) return;
+    if (!range || !requestEndpoint) return;
     if (!props.inlineHorizon && props.series && !props.series.length) { setLoading(false); setError(''); return; }
     const previous = cache.current;
     const seriesIds = props.series?.map(series => series.id);
-    if (seriesIds && previous?.range === range && previous.refresh === refresh && !previous.data.errors?.length &&
+    if (seriesIds && previous?.range === range && !props.liveEndpoint && previous.refresh === refresh && !previous.data.errors?.length &&
         seriesIds.every(id => previous.seriesIds?.includes(id))) {
       cache.current = {...previous, queryKey:props.queryKey};
       setResult({...previous.data});
@@ -142,11 +143,15 @@ export function MeasurementChart(props: MeasurementChartProps) {
     activeLoad.current = controller;
     setLoading(true); setError('');
     const incremental = props.incremental !== false && live && previous && previous.queryKey === props.queryKey && previous.range.start <= range.start && previous.range.end >= range.start && previous.range.end < range.end;
-    const queryRange = incremental ? { start: Math.max(range.start, previous.range.end - Math.max(30000,(props.expectedSeconds || 15)*2000)), end: range.end } : range;
-    void loadWindow(requestRef.current, props.endpoint, queryRange, controller.signal).then(data => {
+    const queryRange = incremental ? { start: Math.max(range.start, previous.range.end - Math.max(30000, (props.expectedSeconds || 15)*2000, (props.refreshOverlapSeconds || 0)*1000)), end: range.end } : range;
+    void loadWindow(requestRef.current, requestEndpoint, queryRange, controller.signal).then(data => {
       if (!mounted) return;
       if (incremental) {
-        const merged = mergeWindow(previous.data.points, data.points, range);
+        // Settled intervals replace the whole provisional tail, even when a value was withdrawn.
+        const retained = props.refreshOverlapSeconds
+          ? previous.data.points.filter(point => Date.parse(point.timestamp) < queryRange.start)
+          : previous.data.points;
+        const merged = mergeWindow(retained, data.points, range);
         data = { ...data, points: compactPoints(merged, range, props.inlineHorizon ? 6000 : 1200), sample_count: undefined,
           resolution: previous.data.resolution, bucket_seconds: Math.max(previous.data.bucket_seconds || 0, merged.length > 1200 ? (range.end - range.start) / 240000 : 0),
           generated_count: undefined, partial_count: undefined };
@@ -161,7 +166,7 @@ export function MeasurementChart(props: MeasurementChartProps) {
       if (activeLoad.current === controller) activeLoad.current = undefined;
       controller.abort();
     };
-  }, [range, props.endpoint, props.queryKey, live, refresh]);
+  }, [range, requestEndpoint, props.queryKey, props.refreshOverlapSeconds, live, refresh]);
   // Old demonstration data must remain explicitly historical while we watch the
   // current window. Never stretch September timestamps into today's Live axis.
   const showingRetained = !!(live && retainedHistory && range && retainedHistory.range.end < range.start && !result.points.some(p => Date.parse(p.timestamp) >= range.start && typeof p.value === 'number'));
@@ -211,7 +216,12 @@ export function MeasurementChart(props: MeasurementChartProps) {
             : row.epochMs >= displayRange.end - 900000 && row.epochMs <= forecastEnd)
           .map(row => ({ ...row, epochMs: Math.min(forecastEnd, Math.max(displayRange.end, row.epochMs)), [c.id]: row.value }))
         : [];
-      return { ...c, rows, observations: observationTraces(rows, c.id), forecastRows };
+      // Keep the overlapping live window visually separate from fixed quarters.
+      const fixed = displayResult.previewUntil ? rows.filter(row => row.epochMs !== displayResult.previewUntil) : rows;
+      const observations = observationTraces(fixed, c.id);
+      const preview = rows.find(row => row.epochMs === displayResult.previewUntil && row.value != null);
+      if (preview) observations.push({ key: c.id + ':preview', data: [preview], filled: true, opacity: 1 });
+      return { ...c, rows, observations, forecastRows };
     });
   }, [displayResult, props.series, props.title, props.unit, props.expectedSeconds, props.forecastEndpoint, props.overlayPoints, forecast, forecastEnd, displayRange]);
   const rows = useMemo(() => plotSeries.flatMap(c => c.rows).sort((a, b) => a.epochMs - b.epochMs), [plotSeries]);
@@ -263,6 +273,13 @@ export function MeasurementChart(props: MeasurementChartProps) {
   }, [matchingWindow, scaleWindow, scale, domains]);
   const ticks = useMemo(() => { if (!axisRange) return []; const step = resolveAxisTickStepMs(axisRange.start, axisRange.end, 60000); const values: number[] = []; for (let t = Math.ceil(axisRange.start / step) * step; t < axisRange.end; t += step) values.push(t); return values; }, [axisRange?.start, axisRange?.end]);
   const numeric = rows.filter(r => r.value !== null), last = numeric[numeric.length - 1];
+  const previewEnd = last && last.epochMs === displayResult.previewUntil ? last.epochMs : undefined;
+  const latestEstimated = last && numeric.some(row => row.epochMs === last.epochMs && (row.generated || row.source?.status === 'reused'));
+  const liveDetail = !live || showingRetained || !last ? undefined
+    : previewEnd ? 'Provisional · last 15 min · ' + clockTime(previewEnd - 900000) + '–' + clockTime(previewEnd)
+    : props.inspectIntervals && Date.now() - last.epochMs < 900000 ? 'Provisional counts · ' + clockTime(last.epochMs) + ' · waiting for slower sensors'
+    : props.markLastReading ? 'Last closed interval · ' + date(last.epochMs) + (latestEstimated ? ' · includes estimates' : '')
+    : props.refreshOverlapSeconds ? 'Latest cycle · ' + date(last.epochMs) + (latestEstimated ? ' · includes estimates' : '') : undefined;
   const intervals = props.inspectIntervals ? [...new Set(numeric.map(row => row.epochMs))] : [];
   const barIds = props.inspectIntervals?.barSeries;
   const barData = useMemo(() => {
@@ -346,8 +363,9 @@ export function MeasurementChart(props: MeasurementChartProps) {
         <DayPicker mode="range" weekStartsOn={1} selected={draft} defaultMonth={draft?.from} onSelect={() => {}} onDayClick={selectDay} />
         <div className="telemetry-date-fields"><label>From<input aria-label="Start date and time" type="datetime-local" value={from} onInput={e => editDates(e.currentTarget.value, to)} onChange={e => editDates(e.target.value, to)} /></label><label>Until<input aria-label="End date and time" type="datetime-local" value={to} onInput={e => editDates(from, e.currentTarget.value)} onChange={e => editDates(from, e.target.value)} /></label></div><div className="telemetry-calendar-foot"><small>Local time · end time is exclusive · max. 31 days</small><button disabled={!validDraft} onClick={applyDates}>Apply range</button></div></div>}
     </div>
-    {props.endpoint && (sourceMode || horizonExpected) && (!props.series || props.series.length > 0) && <div className="telemetry-source-status" role="status">
+    {props.endpoint && (sourceMode || horizonExpected || liveDetail) && (!props.series || props.series.length > 0) && <div className="telemetry-source-status" role="status">
       {sourceMode && <><strong>{sourceMode}</strong>{(!awaiting || error) && <span>{error ? 'Read failed' : sourceDetail}</span>}</>}
+      {liveDetail && <span>{liveDetail}</span>}
       {horizonExpected && <span className="telemetry-horizon-status" data-present={hasFuture}>{horizonStatus}</span>}
     </div>}
     {numeric.length > 0 && missingSeries.length > 0 && <p className="telemetry-calendar-hint" role="status">No stored readings in this window for {missingSeries.join(', ')}.</p>}
@@ -425,18 +443,20 @@ export function MeasurementChart(props: MeasurementChartProps) {
                 row.periodStart <= time && time < row.periodEnd) ?? null };
             }
             const nearest = pool.reduce<(typeof c.rows)[number] | null>((best, row) => c.curve==='stepAfter' ? (row.epochMs<=Number(label)&&(!best||row.epochMs>best.epochMs)?row:best) : (!best || Math.abs(row.epochMs - Number(label)) < Math.abs(best.epochMs - Number(label)) ? row : best), null);
+            if (displayResult.previewUntil && (Number(label) === displayResult.previewUntil) !== (nearest?.epochMs === displayResult.previewUntil)) return {c, row: null};
             const tolerance = Math.max(pool===c.forecastRows ? 900000 : 0, (c.expectedSeconds || 0) * 1500, (displayResult.bucket_seconds || 0) * 2000);
             return { c, row: nearest && Math.abs(nearest.epochMs - Number(label)) <= tolerance ? nearest : null };
           });
           return <div className="telemetry-tooltip">
-            <small>{date(Number(label))}{isFuture && ' · ' + horizonLabel}</small>
+            <small>{date(Number(label))}{isFuture && ' · ' + horizonLabel}{Number(label) === previewEnd && ' · Last 15 min (provisional)'}</small>
             {hits.map(({ c, row }) => <div key={c.id}>
               <small style={{ color: c.color }}>{c.title}</small>
               <strong>{row?.value == null ? 'No reading' : row.value.toLocaleString('en-GB', { maximumSignificantDigits: 6 })} <span>{c.unit === 'count' ? '' : c.unit || 'Unit unconfirmed'}</span></strong>
               {isFuture && c.unit === 'kW' && row?.value != null && row.periodStart != null && row.periodEnd != null &&
                 <small>{clockTime(row.periodStart)}–{clockTime(row.periodEnd)} · {(row.value * (row.periodEnd - row.periodStart) / 3600000).toLocaleString('en-GB', {maximumSignificantDigits: 6})} kWh</small>}
-              {!isFuture && row?.generated && <small>Filled by Percepta</small>}
-              {!isFuture && !row?.generated && row?.source?.status === 'reused' && <small>Delayed source reading{row.source.at ? ' · ' + date(Date.parse(row.source.at)) : ''}</small>}
+              {!isFuture && row?.source?.status === 'reused' ?
+                <small>{row.source.at && Date.parse(row.source.at) === row.epochMs ? 'Estimated interval' : 'Reused reading'}{row.source.at ? ' · ' + date(Date.parse(row.source.at)) : ''}</small>
+                : !isFuture && row?.generated && <small>Includes estimated values</small>}
               {!isFuture && row?.siteCoverage && <small>{row.siteCoverage.reporting} of {row.siteCoverage.expected} sites reporting{row.siteCoverage.subtotal ? ' · observed subtotal' : ''}</small>}
               {row?.qualityLabel && !row.siteCoverage && <small>{row.qualityLabel}</small>}
             </div>)}
@@ -471,7 +491,7 @@ export function MeasurementChart(props: MeasurementChartProps) {
         {props.inspectIntervals && currentSelection !== null && <ReferenceLine x={currentSelection} stroke="var(--muted)" strokeDasharray="2 3" />}
         {forecastEnd && group.map(c => c.forecastRows.length ? <Line key={c.id+':forecast'} data={c.forecastRows} name={horizonLabel} type="stepAfter" dataKey={c.id} stroke={c.color} strokeDasharray="6 5" strokeOpacity={.65} strokeWidth={2} dot={c.forecastRows.filter(row => row.value !== null).length === 1} connectNulls={false} isAnimationActive={false}/> : null)}
         {!props.inspectIntervals && live && !showingRetained && displayRange && (!props.markLastReading || last) && <ReferenceLine x={props.markLastReading ? last?.epochMs : displayRange.end} stroke="var(--muted)" strokeDasharray="3 3"
-          label={{ value:props.markLastReading && last ? `Last reading · ${clockTime(last.epochMs)}` : 'Now', position:'insideTopRight', fill:'var(--muted)', fontSize:11 }} />}
+          label={{ value:previewEnd ? 'Preview' : props.markLastReading && last ? `Last reading · ${clockTime(last.epochMs)}` : 'Now', position:'insideTopRight', fill:'var(--muted)', fontSize:11 }} />}
         {drag && <ReferenceArea x1={Math.min(drag.start, drag.end)} x2={Math.max(drag.start, drag.end)} fill="var(--brand)" fillOpacity={0.1} strokeOpacity={0} />}
       </TimeseriesPlot></div>;
       })}{hasFuture && <div className="price-horizon-key" title="Future intervals from the latest source update."><span>{horizonLabel==="Forecast"?"Recorded":"Recorded prices"}</span><span>{horizonLabel}</span></div>}</div>}

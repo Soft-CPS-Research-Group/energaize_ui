@@ -212,7 +212,7 @@ function isDeploymentView() {
   return state.page==='sites'&&state.site&&state.tab==='deployment'&&!state.equipment;
 }
 const reportingByScope = new Map();
-const REPORTING_REFRESH_MS = 5 * 60 * 1000;
+const REPORTING_REFRESH_MS = 60 * 1000;
 paths.reporting = 'M2 12h5l3-7 4 14 3-7h5';
 function reportingScope() {
   const manager = person().role === 'manager';
@@ -242,6 +242,8 @@ function siteReportingState(siteId, showReviews = false) {
       label = equipment.length === 1 ? 'Monitored device reporting' : `All ${equipment.length} monitored devices reporting`;
     }
   }
+  const resampled = equipment.reduce((total, asset) => total + (asset.resampled_channels || 0), 0);
+  if (resampled) label += ` · ${resampled} channels estimated from physical meter readings`;
   if (pending) {
     if (!missing.length) tone = 'review';
     label += ` · ${pending} inventory ${pending === 1 ? 'change' : 'changes'} awaiting review`;
@@ -261,7 +263,7 @@ function reportingDetails(reporting, siteId) {
       ? `<button type="button" class="btn text" data-personal-asset="${esc(item.asset_id)}">View equipment</button>` : '';
     return `<li><strong>${esc(item.name)}</strong><small>${states[item.state]}</small>${link}</li>`;
   }).join('');
-  return `<h3>Equipment reporting</h3><p>${esc(reporting.label)}</p>${issues ? `<ul class="site-reporting-issues">${issues}</ul>` : ''}${manager ? '<button class="btn text" data-tab="deployment">View deployment</button>' : ''}`;
+  return `<h3>Equipment reporting</h3><p>${esc(reporting.label)}</p><small>Checked against each sensor’s reporting interval. Readings still due are excluded.</small>${issues ? `<ul class="site-reporting-issues">${issues}</ul>` : ''}${manager ? '<button class="btn text" data-tab="deployment">View deployment</button>' : ''}`;
 }
 function siteReportingNotice(site) {
   const reporting = siteReportingState(site.id);

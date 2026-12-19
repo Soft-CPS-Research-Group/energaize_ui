@@ -250,3 +250,38 @@ it('keeps the house forecast constant until the end of the quarter and shows the
   expect(screen.getByTestId('hover-quarter')).toHaveTextContent('2 kW');
   expect(screen.getByTestId('hover-quarter')).toHaveTextContent('0.5 kWh');
 });
+
+it('replaces provisional history when the collector settles an earlier quarter', async () => {
+  vi.useFakeTimers().setSystemTime(now);
+  const recent = new Date(now - 20 * 60000).toISOString();
+  const older = new Date(now - 55 * 60000).toISOString();
+  const request = vi.fn(async (_path:string) => ({points: [{id:'old',timestamp:older,value:5},{id:'rev',timestamp:recent,value:3}]}))
+    .mockResolvedValueOnce({ points:[{id:'old',timestamp:older,value:5},{id:'rev',timestamp:recent,value:7}] });
+  render(<MeasurementChart title="House" endpoint="/series" startLive request={request} expectedSeconds={60}
+    initialDurationMs={86400000} liveRefreshSeconds={30} refreshOverlapSeconds={2700} />);
+  await flush();
+  request.mockResolvedValueOnce({points:[{id:'rev',timestamp:recent,value:3}]});
+  await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
+  expect(new URL(request.mock.calls[1][0], 'https://console.test').searchParams.get('from_ts')).toBe(new Date(now - 45*60000).toISOString());
+  const rows = JSON.parse(screen.getByTestId('chart-plot').getAttribute('data-points')!);
+  expect(rows.map((r:{value:number})=>r.value).filter((v:number|null)=>v!=null)).toEqual([5,3]);
+});
+
+it('keeps the rolling point distinct and drops it when leaving Live', async () => {
+  vi.useFakeTimers().setSystemTime(now);
+  const previewUntil = now - 60000;
+  const fixed = {id:'quarter',timestamp:new Date(now-900000).toISOString(),value:2};
+  const request = vi.fn(async (path:string) => path.includes('live=1') ?
+    {points:[fixed,{id:'preview',timestamp:new Date(previewUntil).toISOString(),value:3}],previewUntil} :
+    {points:[fixed]});
+  render(<MeasurementChart title="Community" endpoint="/series" liveEndpoint="/series?live=1" startLive
+    request={request} markLastReading expectedSeconds={900} />);
+  await flush();
+  expect(screen.getByText(/Provisional · last 15 min/)).toBeInTheDocument();
+  expect(screen.getAllByTestId('chart-series')).toHaveLength(2);
+  fireEvent.click(screen.getByRole('button',{name:'Live'}));
+  await flush();
+  expect(screen.queryByText(/Provisional/)).not.toBeInTheDocument();
+  expect(screen.getAllByTestId('chart-series')).toHaveLength(1);
+  expect(request.mock.calls.at(-1)?.[0]).not.toContain('live=1');
+});
