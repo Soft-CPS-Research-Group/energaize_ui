@@ -438,3 +438,46 @@ it('uses the Telemetry site code for a new forecast source without a legacy refe
  expect(screen.getByLabelText('Source exchange')).toHaveValue('pred.RH24');
  expect(screen.getByLabelText('Routing key')).toHaveValue('q.pred.RH24');
 });
+
+it('shows only this installation’s locally managed Home Assistant signals as read only',async()=>{
+ const fetcher=setup();
+ const fallback=fetcher.getMockImplementation()!;
+ fetcher.mockImplementation(async(url,init)=>{
+   if(!String(url).endsWith('/assets/asset/signals'))return fallback(url,init);
+   const reading=(quantity:string,source:string,tag:string,unit:string,id='site')=>({
+     quantity,source,tag,unit,enabled:true,capability_id:quantity,name:quantity,capability_type:'sensor',data_type:'float',
+     mongo_binding:{percepta_site_id:id,percepta_revision:'v1',field:`payload.entities.GR01.parameters.GR01_${quantity}.final_values.0.value`},
+   });
+   return new Response(JSON.stringify({profile_id:'profile',entity_key:'GR01',asset_type:'grid_meter',capabilities:[
+     reading('energy_in_total','home_assistant','sensor.import','kWh'),
+     reading('power_in_total','percepta','GR01_energy_in_total','kW'),
+     reading('energy_out_total','home_assistant','sensor.export','kWh','other'),
+   ]}));
+ });
+ await openEquipment();
+ fireEvent.click(screen.getByRole('button',{name:/Home Assistant · 2 measurements/}));
+ expect(screen.getByText('Local collection · read only · every minute')).toBeVisible();
+ expect(screen.getByRole('button',{name:/Calculated by Percepta/})).toBeDisabled();
+ expect(screen.queryByText('Connect source')).not.toBeInTheDocument();
+ expect(screen.getByText('Stored readings (1)')).toBeVisible();
+ expect(fetcher.mock.calls.some(([,init])=>init?.method==='PUT')).toBe(false);
+});
+
+it('includes private meter forecast returns without claiming delivery',async()=>{
+ const fetcher=setup();
+ const fallback=fetcher.getMockImplementation()!;
+ fetcher.mockImplementation(async(url,init)=>{
+   const path=String(url);
+   const reading={enabled:true,capability_type:'sensor',data_type:'float',unit:'kWh'};
+   if(path.endsWith('/assets/asset/signals'))return new Response(JSON.stringify({
+     profile_id:'meter',asset_type:'grid_meter',entity_key:'G',capabilities:[{...reading,capability_id:'m',name:'Import',source:'home_assistant',tag:'sensor.grid',quantity:'energy_in_total',
+     mongo_binding:{field:'payload.entities.G.parameters.G_energy_in_total.final_values.0.value',percepta_site_id:'site',percepta_revision:'v1'}}]}));
+   if(path.endsWith('/sites/site/signals'))return new Response(JSON.stringify({profile_id:'house',capabilities:[
+     {...reading,capability_id:'f',name:'Consumption forecast',collection:{role:'input',parameter_type_id:'energy_consumption_prediction'}}]}));
+   return fallback(url,init);
+ });
+ await openEquipment();
+ fireEvent.click(screen.getByRole('button',{name:'Next: house data'}));
+ expect(await screen.findByText(/Forecast return configured · 96 intervals/)).toBeVisible();
+ expect(screen.queryByText(/only sends measurements/)).not.toBeInTheDocument();
+});

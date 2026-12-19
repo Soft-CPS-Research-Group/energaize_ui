@@ -29,3 +29,17 @@ it('starts at Now inside a published period and preserves uncovered intervals an
  expect(Date.parse(rows[0].timestamp)).toBe(now);
  expect(Date.parse(rows[3].timestamp)).toBe(Date.parse('2026-11-23T02:30Z'));
 });
+
+it('preserves the full forecast quarter for energy comparisons, including a clipped first slot', () => {
+  const start = '2026-12-17T16:30:00Z', boundary = '2026-12-17T16:45:00Z', end = '2026-12-17T17:00:00Z';
+  const now = Date.parse('2026-12-17T16:40:00Z');
+  const points = forecastPoints([
+    { lane: 'load', start: boundary, end, value: 0 },
+    { lane: 'load', start, end: boundary, value: 0.4 },
+    { lane: 'load', start: '2026-12-17T16:15:00Z', end: start, value: 2 },
+  ], now);
+  expect(points.map(p => Date.parse(p.timestamp))).toEqual([now, Date.parse(boundary) - 1, Date.parse(boundary), Date.parse(end) - 1]);
+  expect(points.map(p => p.value)).toEqual([0.4, 0.4, 0, 0]);
+  expect(points[0]).toMatchObject({ period_start: start, period_end: boundary });
+  expect(points[2]).toMatchObject({ period_start: boundary, period_end: end });
+});

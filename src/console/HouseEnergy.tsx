@@ -1,10 +1,11 @@
 import {useCallback, useMemo, useState} from 'react';
+import {VirtualBalance} from './VirtualBalance';
 import {MeasurementChart} from './MeasurementChart';
 import type {MeasurementChannel} from './measurementChannels';
 import {compactPoints, type MeasurementPoint, type MeasurementSeries, type ReadingSource, type TimeWindow} from './measurementData';
 import {type Feed, readJson} from './DeploymentFlow';
 
-export interface HouseArchive {site:string; database:string; collection:string; meter?:string; exportMeter?:string; period?:number; zeroExport?:boolean}
+export interface HouseArchive {site:string; database:string; collection:string; meter?:string; exportMeter?:string; period?:number; zeroExport?:boolean; charging?:boolean}
 type ArchiveLane = 'grid_in' | 'grid_out' | 'load' | 'solar' | 'price';
 type Lane = ArchiveLane | 'grid_net';
 type Series = MeasurementChannel & {id:Lane; color:string};
@@ -25,13 +26,19 @@ export function forecastPoints(intervals:Interval[],now:number):MeasurementPoint
   const points:MeasurementPoint[]=[];
   for(const lane of ['price','load','solar'] as const){
     let previousEnd=0;
-    const add=(time:number,value:number|null)=>points.push({channelId:lane,id:lane+'-'+time,timestamp:new Date(time).toISOString(),value});
+    const add=(time:number, row?:Interval)=>points.push({
+      channelId:lane,id:lane+'-'+time,timestamp:new Date(time).toISOString(),value:row?.value ?? null,
+      ...(row && lane !== 'price' ? { period_start: row.start, period_end: row.end } : {}),
+    });
     const rows=intervals.filter(r=>r.lane===lane && Date.parse(r.end)>now).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
-    rows.forEach((row,index)=>{
+    rows.forEach(row=>{
       const start=Math.max(now,Date.parse(row.start)),end=Date.parse(row.end);
-      if(previousEnd && previousEnd<start)add(previousEnd,null);
-      add(start,row.value);
-      if(end>start+1 && (lane==='price' || !rows[index+1] || Date.parse(rows[index+1].start)>end))add(end-1,row.value);
+      if (!Number.isFinite(start) || end <= start) return;
+      if(previousEnd && previousEnd<start)add(previousEnd);
+      // Both edges let the cursor pick the correct slot up to its exclusive end.
+      // The first visible slot still represents the original full interval.
+      add(start,row);
+      if(end>start+1)add(end-1,row);
       previousEnd=end;
     });
   }
@@ -161,8 +168,9 @@ export function HouseEnergy({archive}:{archive:HouseArchive}){
   return <section className="surface chart-section house-energy">
     <nav className="tabs" aria-label="Energy data view">{['Energy','Electricity price'].map((name,i)=><button key={name} aria-pressed={prices===!!i} className={prices===!!i?'active':''} onClick={()=>setPrices(!!i)}>{name}</button>)}</nav>
     {!prices && <div className="telemetry-series-legend" role="group" aria-label="Visible measurements">{available.filter(s=>s.id!=='price').map(s=><button key={s.id} title={s.note} aria-pressed={selected.includes(s.id)} onClick={()=>setSelected(ids=>ids.includes(s.id)?ids.filter(id=>id!==s.id):[...ids,s.id])}><i style={{background:s.color}}/>{s.title}</button>)}</div>}
+    {!prices && archive.charging && <VirtualBalance site={archive.site}/>}
     {!prices && zeroExport && <p className="house-chart-context">Grid export assumed zero.</p>}
-    <MeasurementChart title={prices?'Electricity price':'House energy'} series={active} horizonSeries={viewSeries} compactHeader shaded showMissingSeries={!prices} initialDurationMs={day} inlineHorizon
+    <MeasurementChart title={prices?'Electricity price':'House energy'} series={active} horizonSeries={viewSeries} compactHeader shaded showMissingSeries={!prices} initialDurationMs={day} inlineHorizon startLive liveRefreshSeconds={30} refreshOverlapSeconds={45 * 60}
       queryKey={[archive.site,archive.meter,archive.exportMeter,zeroExport].join('/')} request={request} endpoint="/series" latestEndpoint="/latest" expectedSeconds={period} forecastLabel={prices?'Published prices':'Forecast'}/>
   </section>;
 }

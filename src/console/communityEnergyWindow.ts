@@ -5,7 +5,7 @@ const hour = 3600000;
 export function communityEnergyWindow({ start, end }: TimeWindow, sensors = false) {
   const duration = end - start;
   const bucket = sensors
-    ? duration <= 6 * hour ? 900 : duration <= 24 * hour ? 3600 : duration <= 7 * 24 * hour ? 21600 : 86400
+    ? duration <= 24 * hour ? 900 : duration <= 7 * 24 * hour ? 21600 : 86400
     : duration <= 24 * hour ? 900 : duration <= 7 * 24 * hour ? 3600 : 86400;
   const width = bucket * 1000;
   const from = Math.ceil(start / width) * width;
@@ -22,6 +22,16 @@ export function communityWindowQuery({ from, until, bucket }: ReturnType<typeof 
     until_ts: new Date(until).toISOString(),
     bucket_seconds: String(bucket),
   });
+}
+
+// Only Live requests this overlapping preview. Never include it in historical totals.
+export function liveQuarter(end: number, closedUntil: number, bucket: number) {
+  // The collectors finish archiving the previous minute at different seconds.
+  const until = Math.floor(end / 60000) * 60000 - 60000;
+  if (bucket !== 900 || until <= closedUntil) return null;
+  const query = communityWindowQuery({from: until - 900000, until, bucket});
+  query.set('rolling', 'true');
+  return {until, query};
 }
 
 export function recentCommunitySensorPath(communityId: string, now = Date.now()) {

@@ -108,7 +108,7 @@ function perceptaHouseArchive(site, assets) {
  const exportMeter=meter('energy_out_total');
  const zeroExport=!exportMeter && !meters.some(c=>(c.collection?.parameter_type_id||c.quantity)==='energy_out_total')
   && site.sourcePayload?.external_references?.some(r=>r.system==='energaize-grid-export' && r.identifier==='assumed-zero');
- return {site:site.id,database:first.database,collection:first.collection,meter:meter('energy_in_total'),exportMeter,zeroExport};
+ return {site:site.id,database:first.database,collection:first.collection,meter:meter('energy_in_total'),exportMeter,zeroExport,charging:archived.some(c=>c.source==='icharging')};
 }
 const defaultHouseMeasurements=ceramicHouseMeasurements;
 ceramicHouseMeasurements=function(site, assets){

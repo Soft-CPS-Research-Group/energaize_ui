@@ -212,7 +212,7 @@ function isDeploymentView() {
   return state.page==='sites'&&state.site&&state.tab==='deployment'&&!state.equipment;
 }
 const reportingByScope = new Map();
-const REPORTING_REFRESH_MS = 5 * 60 * 1000;
+const REPORTING_REFRESH_MS = 60 * 1000;
 paths.reporting = 'M2 12h5l3-7 4 14 3-7h5';
 function reportingScope() {
   const manager = person().role === 'manager';
@@ -221,10 +221,13 @@ function reportingScope() {
 function siteReportingState(siteId, showReviews = false) {
   const entry = reportingByScope.get(reportingScope().id);
   const site = entry?.sites?.get(siteId);
-  const equipment = site?.equipment || [];
+  const devices = site?.equipment || [];
+  const legacy = devices.filter(asset => asset.legacy_channels > 0);
+  const equipment = devices.filter(asset => !(asset.channels === 0 && asset.legacy_channels > 0));
   const missing = equipment.filter(asset => asset.state === 'missing');
   const gaps = equipment.filter(asset => asset.state === 'gaps');
-  const unknown = equipment.filter(asset => asset.state === 'unknown');
+  const waiting = equipment.filter(asset => asset.state === 'unknown' && asset.awaiting_channels > 0);
+  const unknown = equipment.filter(asset => asset.state === 'unknown' && !asset.awaiting_channels);
   const pending = showReviews ? pendingInventoryReviews(siteId).length : 0;
   let tone = 'unknown';
   let label = entry?.failed ? 'Reading status unavailable' : site ? 'No monitored equipment' : 'Checking readings';
@@ -237,16 +240,21 @@ function siteReportingState(siteId, showReviews = false) {
       label = `${gaps.length} of ${equipment.length} devices with reading gaps in the last hour`;
     } else if (unknown.length) {
       label = 'Some equipment could not be checked';
+    } else if (waiting.length) {
+      label = 'Waiting for the next Shelly Cloud update';
     } else {
       tone = 'reporting';
       label = equipment.length === 1 ? 'Monitored device reporting' : `All ${equipment.length} monitored devices reporting`;
     }
   }
+  const resampled = equipment.reduce((total, asset) => total + (asset.resampled_channels || 0), 0);
+  if (resampled) label += ` · ${resampled} channels estimated from physical meter readings`;
+  if (legacy.length) label += ` · ${legacy.reduce((n, item) => n + item.legacy_channels, 0)} older archive channels listed separately`;
   if (pending) {
     if (!missing.length) tone = 'review';
     label += ` · ${pending} inventory ${pending === 1 ? 'change' : 'changes'} awaiting review`;
   }
-  return { tone, label, issues: [...missing, ...gaps, ...unknown] };
+  return { tone, label, legacy, issues: [...missing, ...gaps, ...unknown, ...waiting] };
 }
 function reportingMarker(siteId, reporting = siteReportingState(siteId, true), withLabel = false) {
   return `<span class="site-reporting-marker" data-reporting-marker="${esc(siteId)}" data-tone="${reporting.tone}" title="${esc(reporting.label)}" ${withLabel ? '' : 'aria-hidden="true"'}><i aria-hidden="true"></i>${withLabel ? `<span>${esc(reporting.label)}</span>` : ''}</span>`;
@@ -259,9 +267,13 @@ function reportingDetails(reporting, siteId) {
   const issues = reporting.issues.map(item => {
     const link = item.state === 'missing' && meters?.has(item.asset_id)
       ? `<button type="button" class="btn text" data-personal-asset="${esc(item.asset_id)}">View equipment</button>` : '';
-    return `<li><strong>${esc(item.name)}</strong><small>${states[item.state]}</small>${link}</li>`;
+    const status = item.state === 'unknown' && item.awaiting_channels > 0
+      ? 'Waiting up to 12 minutes for Shelly Cloud to send accumulated readings'
+      : states[item.state];
+    return `<li><strong>${esc(item.name)}</strong><small>${status}</small>${link}</li>`;
   }).join('');
-  return `<h3>Equipment reporting</h3><p>${esc(reporting.label)}</p>${issues ? `<ul class="site-reporting-issues">${issues}</ul>` : ''}${manager ? '<button class="btn text" data-tab="deployment">View deployment</button>' : ''}`;
+  const archived = reporting.legacy?.length ? `<details><summary>Older archive channels</summary><ul class="site-reporting-issues">${reporting.legacy.map(item => `<li><strong>${esc(item.name)}</strong><small>Outside the current collector · ${item.legacy_channels}</small></li>`).join('')}</ul></details>` : '';
+  return `<h3>Equipment reporting</h3><p>${esc(reporting.label)}</p><small>Checked against each sensor’s reporting interval. Readings still due are excluded.</small>${issues ? `<ul class="site-reporting-issues">${issues}</ul>` : ''}${archived}${manager ? '<button class="btn text" data-tab="deployment">View deployment</button>' : ''}`;
 }
 function siteReportingNotice(site) {
   const reporting = siteReportingState(site.id);

@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { readJson } from './readJson';
-import { communityEnergyBase, communityEnergyWindow, communityWindowQuery } from './communityEnergyWindow';
+import { communityEnergyBase, communityEnergyWindow, communityWindowQuery, liveQuarter } from './communityEnergyWindow';
 export { communityEnergyWindow, recentCommunitySensorPath } from './communityEnergyWindow';
 import { MeasurementChart } from './MeasurementChart';
 import type { MeasurementPoint, MeasurementSeries } from './measurementData';
@@ -35,6 +35,7 @@ interface SensorEvidence {
   expected_slots: number;
   received: boolean;
   filled: boolean;
+  recovery_status?: 'redistributed_energy' | 'unresolved_energy' | null;
 }
 
 export interface CommunityEnergySeries {
@@ -56,7 +57,35 @@ export interface CommunityEnergySeries {
   })[];
 }
 
+type CollectorState = {
+  state: 'missing' | 'unverified' | 'receiving' | 'pending';
+  checked_until: string;
+  shared_since?: string | null;
+};
+
+export function collectorNotices(health: Record<string, CollectorState> | undefined, names: Record<string,string> = {}, now = Date.now()) {
+  const groups = { shared: [] as string[], missing: [] as string[], unverified: [] as string[] };
+  let at = 0;
+  for (const [site, item] of Object.entries(health || {})) {
+    const checked = Date.parse(item.checked_until);
+    if (!Number.isFinite(checked) || checked > now || now - checked > 300000) continue;
+    if (item.state !== 'unverified' && item.state !== 'missing') continue;
+    const group = item.state === 'missing' && item.shared_since ? 'shared' : item.state;
+    groups[group].push(names[site] || site);
+    at = Math.max(at, checked);
+  }
+  if (!at) return [];
+  const time = new Date(at).toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit',timeZone:'Europe/Lisbon'});
+  return [
+    'Collector check at ' + time + ' Lisbon time',
+    groups.shared.length ? 'Simultaneous input loss at ' + groups.shared.sort().join(', ') : '',
+    groups.missing.length ? 'No recent input at ' + groups.missing.sort().join(', ') : '',
+    groups.unverified.length ? 'Archive unverified at ' + groups.unverified.sort().join(', ') : '',
+  ].filter(Boolean);
+}
+
 type SensorReportingSeries = Pick<CommunityEnergySeries, 'metric' | 'sources'> & {
+  input_health?: Record<string, CollectorState>;
   points: {
     timestamp: string;
     sensor_issues?: SensorEvidence[];
@@ -106,7 +135,7 @@ const channelSeries = [
   { id: 'incomplete', title: 'Incomplete channels', color: '#bd8b30', unit: 'count' },
   { id: 'missing', title: 'Missing channels', color: '#bd6459', unit: 'count' },
 ];
-const sensorStatus = { incomplete: 'Incomplete', missing: 'Missing', unverified: 'Unverified' };
+const sensorStatus = { incomplete: 'Incomplete', missing: 'Missing', unverified: 'Unverified', unresolved: 'Needs review' };
 type SensorStatus = keyof typeof sensorStatus;
 
 type SensorSource = {
@@ -130,7 +159,8 @@ export function communitySensorPoints(responses: SensorReportingSeries[], siteNa
       name: metricTitle || source.channel_name || 'Energy measurement',
     });
   }
-  if (!eligible.size) return { points: [], hasUnverifiedIntervals: false };
+  const reviewSites = new Set<string>();
+  if (!eligible.size) return { points: [], hasUnverifiedIntervals: false, reviewSites: [] };
   const byTimestamp = new Map<string, Map<string, SensorEvidence | 'complete' | 'missing'>>();
   for (const { points, sources } of responses) {
     const mapped = sources.flatMap(source => source.status === 'linked' && source.channel_id ? [source.channel_id] : []);
@@ -154,8 +184,12 @@ export function communitySensorPoints(responses: SensorReportingSeries[], siteNa
   const points: SensorPoint[] = [...byTimestamp].map(([timestamp, interval]) => {
     const issues = sources.flatMap((source): SensorIssue[] => {
       const entry = interval.get(source.id);
-      if (entry === 'complete' || (entry && entry !== 'missing' && entry.complete_slots === entry.expected_slots)) return [];
-      const evidence = entry && entry !== 'missing' ? entry : undefined;
+      const evidence = typeof entry === 'object' ? entry : undefined;
+      if (evidence?.recovery_status === 'unresolved_energy') {
+        reviewSites.add(source.site);
+        return [{ ...source, status: 'unresolved', evidence }];
+      }
+      if (entry === 'complete' || (evidence && evidence.complete_slots === evidence.expected_slots)) return [];
       const status = !entry ? 'unverified' : evidence?.received ? 'incomplete' : 'missing';
       if (status === 'unverified') hasUnverifiedIntervals = true;
       return [{ ...source, status, evidence }];
@@ -166,14 +200,14 @@ export function communitySensorPoints(responses: SensorReportingSeries[], siteNa
       issues, monitoredChannels: eligible.size,
     };
   });
-  return { points, hasUnverifiedIntervals };
+  return { points, hasUnverifiedIntervals, reviewSites: [...reviewSites].sort() };
 }
 
 function withSensorIncidents(point: SensorPoint): MeasurementPoint[] {
   return [point, ...['incomplete', 'missing'].map(status => ({
     id: status + ':' + point.timestamp, timestamp: point.timestamp, channelId: status,
     value: point.issues.some(issue => issue.status === 'unverified') && !point.issues.some(issue => issue.status === status)
-      ? null : point.issues.filter(issue => issue.status === status).length,
+      ? null : point.issues.filter(issue => issue.status === status || (status === 'incomplete' && issue.status === 'unresolved')).length,
   }))];
 }
 
@@ -202,6 +236,7 @@ function useCommunityMeasurements(communityId: string, sensors: boolean, read: t
       });
     };
     let points: MeasurementPoint[];
+    let previewUntil: number | undefined;
     if (sensors) {
       const available = await read<SensorReportingSeries[]>(base + 'sensor-reporting/series?' + query, signal)
         .catch(error => {
@@ -213,12 +248,21 @@ function useCommunityMeasurements(communityId: string, sensors: boolean, read: t
       if (!available.length) throw new Error(errors.join(' · '));
       if (errors.length) errors.unshift('Counts cover available sources only.');
       const reporting = communitySensorPoints(available, siteNames);
+      if (Math.abs(Date.now() - end) <= 300000) {
+        const grid: SensorReportingSeries | undefined = available.find(item => item.metric === 'grid-import');
+        const names = Object.fromEntries((grid?.sources ?? []).flatMap(row => row.site_name ? [[row.site_id, row.site_name]] : []));
+        errors.push(...collectorNotices(grid?.input_health, {...names, ...siteNames}));
+      }
+      if (reporting.reviewSites.length) errors.push(`Unusual energy readings at ${reporting.reviewSites.join(', ')} could not be recovered automatically. Select an interval for details.`);
       if (reporting.hasUnverifiedIntervals) errors.push('Some channels could not be verified. The line counts only channels with complete readings.');
       points = reporting.points.flatMap(withSensorIncidents);
     } else {
-      const [solar, balance] = await Promise.all([
+      const preview = params.has('live') && liveQuarter(end, until, bucket);
+      const [solar, balance, recentGrid, recentSolar] = await Promise.all([
         sources(['solar-generation']),
         read<{ points: GridBalancePoint[] }>(base + 'grid-balance/series?' + query, signal).catch(() => null),
+        preview ? read<{points: GridBalancePoint[]}>(base + 'grid-balance/series?' + preview.query, signal).catch(() => null) : null,
+        preview ? read<CommunityEnergySeries>(base + 'solar-generation/series?' + preview.query, signal).catch(() => null) : null,
       ]);
       signal.throwIfAborted();
       const hasMatchedFlows = balance?.points.some(point => point.grid_import_kwh !== undefined);
@@ -227,13 +271,24 @@ function useCommunityMeasurements(communityId: string, sensors: boolean, read: t
       if (!balance) errors.push('Grid demand and local sharing are unavailable.');
       points = [...communityBalancePoints(balance?.points ?? []),
         ...[...solar, ...legacy].flatMap(data => communityEnergyPoints(data.metric, data))];
+      if (preview) {
+        const readings = [
+          ...communityBalancePoints(recentGrid?.points ?? []),
+          ...(recentSolar ? communityEnergyPoints('solar-generation', recentSolar) : []),
+        ].filter(p => Date.parse(p.timestamp) === preview.until);
+        if (readings.some(p => p.value != null)) {
+          previewUntil = preview.until;
+          points.push(...readings.map(p => ({...p, id: 'preview:' + p.id})));
+        }
+        if (!recentGrid || !recentSolar) errors.push('Some live estimates are unavailable. Closed intervals are shown where available.');
+      }
     }
     points.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
     if (latest) {
       const observed = points.filter(point => point.value != null);
       return { points: [], point: observed[observed.length - 1] };
     }
-    return { points, bucket_seconds: bucket, errors };
+    return { points, bucket_seconds: bucket, errors, previewUntil };
   }, [communityId, read, sensors, siteNames]);
 }
 
@@ -250,7 +305,7 @@ export function CommunityEnergy({ communityId, read = readJson, clearCache }: { 
         <i style={{ background: metric.color }} />{metric.title}
       </button>)}
     </div>
-    <MeasurementChart title="Community energy" series={series} compactHeader shaded startLive markLastReading onRefresh={clearCache}
+    <MeasurementChart title="Community energy" series={series} compactHeader shaded startLive markLastReading liveEndpoint="/series?live=1" onRefresh={clearCache}
       liveRefreshSeconds={60} initialDurationMs={24 * hour} incremental={false} expectedSeconds={900}
       queryKey={communityId} request={request} endpoint="/series" latestEndpoint="/latest" />
   </section>;
@@ -272,7 +327,9 @@ function renderSensorDetail({ points, bucket_seconds }: MeasurementSeries, times
         <strong data-status={sensor.status}>{sensorStatus[sensor.status]}</strong>
         {sensor.status === 'incomplete' && sensor.evidence && <small>{sensor.evidence.complete_slots} of {sensor.evidence.expected_slots} complete readings</small>}
         {sensor.status === 'missing' && <small>No measured readings</small>}
-        {sensor.evidence?.filled && <small>Values filled by Percepta</small>}
+        {sensor.status === 'unresolved' && <small>Energy spike excluded from datasets pending review</small>}
+        {sensor.evidence?.recovery_status === 'redistributed_energy' && <small>Energy estimated across a gap in readings</small>}
+        {sensor.evidence?.filled && !sensor.evidence.recovery_status && <small>Values filled by Percepta</small>}
       </div>
     </li>)}</ul>}
   </section>;
@@ -286,7 +343,7 @@ export function CommunitySensors({ communityId, siteNames, read = readJson, clea
     <div className="telemetry-series-legend telemetry-sensor-legend" role="group" aria-label="Energy sensor channels">
       {channelSeries.map(series => <span key={series.id}><i className={series.id === 'reporting-channels' ? 'reporting-series-key' : ''} style={{ color: series.color }} />{series.title}</span>)}
     </div>
-    <MeasurementChart title="Sensor reporting" series={channelSeries} compactHeader inspectIntervals={sensorIntervals} startLive onRefresh={clearCache}
+    <MeasurementChart title="Sensor reporting" series={channelSeries} compactHeader inspectIntervals={sensorIntervals} startLive markLastReading onRefresh={clearCache}
       liveRefreshSeconds={60} initialDurationMs={24 * hour} incremental={false} expectedSeconds={900}
       queryKey={communityId + ':sensors'} request={request} endpoint="/series" latestEndpoint="/latest" />
   </section>;

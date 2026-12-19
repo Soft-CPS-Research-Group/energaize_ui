@@ -59,7 +59,10 @@ export interface Connection {
   host?: string | null;
   port?: number | null;
 }
+export type FailSafeMode = "observe" | "off" | "enforce";
 export interface Draft {
+  fail_safe_mode?: FailSafeMode;
+  fail_safe_enforce_allowed?: boolean;
   site_id: string;
   revision: string | null;
   base_revision: string | null;
@@ -92,6 +95,10 @@ export const includedServices = (draft: Draft) => {
   if (supportsHousePlan(draft) && !draft.revision && !draft.included_services?.length) return firstHouseLaunch;
   return draft.included_services ?? services;
 };
+export const failSafeMode = (draft: Draft): FailSafeMode =>
+  includedServices(draft).includes("fail_safe") ? (draft.fail_safe_mode ?? "observe") : "off";
+export const failSafeLabels: Record<FailSafeMode, string> = { off:"Off", observe:"Observe", enforce:"Enforce" };
+
 export const names: Record<string, string> = {
   supervisor: "Fail-safe supervisor",
   fail_safe: "Fail-safe supervisor",
@@ -346,6 +353,12 @@ export function graphLayout(
       planned ||
       instances[0];
     if (host) {
+      // A shared cloud Predictor is independent of the per-house launch list.
+      if (kind === "forecasting" && host === cloud && !instances.length &&
+          (!planned || (planned.state === "not_deployed" && planned.health !== "unhealthy"))) {
+        add(kind, host.id, "Shared predictor");
+        continue;
+      }
       const omitted = extended && !included.includes(kind) && (!current || current.planned);
       const state = omitted
         ? "Not included in plan"
@@ -353,9 +366,7 @@ export function graphLayout(
         ? current === planned || current.destination_id === host.id
           ? stateName(current.state)
           : "Move pending"
-        : kind === "forecasting" && host === cloud
-          ? "Shared predictor"
-          : "Awaiting deployment";
+        : "Awaiting deployment";
       add(kind, host.id, state, current);
       const added = nodes[nodes.length - 1];
       added.instances = instances;

@@ -3,7 +3,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MeasurementChart } from './MeasurementChart';
 vi.mock('../components/charts/TimeseriesPlot', () => ({ TimeseriesPlot: ({children, data}: {children: ReactNode; data: unknown[]}) => <div data-testid="chart-plot" data-points={JSON.stringify(data)}>Chart{children}</div> }));
-vi.mock('recharts', () => ({ Area: () => <span data-testid="chart-shade"/>, Bar: () => null, Line: ({data}:{data:unknown[]}) => <span data-testid="chart-series" data-points={JSON.stringify(data)}/>, ReferenceArea: () => null, ReferenceLine: () => <span>Live boundary</span>, Tooltip: () => null, XAxis: ({label}:{label:{value:string}}) => <span data-testid="x-axis-label">{label.value}</span>, YAxis: ({label}:{label:{value:string}}) => <span data-testid="y-axis-label">{label.value}</span> }));
+vi.mock('recharts', () => ({ Area: () => <span data-testid="chart-shade"/>, Bar: () => null, Line: ({data,type}:{data:unknown[];type:string}) => <span data-testid="chart-series" data-curve={type} data-points={JSON.stringify(data)}/>, ReferenceArea: () => null, ReferenceLine: () => <span>Live boundary</span>, Tooltip: ({content}: {content: (state: {active:boolean; label:number}) => ReactNode}) =>
+  <div data-testid="hover-quarter">{content({active:true, label:now + 9 * 60000})}</div>, XAxis: ({label}:{label:{value:string}}) => <span data-testid="x-axis-label">{label.value}</span>, YAxis: ({label}:{label:{value:string}}) => <span data-testid="y-axis-label">{label.value}</span> }));
 const now = Date.parse('2026-10-11T12:00:00Z');
 const flush = async () => { await act(async () => { await Promise.resolve(); await Promise.resolve(); }); };
 afterEach(() => vi.useRealTimers());
@@ -226,4 +227,61 @@ it('keeps the observed chart when the price source publishes no future intervals
  expect(screen.getByText('No published prices in this window')).toBeInTheDocument();
  expect(screen.getAllByTestId('chart-series')).toHaveLength(1);
  expect(screen.queryByText('Published prices', {exact:true})).not.toBeInTheDocument();
+});
+
+it('keeps the house forecast constant until the end of the quarter and shows the equivalent energy', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(now + 4 * 60000);
+  const iso = (minutes: number) => new Date(now + minutes * 60000).toISOString();
+  const request = async () => ({
+    points: [{ id: 'real', channelId: 'load', timestamp: iso(-1), value: 3 }],
+    horizon: [
+      { id: 'first', channelId: 'load', timestamp: iso(4), value: 2, period_start: iso(0), period_end: iso(15) },
+      { id: 'next', channelId: 'load', timestamp: iso(15), value: 4, period_start: iso(15), period_end: iso(30) },
+    ],
+  });
+  render(<MeasurementChart title="House energy" request={request} endpoint="/series" startLive inlineHorizon forecastLabel="Forecast"
+    series={[{id:'load',title:'Load',unit:'kW',color:'navy',curve:'monotone',forecastEndpoint:'/forecast'}]}/>);
+  await flush();
+  expect(screen.getByText(/Forecast received by Percepta/)).toBeInTheDocument();
+  const lines = screen.getAllByTestId('chart-series');
+  expect(lines[0]).toHaveAttribute('data-curve','monotone');
+  expect(lines[1]).toHaveAttribute('data-curve','stepAfter');
+  expect(screen.getByTestId('hover-quarter')).toHaveTextContent('2 kW');
+  expect(screen.getByTestId('hover-quarter')).toHaveTextContent('0.5 kWh');
+});
+
+it('replaces provisional history when the collector settles an earlier quarter', async () => {
+  vi.useFakeTimers().setSystemTime(now);
+  const recent = new Date(now - 20 * 60000).toISOString();
+  const older = new Date(now - 55 * 60000).toISOString();
+  const request = vi.fn(async (_path:string) => ({points: [{id:'old',timestamp:older,value:5},{id:'rev',timestamp:recent,value:3}]}))
+    .mockResolvedValueOnce({ points:[{id:'old',timestamp:older,value:5},{id:'rev',timestamp:recent,value:7}] });
+  render(<MeasurementChart title="House" endpoint="/series" startLive request={request} expectedSeconds={60}
+    initialDurationMs={86400000} liveRefreshSeconds={30} refreshOverlapSeconds={2700} />);
+  await flush();
+  request.mockResolvedValueOnce({points:[{id:'rev',timestamp:recent,value:3}]});
+  await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
+  expect(new URL(request.mock.calls[1][0], 'https://console.test').searchParams.get('from_ts')).toBe(new Date(now - 45*60000).toISOString());
+  const rows = JSON.parse(screen.getByTestId('chart-plot').getAttribute('data-points')!);
+  expect(rows.map((r:{value:number})=>r.value).filter((v:number|null)=>v!=null)).toEqual([5,3]);
+});
+
+it('keeps the rolling point distinct and drops it when leaving Live', async () => {
+  vi.useFakeTimers().setSystemTime(now);
+  const previewUntil = now - 60000;
+  const fixed = {id:'quarter',timestamp:new Date(now-900000).toISOString(),value:2};
+  const request = vi.fn(async (path:string) => path.includes('live=1') ?
+    {points:[fixed,{id:'preview',timestamp:new Date(previewUntil).toISOString(),value:3}],previewUntil} :
+    {points:[fixed]});
+  render(<MeasurementChart title="Community" endpoint="/series" liveEndpoint="/series?live=1" startLive
+    request={request} markLastReading expectedSeconds={900} />);
+  await flush();
+  expect(screen.getByText(/Provisional · last 15 min/)).toBeInTheDocument();
+  expect(screen.getAllByTestId('chart-series')).toHaveLength(2);
+  fireEvent.click(screen.getByRole('button',{name:'Live'}));
+  await flush();
+  expect(screen.queryByText(/Provisional/)).not.toBeInTheDocument();
+  expect(screen.getAllByTestId('chart-series')).toHaveLength(1);
+  expect(request.mock.calls.at(-1)?.[0]).not.toContain('live=1');
 });
