@@ -6,7 +6,7 @@ import { RuntimeConfiguration } from './RuntimeConfiguration';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listDeployBundles, getDeployInferenceHealth, switchDeployInferenceBundle, getDeployLogsHistoryChunk, type DeployBundleRecord, type DeployInferenceHealth } from '../api/deployApi';
 import { ArrowRight, Box, Cpu, FileJson, Plus, Radio, RefreshCw, Server, X, Play, Pause, Trash2, Pencil, RotateCw } from 'lucide-react';
-import { runtimeRequest as request, runtimeRequestId, type RuntimeHost, type RuntimeInstance, type RuntimeOperation, type RuntimeSnapshot } from '../api/runtimeApi';
+import { reviewedCollectorImage, runtimeRequest as request, runtimeRequestId, type RuntimeHost, type RuntimeInstance, type RuntimeOperation, type RuntimeSnapshot } from '../api/runtimeApi';
 
 export interface RuntimePanelProps { siteId?: string; siteName?: string; kind?: 'percepta'|'controller'; navigate: (path: string) => void; startPerceptaSetup?: boolean; onCollectionChange?:()=>void }
 const label = (value: string) => value.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
@@ -72,7 +72,7 @@ export function RuntimePanel({siteId, siteName, kind, navigate, startPerceptaSet
   const refreshAll=()=>void act(async()=>{setHealthRefresh(n=>n+1);for(const item of active.filter(i=>!i.active_operation))await request('/api/runtime/instances/'+item.id+'/operations',{method:'POST',body:JSON.stringify({action:'refresh',request_id:runtimeRequestId()})});});
   const instanceActions=(item:RuntimeInstance)=>{
     const running=item.observed_state==='running';
-    const canApply=running&&item.managed&&item.configuration_mode==='generated'&&!item.configuration_error&&!!item.desired_config_version&&item.desired_config_version!==item.applied_config_version&&hosts.some(h=>h.id===item.host_id&&h.percepta_collection_image===item.image);
+    const canApply=running&&item.managed&&item.configuration_mode==='generated'&&!item.configuration_error&&!!item.desired_config_version&&item.desired_config_version!==item.applied_config_version&&hosts.some(h=>h.id===item.host_id&&reviewedCollectorImage(h,item.image)===item.image);
     const canStart=['exited','created','missing','not_deployed'].includes(item.observed_state);
     const startAction=item.configuration_mode==='generated'||['missing','not_deployed'].includes(item.observed_state)?'deploy':'start';
     const startLabel=item.mode==='simulation'&&startAction==='deploy'?'Simulate deployment':item.configuration_mode==='generated'?'Apply configuration and start':'Start instance';

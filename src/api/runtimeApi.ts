@@ -21,6 +21,13 @@ export async function runtimeRequest<T>(path: string, init?: RequestInit): Promi
   return response.json();
 }
 export interface RuntimeHost { id: string; name: string; mode: 'simulation' | 'docker'; allowed_images?: string[]; percepta_collection_image?: string; network?: string }
+export function reviewedCollectorImage(host?: RuntimeHost, installedImage?: string | null) {
+  if (!host?.percepta_collection_image) return undefined;
+  const image = installedImage || host.percepta_collection_image;
+  if (host.allowed_images) return host.allowed_images.includes(image) ? image : undefined;
+  return image === host.percepta_collection_image ? image : undefined;
+}
+
 export interface RuntimeInstance {
   id: string; name: string; kind: 'percepta' | 'controller'; site_ids: string[]; host_id: string;
   configuration_error?: string|null;
